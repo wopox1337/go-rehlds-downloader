@@ -1,0 +1,46 @@
+{
+  "components": [
+    {
+      "id": "rehlds",
+      "name": "ReHLDS",
+      "github_repo": "rehlds/ReHLDS",
+      "download_path": "./rehlds_output"
+    },
+    {
+      "id": "regamedll",
+      "name": "ReGameDLL",
+      "github_repo": "rehlds/ReGameDLL_CS",
+      "download_path": "./rehlds_output"
+    },
+    {
+      "id": "metamod_r",
+      "name": "Metamod-R",
+      "github_repo": "rehlds/Metamod-R",
+      "download_path": "./rehlds_output"
+    },
+    {
+      "id": "reapi",
+      "name": "ReAPI",
+      "github_repo": "rehlds/ReAPI",
+      "download_path": "./rehlds_output"
+    },
+    {
+      "id": "resemiclip",
+      "name": "ReSemiclip",
+      "github_repo": "rehlds/ReSemiclip",
+      "download_path": "./rehlds_output"
+    },
+    {
+      "id": "reunion",
+      "name": "ReUnion",
+      "github_repo": "rehlds/ReUnion",
+      "download_path": "./rehlds_output"
+    },
+    {
+      "id": "rechecker",
+      "name": "ReChecker",
+      "github_repo": "rehlds/ReChecker",
+      "download_path": "./rehlds_output"
+    }
+  ]
+}

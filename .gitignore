@@ -1,0 +1,26 @@
+# Binaries
+/downloader
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Output
+/rehlds_output/
+*.part
+
+# Go
+/vendor/
+go.work
+go.work.sum
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Test
+coverage.out

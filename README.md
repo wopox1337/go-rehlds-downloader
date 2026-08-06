@@ -1,0 +1,246 @@
+# ReHLDS Downloader
+
+Утилита для автоматической загрузки последних релизов компонентов экосистемы ReHLDS с GitHub.
+
+Поддерживаемые компоненты: **ReHLDS**, **ReGameDLL**, **Metamod-R**, **ReAPI**, **ReSemiclip**, **ReUnion**, **ReChecker**.
+
+## Требования
+
+- **Go 1.22+**
+- Доступ в интернет (GitHub API и CDN загрузок)
+- Терминал с поддержкой ANSI-цветов (для TUI-режима)
+
+Опционально:
+
+- `GITHUB_TOKEN` — персональный токен GitHub для повышенных лимитов API (без токена — 60 запросов/час с одного IP)
+
+## Быстрый старт
+
+```bash
+# Клонировать репозиторий и перейти в каталог
+cd golang-rehlds-downloader
+
+# Скачать зависимости
+go mod download
+
+# Собрать бинарник
+make build
+# или
+go build -o downloader ./cmd/downloader/
+```
+
+После сборки в корне проекта появится файл `downloader`.
+
+## Запуск
+
+Программа работает в двух режимах в одном бинарнике:
+
+| Режим | Как запустить | Описание |
+|-------|---------------|----------|
+| **TUI** | `./downloader` | Интерактивный интерфейс (по умолчанию) |
+| **CLI** | `./downloader --all` | Консольный режим, любые аргументы/флаги |
+
+### TUI-режим (интерактивный)
+
+```bash
+./downloader
+# или
+make tui
+```
+
+**Управление:**
+
+| Клавиша | Действие |
+|---------|----------|
+| `↑` / `↓` или `j` / `k` | Перемещение по списку |
+| `Space` | Выбрать / снять выбор компонента |
+| `a` | Выбрать все |
+| `Enter` | Начать загрузку |
+| `q` / `Ctrl+C` | Выход |
+
+Во время загрузки отображаются progress bar'ы для каждого компонента.
+
+### CLI-режим (автоматизация)
+
+```bash
+# Справка
+./downloader --help
+
+# Список доступных компонентов
+./downloader --list
+
+# Скачать все компоненты
+./downloader --all
+
+# Скачать выбранные (id через запятую)
+./downloader --component rehlds,reapi,metamod_r
+
+# Указать каталог для сохранения
+./downloader --all --output ./my_server
+
+# Скачать один компонент (быстрый smoke-test)
+./downloader --component reapi --output ./rehlds_output
+```
+
+**ID компонентов** (для флага `--component`):
+
+| ID | Компонент | GitHub |
+|----|-----------|--------|
+| `rehlds` | ReHLDS | rehlds/ReHLDS |
+| `regamedll` | ReGameDLL | rehlds/ReGameDLL_CS |
+| `metamod_r` | Metamod-R | rehlds/Metamod-R |
+| `reapi` | ReAPI | rehlds/ReAPI |
+| `resemiclip` | ReSemiclip | rehlds/ReSemiclip |
+| `reunion` | ReUnion | rehlds/ReUnion |
+| `rechecker` | ReChecker | rehlds/ReChecker |
+
+### Переменные окружения
+
+```bash
+# Опционально: токен GitHub (Settings → Developer settings → Personal access tokens)
+export GITHUB_TOKEN=ghp_xxxxxxxxxxxx
+
+./downloader --all
+```
+
+## Тестирование
+
+### Unit-тесты
+
+```bash
+make test
+# или
+go test ./...
+```
+
+С verbose-выводом:
+
+```bash
+go test -v ./...
+```
+
+### Ручная проверка (smoke test)
+
+Минимальная проверка без скачивания всех компонентов:
+
+```bash
+# 1. Сборка
+make build
+
+# 2. Список компонентов (без сети к CDN, только инициализация)
+./downloader --list
+
+# 3. Загрузка одного небольшого компонента (~400 KB)
+./downloader --component reapi --output ./rehlds_output
+
+# 4. Проверить результат
+ls -lh ./rehlds_output/
+# Ожидается файл вида: reapi-bin-5.29.0.358.zip
+```
+
+Полная проверка параллельной загрузки:
+
+```bash
+./downloader --all --output ./rehlds_output
+ls -lh ./rehlds_output/
+```
+
+Очистка после тестов:
+
+```bash
+make clean
+```
+
+### Проверка TUI
+
+TUI требует интерактивный терминал — запускайте напрямую в iTerm/Terminal/Cursor terminal:
+
+```bash
+./downloader
+```
+
+Выберите 1–2 компонента пробелом, нажмите `Enter`, дождитесь завершения.
+
+## Куда сохраняются файлы
+
+По умолчанию архивы складываются в `./rehlds_output/`.
+
+Скачиваются только **бинарные** zip-архивы (`*-bin-*.zip`), debug-сборки (`.7z`) и подписи (`.asc`) игнорируются.
+
+Пример результата:
+
+```
+rehlds_output/
+├── rehlds-bin-3.15.0.896.zip
+├── regamedll-bin-5.28.0.756.zip
+├── metamod-r-bin-1.3.0.149.zip
+└── reapi-bin-5.29.0.358.zip
+```
+
+## Кросс-компиляция
+
+Статические бинарники без CGO:
+
+```bash
+make build-darwin    # macOS Apple Silicon
+make build-linux     # Linux amd64
+make build-windows   # Windows amd64
+```
+
+Или вручную:
+
+```bash
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o downloader-linux ./cmd/downloader/
+```
+
+## Архитектура
+
+```
+cmd/downloader/          — точка входа
+internal/
+  domain/                — сущности и порты (чистый слой)
+  usecase/               — CQS: commands + queries
+  infrastructure/        — GitHub API, filesystem, config
+  presentation/
+    cli/                 — консольный режим
+    tui/                 — bubbletea интерфейс
+configs/components.json  — список компонентов (источник правды)
+```
+
+Список компонентов встроен в бинарник через `go:embed` из `internal/infrastructure/config/components.json`.
+При изменении списка — обновите оба файла: `configs/components.json` и embedded-копию, затем пересоберите.
+
+## Troubleshooting
+
+**`GitHub API returned 403` / rate limit**
+
+```bash
+export GITHUB_TOKEN=your_token_here
+```
+
+**TUI не отображается корректно**
+
+Убедитесь, что терминал поддерживает UTF-8 и true color. Запускайте в полноразмерном окне терминала.
+
+**Прерванная загрузка (Ctrl+C)**
+
+Незавершённые файлы с суффиксом `.part` удаляются автоматически при получении сигнала прерывания.
+
+**`unknown component "..."`**
+
+Посмотрите допустимые id: `./downloader --list`
+
+## Make-цели
+
+| Команда | Описание |
+|---------|----------|
+| `make build` | Собрать `./downloader` |
+| `make run` | Собрать и запустить TUI |
+| `make tui` | То же, что `make run` |
+| `make cli` | Собрать и скачать все (`--all`) |
+| `make test` | Запустить unit-тесты |
+| `make clean` | Удалить бинарник и `rehlds_output/` |
+
+## Лицензия
+
+MIT (или укажите свою лицензию при публикации репозитория).

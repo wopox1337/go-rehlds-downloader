@@ -1,0 +1,49 @@
+package app
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/config"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/filesystem"
+	githubclient "github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/github"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/command/download"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getrelease"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/listcomponents"
+)
+
+// Application wires infrastructure adapters with use case handlers.
+type Application struct {
+	Catalog        *listcomponents.Handler
+	GetRelease     *getrelease.Handler
+	Download       *download.Handler
+	DefaultOutPath string
+}
+
+// New builds the application dependency graph.
+func New() (*Application, error) {
+	catalog, err := config.NewCatalog()
+	if err != nil {
+		return nil, fmt.Errorf("init catalog: %w", err)
+	}
+
+	token := os.Getenv("GITHUB_TOKEN")
+	releaseRepo := githubclient.NewClient(token)
+	storage := filesystem.NewStorage()
+
+	getReleaseHandler := getrelease.NewHandler(releaseRepo)
+	downloadHandler := download.NewHandler(getReleaseHandler, storage)
+
+	components := catalog.List()
+	defaultOut := "./rehlds_output"
+	if len(components) > 0 {
+		defaultOut = components[0].DownloadPath
+	}
+
+	return &Application{
+		Catalog:        listcomponents.NewHandler(catalog),
+		GetRelease:     getReleaseHandler,
+		Download:       downloadHandler,
+		DefaultOutPath: defaultOut,
+	}, nil
+}

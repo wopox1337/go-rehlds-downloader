@@ -1,0 +1,173 @@
+package cli
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/wopox1337/golang-rehlds-downloader/internal/app"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/command/download"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/listcomponents"
+)
+
+// Run parses CLI flags and executes the requested command.
+func Run(ctx context.Context, application *app.Application, args []string) int {
+	fs := flag.NewFlagSet("downloader", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+
+	all := fs.Bool("all", false, "download all components")
+	componentsFlag := fs.String("component", "", "comma-separated component ids (e.g. rehlds,reapi)")
+	output := fs.String("output", "", "override download directory")
+	list := fs.Bool("list", false, "list available components")
+	help := fs.Bool("help", false, "show help")
+	_ = fs.Bool("h", false, "show help")
+
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+
+	if *help || containsHelp(args) {
+		printHelp(os.Stdout)
+		return 0
+	}
+
+	if *list {
+		printComponents(os.Stdout, application.Catalog.Handle(listcomponents.Query{}))
+		return 0
+	}
+
+	selected, err := resolveComponents(application, *all, *componentsFlag)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
+	}
+
+	if *output != "" {
+		selected = applyOutputPath(selected, *output)
+	}
+
+	reporter := func(id string, downloaded, total int64) {
+		if total <= 0 {
+			fmt.Fprintf(os.Stderr, "\r[%s] downloading... %s", id, formatBytes(downloaded))
+			return
+		}
+		pct := float64(downloaded) / float64(total) * 100
+		fmt.Fprintf(os.Stderr, "\r[%s] %5.1f%% (%s / %s)", id, pct, formatBytes(downloaded), formatBytes(total))
+	}
+
+	results, err := application.Download.Handle(ctx, download.Command{
+		Components: selected,
+		Reporter:   reporter,
+	})
+	fmt.Fprintln(os.Stderr)
+
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "download failed: %v\n", err)
+		return 1
+	}
+
+	for _, r := range results {
+		fmt.Printf("✓ %s %s → %s\n", r.Component.Name, r.Release.TagName, r.SavedPath)
+	}
+
+	return 0
+}
+
+func resolveComponents(application *app.Application, all bool, componentsFlag string) ([]entity.Component, error) {
+	catalog := application.Catalog.Handle(listcomponents.Query{})
+
+	if all {
+		return catalog, nil
+	}
+
+	if componentsFlag != "" {
+		ids := strings.Split(componentsFlag, ",")
+		selected := make([]entity.Component, 0, len(ids))
+		known := make(map[string]entity.Component, len(catalog))
+		for _, c := range catalog {
+			known[c.ID] = c
+		}
+
+		for _, raw := range ids {
+			id := strings.TrimSpace(raw)
+			if id == "" {
+				continue
+			}
+			comp, ok := known[id]
+			if !ok {
+				return nil, fmt.Errorf("unknown component %q (use --list to see ids)", id)
+			}
+			selected = append(selected, comp)
+		}
+
+		if len(selected) == 0 {
+			return nil, fmt.Errorf("no valid components in --component flag")
+		}
+		return selected, nil
+	}
+
+	return nil, fmt.Errorf("specify --all or --component (use --help for usage)")
+}
+
+func applyOutputPath(components []entity.Component, output string) []entity.Component {
+	out := make([]entity.Component, len(components))
+	for i, c := range components {
+		c.DownloadPath = output
+		out[i] = c
+	}
+	return out
+}
+
+func containsHelp(args []string) bool {
+	for _, arg := range args {
+		switch arg {
+		case "--help", "-help", "-h":
+			return true
+		}
+	}
+	return false
+}
+
+func printHelp(w io.Writer) {
+	fmt.Fprintln(w, "ReHLDS Downloader — fetch latest ReHLDS ecosystem releases from GitHub")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Usage:")
+	fmt.Fprintln(w, "  downloader [flags]")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Flags:")
+	fmt.Fprintln(w, "  --all                  Download all components")
+	fmt.Fprintln(w, "  --component ids        Comma-separated component ids")
+	fmt.Fprintln(w, "  --output path          Override download directory")
+	fmt.Fprintln(w, "  --list                 List available components")
+	fmt.Fprintln(w, "  --help                 Show this help")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Environment:")
+	fmt.Fprintln(w, "  GITHUB_TOKEN           Optional GitHub API token (higher rate limits)")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Examples:")
+	fmt.Fprintln(w, "  downloader --all")
+	fmt.Fprintln(w, "  downloader --component rehlds,reapi --output ./server")
+}
+
+func printComponents(w io.Writer, components []entity.Component) {
+	for _, c := range components {
+		fmt.Fprintf(w, "%-12s %-14s %s\n", c.ID, c.Name, c.GitHubRepo)
+	}
+}
+
+func formatBytes(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := int64(unit), 0
+	for v := n / unit; v >= unit; v /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGTPE"[exp])
+}

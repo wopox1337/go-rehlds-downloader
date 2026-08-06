@@ -13,7 +13,7 @@ type Asset struct {
 	BrowserDownloadURL string
 }
 
-// PrimaryAsset returns the main binary archive (-bin-*.zip) for server deployment.
+// PrimaryAsset returns the main binary archive (*.zip) for server deployment.
 func (r Release) PrimaryAsset() (Asset, bool) {
 	for _, a := range r.Assets {
 		if isPrimaryBinaryAsset(a.Name) {
@@ -24,16 +24,8 @@ func (r Release) PrimaryAsset() (Asset, bool) {
 }
 
 func isPrimaryBinaryAsset(name string) bool {
-	// ReHLDS ecosystem publishes server binaries as *-bin-*.zip archives.
-	if len(name) < 8 {
-		return false
-	}
-	hasBin := false
-	for i := 0; i <= len(name)-5; i++ {
-		if name[i:i+5] == "-bin-" {
-			hasBin = true
-			break
-		}
-	}
-	return hasBin && len(name) > 4 && name[len(name)-4:] == ".zip"
+	// Naming varies per component (rehlds-bin-*.zip, resemiclip-*.zip,
+	// rechecker_*.zip), so the .zip extension is the only reliable marker:
+	// debug builds are .7z and signatures are .asc.
+	return len(name) > 4 && name[len(name)-4:] == ".zip"
 }

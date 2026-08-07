@@ -59,27 +59,38 @@ func (m model) selectionTableTop() int {
 	return 1 + lipgloss.Height(m.titleBarView()) + lipgloss.Height(m.subtitleView()) + 1
 }
 
-// selectionTableHeight returns the number of lines the selection table may
-// occupy so that it scrolls instead of overflowing on small windows.
-func (m model) selectionTableHeight() int {
+// selectionVisibleRows computes how many component rows the table can display
+// for the current window size, independent of the table widget itself. One
+// line below the table is always reserved for the scroll hint.
+func (m model) selectionVisibleRows() int {
 	above := m.selectionTableTop()
 	below := 2 + // blank + status bar border
 		lipgloss.Height(m.statusBarView()) +
 		1 + // blank
-		lipgloss.Height(m.helpView())
+		lipgloss.Height(m.helpView()) +
+		1 // scroll hint line
 	h := m.height - above - below
 	if h < 3 {
-		return 3
+		h = 3
 	}
-	return h
+	return h - 2 // minus the two header lines (title + bottom border)
+}
+
+// selectionTableHeight returns the number of lines the selection table may
+// occupy so that it scrolls instead of overflowing on small windows.
+func (m model) selectionTableHeight() int {
+	return m.selectionVisibleRows() + 2
+}
+
+// selectionScrollable reports whether the component list is longer than the
+// table can show at once.
+func (m model) selectionScrollable() bool {
+	return len(m.components) > m.selectionVisibleRows()
 }
 
 // updateMouse routes mouse events; on the selection screen the cursor follows
 // the pointer and a left click toggles the hovered row.
 func (m model) updateMouse(msg tea.MouseEvent) (tea.Model, tea.Cmd) {
-	if m.editingOutput {
-		return m, nil
-	}
 	switch m.screen {
 	case screenSelect:
 		switch msg.Type {
@@ -116,20 +127,6 @@ func (m model) rowAt(y int) int {
 
 func (m *model) toggleAt(i int) {
 	m.selected[i] = !m.selected[i]
-	m.refreshSelectionRows()
-}
-
-func (m *model) selectAll() {
-	for i := range m.components {
-		m.selected[i] = true
-	}
-	m.refreshSelectionRows()
-}
-
-func (m *model) deselectAll() {
-	for i := range m.components {
-		m.selected[i] = false
-	}
 	m.refreshSelectionRows()
 }
 

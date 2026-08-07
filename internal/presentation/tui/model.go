@@ -3,14 +3,12 @@ package tui
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/charmbracelet/bubbles/help"
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/progress"
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/table"
-	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/app"
@@ -48,11 +46,9 @@ type model struct {
 	application *app.Application
 
 	screen        screen
-	components    []entity.Component
-	selected      map[int]bool
-	outputPath    string
-	outputInput   textinput.Model
-	editingOutput bool
+	components []entity.Component
+	selected   map[int]bool
+	outputPath string
 
 	table    table.Model
 	spinner  spinner.Model
@@ -86,10 +82,6 @@ func newModel(ctx context.Context, application *app.Application) model {
 		spinner.WithStyle(lipgloss.NewStyle().Foreground(accent)),
 	)
 
-	outputInput := textinput.New()
-	outputInput.Placeholder = "./rehlds_output"
-	outputInput.Width = 40
-
 	m := model{
 		ctx:         ctx,
 		application: application,
@@ -97,12 +89,10 @@ func newModel(ctx context.Context, application *app.Application) model {
 		components:  components,
 		selected:    selected,
 		outputPath:  application.DefaultOutPath,
-		outputInput: outputInput,
 		spinner:     sp,
 		help:        help.New(),
 		downloads:   make(map[string]*componentProgress),
 	}
-	m.outputInput.SetValue(m.outputPath)
 	m.table = newSelectionTable(components, selected)
 	return m
 }
@@ -162,9 +152,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch m.screen {
 	case screenSelect:
-		if m.editingOutput {
-			return m.updateOutputInput(msg)
-		}
 		switch {
 		case key.Matches(msg, keys.Quit):
 			m.quitting = true
@@ -175,12 +162,6 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.table.MoveDown(1)
 		case key.Matches(msg, keys.Toggle):
 			m.toggleAt(m.table.Cursor())
-		case key.Matches(msg, keys.SelectAll):
-			m.selectAll()
-		case key.Matches(msg, keys.DeselectAll):
-			m.deselectAll()
-		case key.Matches(msg, keys.EditOutput):
-			m.startEditingOutput()
 		case key.Matches(msg, keys.Help):
 			m.toggleHelp()
 		case key.Matches(msg, keys.Start):
@@ -211,48 +192,11 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 
 	case screenDone:
-		switch {
-		case key.Matches(msg, keys.Quit):
-			return m, tea.Quit
-		case key.Matches(msg, keys.ReRun):
-			return m.rerun()
-		case key.Matches(msg, keys.Help):
-			m.toggleHelp()
-		}
+		// Any key (or mouse click) exits the final screen.
+		return m, tea.Quit
 	}
 
 	return m, nil
-}
-
-// startEditingOutput focuses the output path input so the user can type a new
-// download directory. The field starts empty; Enter with no input keeps the
-// current path, Esc discards the edit.
-func (m *model) startEditingOutput() {
-	m.outputInput.SetValue("")
-	m.editingOutput = true
-	m.outputInput.Focus()
-}
-
-// updateOutputInput routes keys to the text input while the output path is
-// being edited. Enter commits the new path, Esc cancels the edit.
-func (m *model) updateOutputInput(msg tea.KeyMsg) (model, tea.Cmd) {
-	switch msg.String() {
-	case "enter":
-		if v := strings.TrimSpace(m.outputInput.Value()); v != "" {
-			m.outputPath = v
-		}
-		m.editingOutput = false
-		m.outputInput.Blur()
-	case "esc":
-		m.outputInput.SetValue(m.outputPath)
-		m.editingOutput = false
-		m.outputInput.Blur()
-	default:
-		var cmd tea.Cmd
-		m.outputInput, cmd = m.outputInput.Update(msg)
-		return *m, cmd
-	}
-	return *m, nil
 }
 
 func (m *model) toggleHelp() {
@@ -263,8 +207,6 @@ func (m *model) toggleHelp() {
 // helpView renders the help for the current screen, showing only relevant keys.
 func (m model) helpView() string {
 	switch m.screen {
-	case screenDone:
-		return m.help.View(bindingList{keys.ReRun, keys.Quit})
 	case screenDownload:
 		return m.help.View(bindingList{keys.Quit})
 	case screenConfirm:
@@ -284,14 +226,6 @@ func (m *model) resizeProgressBars() {
 	}
 }
 
-// rerun starts a new download run with the components from the last attempt.
-func (m model) rerun() (tea.Model, tea.Cmd) {
-	if len(m.lastComponents) == 0 {
-		return m, nil
-	}
-	return m.startDownload(m.lastComponents)
-}
-
 func (m model) titleView() string {
 	return titleStyle.Render(title)
 }
@@ -299,7 +233,7 @@ func (m model) titleView() string {
 func (m model) subtitleView() string {
 	switch m.screen {
 	case screenSelect:
-		return subtitleStyle.Render("Select components — space toggle · a all · d none · o output · enter confirm")
+		return subtitleStyle.Render("Select components — space toggle · enter confirm")
 	case screenConfirm:
 		return subtitleStyle.Render("Confirm selection — enter download · esc back")
 	case screenDownload:

@@ -187,7 +187,7 @@ func TestResultsTableRows(t *testing.T) {
 	if !strings.Contains(view, "a.zip") {
 		t.Errorf("results table missing saved file name: %q", view)
 	}
-	if !strings.Contains(view, "✗ FAILED") {
+	if !strings.Contains(view, "✗ FAIL") {
 		t.Errorf("results table missing failed row: %q", view)
 	}
 }
@@ -308,8 +308,8 @@ func TestConfirmViewRenders(t *testing.T) {
 	if !strings.Contains(view, m.components[2].Name) {
 		t.Errorf("confirm view missing %s", m.components[2].Name)
 	}
-	if !strings.Contains(view, m.outputPath) {
-		t.Errorf("confirm view missing output path %q", m.outputPath)
+	if strings.Contains(view, m.outputPath) {
+		t.Errorf("confirm view should not show the output path %q", m.outputPath)
 	}
 	if !strings.Contains(view, "Confirm") {
 		t.Errorf("confirm view missing tab bar")
@@ -375,49 +375,6 @@ func TestSelectionTableHeightAdapts(t *testing.T) {
 	if short < 3 {
 		t.Errorf("selectionTableHeight(14) = %d, want at least 3", short)
 	}
-}
-
-// TestOutputEditCommits verifies typing a new path and pressing enter updates
-// the output path used for downloads.
-func TestOutputEditCommits(t *testing.T) {
-	m := newTestModel(t)
-	m.startEditingOutput()
-	for _, k := range []string{"h", "o", "m", "e", "/", "x"} {
-		mm, _ := m.updateKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)})
-		m = mm.(model)
-	}
-	mm, _ := m.updateKey(tea.KeyMsg{Type: tea.KeyEnter})
-	m = mm.(model)
-
-	if m.editingOutput {
-		t.Error("editingOutput should be false after enter")
-	}
-	if m.outputPath != "home/x" {
-		t.Errorf("outputPath = %q, want %q", m.outputPath, "home/x")
-	}
-}
-
-// TestOutputEditEscReverts verifies escaping the output edit keeps the old path.
-func TestOutputEditEscReverts(t *testing.T) {
-	m := newTestModel(t)
-	original := m.outputPath
-	m.startEditingOutput()
-	mm, _ := m.updateKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("z")})
-	m = mm.(model)
-	mm, _ = m.updateKey(tea.KeyMsg{Type: tea.KeyEsc})
-	m = mm.(model)
-
-	if m.editingOutput {
-		t.Error("editingOutput should be false after esc")
-	}
-	if m.outputPath != original {
-		t.Errorf("outputPath = %q, want unchanged %q", m.outputPath, original)
-	}
-}
-
-// waitCmd executes a tea.Cmd to obtain the next message.
-func waitCmd(c tea.Cmd) tea.Msg {
-	return c()
 }
 
 // TestFormatBytes covers the byte formatter edge cases.
@@ -489,8 +446,8 @@ func TestSelectionViewLayout(t *testing.T) {
 	if !strings.Contains(view, "ReHLDS") {
 		t.Errorf("selection view missing component names")
 	}
-	if !strings.Contains(view, m.outputPath) {
-		t.Errorf("selection view missing output path")
+	if strings.Contains(view, m.outputPath) {
+		t.Errorf("selection view should not show the output path")
 	}
 	if !strings.Contains(view, "move up") {
 		t.Errorf("selection view missing help footer")
@@ -533,5 +490,62 @@ func TestDownloadViewRenders(t *testing.T) {
 	}
 	if !strings.Contains(view, "/s") {
 		t.Errorf("download view missing speed")
+	}
+}
+
+// TestResultsTableFitsNarrowWidth verifies the "Saved to" column is not
+// truncated on an 80-column terminal.
+func TestResultsTableFitsNarrowWidth(t *testing.T) {
+	m := newTestModel(t)
+	m.width = 80
+	m.lastComponents = []entity.Component{{ID: "rechecker", Name: "ReChecker"}}
+	m.results = []download.Result{
+		{
+			Component: entity.Component{ID: "rechecker", Name: "ReChecker"},
+			Release:   entity.Release{TagName: "3.8.1.0"},
+			SavedPath: "./rehlds_output/rechecker_3.8.1.0.zip",
+		},
+	}
+
+	view := m.resultsTable().View()
+	if !strings.Contains(view, "Saved to") {
+		t.Errorf("results table missing 'Saved to' header at width 80")
+	}
+	if !strings.Contains(view, "rechecker_3.8.1.0.zip") {
+		t.Errorf("results table missing saved file name at width 80:\n%s", view)
+	}
+}
+
+// TestScrollHintShowsOnSmallWindows verifies the selection list hints that it
+// can be scrolled when the rows do not fit the window.
+func TestScrollHintShowsOnSmallWindows(t *testing.T) {
+	m := newTestModel(t)
+	m.height = 40
+	if hint := m.scrollHint(); hint != "" {
+		t.Errorf("scrollHint with tall window = %q, want empty", hint)
+	}
+
+	m.height = 14
+	m.table.SetHeight(m.selectionTableHeight())
+	if !m.selectionScrollable() {
+		t.Fatal("list should be scrollable on a small window")
+	}
+	if hint := m.scrollHint(); !strings.Contains(hint, "below") {
+		t.Errorf("scrollHint on small window = %q, want a 'below' hint", hint)
+	}
+
+	m.table.SetCursor(len(m.components) - 1)
+	if hint := m.scrollHint(); !strings.Contains(hint, "above") {
+		t.Errorf("scrollHint at list bottom = %q, want an 'above' hint", hint)
+	}
+}
+
+// TestDoneViewAnyKeyExits verifies the done screen announces that any key exits.
+func TestDoneViewAnyKeyExits(t *testing.T) {
+	m := newTestModel(t)
+	m.screen = screenDone
+	view := m.doneView()
+	if !strings.Contains(view, "any key to exit") {
+		t.Errorf("done view missing exit hint: %q", view)
 	}
 }

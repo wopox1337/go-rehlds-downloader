@@ -10,6 +10,9 @@
 /rehlds_output/
 *.part
 
+# Logs
+downloader.log
+
 # Go
 /vendor/
 go.work

@@ -48,7 +48,12 @@ func (m model) selectionView() string {
 	b.WriteString(m.headerView())
 	b.WriteString("\n\n")
 	b.WriteString(m.table.View())
-	b.WriteString("\n\n")
+	b.WriteString("\n")
+	if hint := m.scrollHint(); hint != "" {
+		b.WriteString(hint)
+		b.WriteString("\n")
+	}
+	b.WriteString("\n")
 	b.WriteString(m.statusBarView())
 	b.WriteString("\n\n")
 	b.WriteString(m.helpView())
@@ -149,20 +154,14 @@ func (m model) doneView() string {
 	b.WriteString(t.View())
 	b.WriteString("\n\n")
 
-	b.WriteString(m.helpView())
+	b.WriteString(mutedStyle.Render("Press any key to exit"))
 	return m.framed(b.String())
 }
 
-// statusBarView shows the configured output directory and, on the selection
-// step, the selection count. While the output path is being edited it renders
-// the live text input instead.
+// statusBarView shows the current selection count.
 func (m model) statusBarView() string {
-	if m.editingOutput {
-		return statusBarStyle.Render("Output: " + m.outputInput.View())
-	}
 	return statusBarStyle.Render(fmt.Sprintf(
-		" Output: %s   ·   %d/%d selected",
-		m.outputPath,
+		" %d/%d selected",
 		m.selectedCount(),
 		len(m.components),
 	))
@@ -170,10 +169,10 @@ func (m model) statusBarView() string {
 
 func (m model) resultsTable() table.Model {
 	cols := []table.Column{
-		{Title: "Status", Width: 10},
-		{Title: "Component", Width: 22},
-		{Title: "Release", Width: 24},
-		{Title: "Saved to", Width: 36},
+		{Title: "Status", Width: 6},
+		{Title: "Component", Width: 18},
+		{Title: "Release", Width: 16},
+		{Title: "Saved to", Width: 28},
 	}
 
 	done := make(map[string]bool, len(m.results))
@@ -184,7 +183,7 @@ func (m model) resultsTable() table.Model {
 	}
 	for _, c := range m.lastComponents {
 		if !done[c.ID] {
-			rows = append(rows, table.Row{"✗ FAILED", c.Name, "-", "-"})
+			rows = append(rows, table.Row{"✗ FAIL", c.Name, "-", "-"})
 		}
 	}
 
@@ -197,6 +196,30 @@ func (m model) resultsTable() table.Model {
 	t.SetHeight(len(rows) + 2)
 	t.SetWidth(tableWidth(m.width))
 	return t
+}
+
+// scrollHint returns a hint that the component list overflows the visible
+// area and can be scrolled, with an arrow pointing at the hidden rows.
+func (m model) scrollHint() string {
+	if !m.selectionScrollable() {
+		return ""
+	}
+	total := len(m.components)
+	cursor := m.table.Cursor()
+	above := cursor
+	below := total - 1 - cursor
+
+	var parts []string
+	if above > 0 {
+		parts = append(parts, fmt.Sprintf("▲ %d above", above))
+	}
+	if below > 0 {
+		parts = append(parts, fmt.Sprintf("▼ %d below", below))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return mutedStyle.Render(strings.Join(parts, "  ·  "))
 }
 
 func (m model) selectedCount() int {

@@ -144,10 +144,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case downloadFinishedMsg:
+		m.cancelling = false
+		// A cancelled run exits immediately: the user pressed q to leave.
+		if msg.err == context.Canceled {
+			m.quitting = true
+			return m, tea.Quit
+		}
 		m.screen = screenDone
 		m.results = msg.results
 		m.err = msg.err
-		m.cancelling = false
 		return m, nil
 	}
 

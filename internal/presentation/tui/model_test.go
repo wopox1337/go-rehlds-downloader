@@ -192,11 +192,10 @@ func TestResultsTableRows(t *testing.T) {
 	}
 }
 
-// TestUpdateDownloadFinished transitions to the done screen.
+// TestUpdateDownloadFinished transitions to the done screen on a normal finish.
 func TestUpdateDownloadFinished(t *testing.T) {
 	m := newTestModel(t)
 	m.screen = screenDownload
-	m.cancelling = true
 
 	mm, cmd := m.Update(downloadFinishedMsg{
 		results: []download.Result{},
@@ -212,6 +211,65 @@ func TestUpdateDownloadFinished(t *testing.T) {
 	if updated.cancelling {
 		t.Error("cancelling should be reset after download finishes")
 	}
+}
+
+// TestUpdateDownloadFinishedCancelled quits when the run was cancelled by the
+// user pressing q during the download step.
+func TestUpdateDownloadFinishedCancelled(t *testing.T) {
+	m := newTestModel(t)
+	m.screen = screenDownload
+	m.cancelling = true
+
+	mm, cmd := m.Update(downloadFinishedMsg{
+		results: nil,
+		err:     context.Canceled,
+	})
+	if cmd == nil {
+		t.Fatal("Update(downloadFinishedMsg) cmd = nil, want tea.Quit")
+	}
+	if msg := cmd(); msg != tea.Quit() {
+		t.Errorf("cmd() = %v, want tea.Quit", msg)
+	}
+	updated := mm.(model)
+	if !updated.quitting {
+		t.Error("quitting should be set after a cancelled run")
+	}
+	if updated.cancelling {
+		t.Error("cancelling should be reset after download finishes")
+	}
+}
+
+// TestUpdateProgressReArmsChannelRead verifies that handling a progress message
+// re-arms waitDownloadMsg, so the download channel keeps being drained instead
+// of filling up and stalling the run.
+func TestUpdateProgressReArmsChannelRead(t *testing.T) {
+	m := newTestModel(t)
+	m.downloadCh = make(chan tea.Msg, 8)
+	m.downloads = map[string]*componentProgress{
+		"rehlds": {progress: newProgressModel(40)},
+	}
+	m.order = []string{"rehlds"}
+	m.overall = newProgressModel(40)
+
+	mm, cmd := m.updateProgress(progressMsg{componentID: "rehlds", percent: 0.5, downloaded: 100, total: 200})
+	m = mm.(model)
+
+	// Queue a message before running the batch: if waitDownloadMsg is re-armed
+	// it consumes it; if not, the batch only contains the progress commands.
+	m.downloadCh <- progressMsg{componentID: "rehlds", percent: 0.6, downloaded: 120, total: 200}
+
+	batchMsg, ok := cmd().(tea.BatchMsg)
+	if !ok {
+		t.Fatalf("cmd() = %T, want tea.BatchMsg", cmd())
+	}
+	for _, c := range batchMsg {
+		if msg := c(); msg != nil {
+			if _, ok := msg.(progressMsg); ok {
+				return // channel read was re-armed
+			}
+		}
+	}
+	t.Errorf("batch %v did not contain the queued progressMsg: channel not drained", batchMsg)
 }
 
 // TestSpinnerTickKeepsAnimating verifies spinner ticks keep the animation loop

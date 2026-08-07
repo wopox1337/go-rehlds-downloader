@@ -108,10 +108,9 @@ func (m model) startDownload(components []entity.Component) (tea.Model, tea.Cmd)
 			Reporter:   reporter,
 		})
 
-		select {
-		case ch <- downloadFinishedMsg{results: results, err: err}:
-		case <-ctx.Done():
-		}
+		// Always deliver the completion message, even after cancellation, so the
+		// TUI never gets stuck on the "Cancelling downloads..." screen.
+		ch <- downloadFinishedMsg{results: results, err: err}
 	}()
 
 	return m, tea.Batch(m.spinner.Tick, waitDownloadMsg(ch))
@@ -141,6 +140,10 @@ func (m model) updateProgress(msg progressMsg) (tea.Model, tea.Cmd) {
 		m.overallTarget = target
 		cmds = append(cmds, m.overall.SetPercent(target))
 	}
+	// Keep draining the download channel: waitDownloadMsg is a one-shot cmd,
+	// so it must be re-armed on every message or the channel fills up, the
+	// reporter blocks, and downloads (and completion) stall forever.
+	cmds = append(cmds, waitDownloadMsg(m.downloadCh))
 	return m, tea.Batch(cmds...)
 }
 

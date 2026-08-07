@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -58,6 +59,9 @@ func (c *Client) GetLatestRelease(ctx context.Context, component entity.Componen
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
+		if rlErr := rateLimitError(resp); rlErr != nil {
+			return entity.Release{}, fmt.Errorf("fetch release for %s: %w", component.Name, rlErr)
+		}
 		return entity.Release{}, fmt.Errorf("fetch release for %s: GitHub API returned %s", component.Name, resp.Status)
 	}
 
@@ -84,6 +88,22 @@ func (c *Client) setHeaders(req *http.Request) {
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(c.token))
 	}
+}
+
+// rateLimitError returns an actionable error when the response carries a
+// primary API rate limit (HTTP 403 with X-RateLimit-Remaining: 0), otherwise
+// nil.
+func rateLimitError(resp *http.Response) error {
+	if resp.Header.Get("X-RateLimit-Remaining") != "0" {
+		return nil
+	}
+
+	msg := "GitHub API rate limit exceeded (60 req/h unauthenticated)"
+	if resetAt, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil && resetAt > 0 {
+		msg += fmt.Sprintf("; resets at %s", time.Unix(resetAt, 0).Local().Format(time.RFC1123))
+	}
+	msg += ": set GITHUB_TOKEN for a higher limit or retry later"
+	return fmt.Errorf("%s", msg)
 }
 
 var _ port.ReleaseRepository = (*Client)(nil)

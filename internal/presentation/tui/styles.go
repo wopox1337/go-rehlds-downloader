@@ -50,6 +50,29 @@ var (
 	statusBarStyle = lipgloss.NewStyle().
 			Border(lipgloss.NormalBorder()).
 			BorderTop(true).
+			BorderBottom(false).
+			BorderLeft(false).
+			BorderRight(false).
+			BorderForeground(lipgloss.AdaptiveColor{Light: "#D7D7D7", Dark: "#3A3A3A"}).
+			Padding(0, 1)
+
+	frameStyle = lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(accent).
+			Padding(0, 1)
+
+	tabActiveStyle = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(lipgloss.Color("#FFFFFF")).
+			Background(accent).
+			Padding(0, 2)
+
+	tabInactiveStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.AdaptiveColor{Light: "#6E6E6E", Dark: "#9A9A9A"}).
+			Padding(0, 2)
+
+	summaryBoxStyle = lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
 			BorderForeground(lipgloss.AdaptiveColor{Light: "#D7D7D7", Dark: "#3A3A3A"}).
 			Padding(0, 1)
 )

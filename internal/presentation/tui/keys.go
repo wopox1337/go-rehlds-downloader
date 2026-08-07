@@ -10,7 +10,9 @@ type keyMap struct {
 	Toggle      key.Binding
 	SelectAll   key.Binding
 	DeselectAll key.Binding
+	EditOutput  key.Binding
 	Start       key.Binding
+	Back        key.Binding
 	ReRun       key.Binding
 	Help        key.Binding
 	Quit        key.Binding
@@ -37,9 +39,17 @@ var keys = keyMap{
 		key.WithKeys("d"),
 		key.WithHelp("d", "deselect all"),
 	),
+	EditOutput: key.NewBinding(
+		key.WithKeys("o"),
+		key.WithHelp("o", "edit output path"),
+	),
 	Start: key.NewBinding(
 		key.WithKeys("enter"),
-		key.WithHelp("enter", "download"),
+		key.WithHelp("enter", "next"),
+	),
+	Back: key.NewBinding(
+		key.WithKeys("esc", "backspace"),
+		key.WithHelp("esc", "back"),
 	),
 	ReRun: key.NewBinding(
 		key.WithKeys("r"),
@@ -50,18 +60,26 @@ var keys = keyMap{
 		key.WithHelp("?", "help"),
 	),
 	Quit: key.NewBinding(
-		key.WithKeys("q", "esc", "ctrl+c"),
+		key.WithKeys("q", "ctrl+c"),
 		key.WithHelp("q", "quit"),
 	),
 }
 
 func (k keyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Up, k.Down, k.Toggle, k.Start, k.Help, k.Quit}
+	return []key.Binding{k.Up, k.Down, k.Toggle, k.EditOutput, k.Start, k.Help, k.Quit}
 }
 
 func (k keyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
-		{k.Up, k.Down, k.Toggle, k.SelectAll, k.DeselectAll},
-		{k.Start, k.ReRun, k.Help, k.Quit},
+		{k.Up, k.Down, k.Toggle, k.SelectAll, k.DeselectAll, k.EditOutput},
+		{k.Start, k.Back, k.ReRun, k.Help, k.Quit},
 	}
 }
+
+// bindingList adapts a flat slice of bindings to the help.KeyMap interface so
+// per-screen help can show a specific subset of keys.
+type bindingList []key.Binding
+
+func (b bindingList) ShortHelp() []key.Binding { return b }
+
+func (b bindingList) FullHelp() [][]key.Binding { return [][]key.Binding{b} }

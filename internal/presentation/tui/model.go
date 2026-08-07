@@ -2,12 +2,15 @@ package tui
 
 import (
 	"context"
+	"fmt"
+	"strings"
 
 	"github.com/charmbracelet/bubbles/help"
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/progress"
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/table"
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/app"
@@ -20,6 +23,7 @@ type screen int
 
 const (
 	screenSelect screen = iota
+	screenConfirm
 	screenDownload
 	screenDone
 )
@@ -33,7 +37,7 @@ func Run(ctx context.Context, application *app.Application) error {
 	p := tea.NewProgram(m,
 		tea.WithContext(ctx),
 		tea.WithAltScreen(),
-		tea.WithMouseCellMotion(),
+		tea.WithMouseAllMotion(),
 	)
 	_, err := p.Run()
 	return err
@@ -43,10 +47,12 @@ type model struct {
 	ctx         context.Context
 	application *app.Application
 
-	screen     screen
-	components []entity.Component
-	selected   map[int]bool
-	outputPath string
+	screen        screen
+	components    []entity.Component
+	selected      map[int]bool
+	outputPath    string
+	outputInput   textinput.Model
+	editingOutput bool
 
 	table    table.Model
 	spinner  spinner.Model
@@ -80,6 +86,10 @@ func newModel(ctx context.Context, application *app.Application) model {
 		spinner.WithStyle(lipgloss.NewStyle().Foreground(accent)),
 	)
 
+	outputInput := textinput.New()
+	outputInput.Placeholder = "./rehlds_output"
+	outputInput.Width = 40
+
 	m := model{
 		ctx:         ctx,
 		application: application,
@@ -87,11 +97,13 @@ func newModel(ctx context.Context, application *app.Application) model {
 		components:  components,
 		selected:    selected,
 		outputPath:  application.DefaultOutPath,
+		outputInput: outputInput,
 		spinner:     sp,
 		help:        help.New(),
 		downloads:   make(map[string]*componentProgress),
 	}
-	m.table = newSelectionTable(components, selected, m.outputPath)
+	m.outputInput.SetValue(m.outputPath)
+	m.table = newSelectionTable(components, selected)
 	return m
 }
 
@@ -110,6 +122,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.height = msg.Height
 		m.help.Width = msg.Width
 		m.table.SetWidth(tableWidth(msg.Width))
+		m.table.SetHeight(m.selectionTableHeight())
 		m.resizeProgressBars()
 		return m, nil
 
@@ -144,6 +157,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch m.screen {
 	case screenSelect:
+		if m.editingOutput {
+			return m.updateOutputInput(msg)
+		}
 		switch {
 		case key.Matches(msg, keys.Quit):
 			m.quitting = true
@@ -158,14 +174,27 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.selectAll()
 		case key.Matches(msg, keys.DeselectAll):
 			m.deselectAll()
+		case key.Matches(msg, keys.EditOutput):
+			m.startEditingOutput()
 		case key.Matches(msg, keys.Help):
 			m.toggleHelp()
 		case key.Matches(msg, keys.Start):
-			selected := m.selectedComponents()
-			if len(selected) == 0 {
-				return m, nil
+			if m.selectedCount() > 0 {
+				m.screen = screenConfirm
 			}
-			return m.startDownload(selected)
+		}
+
+	case screenConfirm:
+		switch {
+		case key.Matches(msg, keys.Quit):
+			m.quitting = true
+			return m, tea.Quit
+		case key.Matches(msg, keys.Back):
+			m.screen = screenSelect
+		case key.Matches(msg, keys.Help):
+			m.toggleHelp()
+		case key.Matches(msg, keys.Start):
+			return m.startDownload(m.selectedComponents())
 		}
 
 	case screenDownload:
@@ -190,6 +219,37 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// startEditingOutput focuses the output path input so the user can type a new
+// download directory. The field starts empty; Enter with no input keeps the
+// current path, Esc discards the edit.
+func (m *model) startEditingOutput() {
+	m.outputInput.SetValue("")
+	m.editingOutput = true
+	m.outputInput.Focus()
+}
+
+// updateOutputInput routes keys to the text input while the output path is
+// being edited. Enter commits the new path, Esc cancels the edit.
+func (m *model) updateOutputInput(msg tea.KeyMsg) (model, tea.Cmd) {
+	switch msg.String() {
+	case "enter":
+		if v := strings.TrimSpace(m.outputInput.Value()); v != "" {
+			m.outputPath = v
+		}
+		m.editingOutput = false
+		m.outputInput.Blur()
+	case "esc":
+		m.outputInput.SetValue(m.outputPath)
+		m.editingOutput = false
+		m.outputInput.Blur()
+	default:
+		var cmd tea.Cmd
+		m.outputInput, cmd = m.outputInput.Update(msg)
+		return *m, cmd
+	}
+	return *m, nil
+}
+
 func (m *model) toggleHelp() {
 	m.showHelp = !m.showHelp
 	m.help.ShowAll = m.showHelp
@@ -199,9 +259,13 @@ func (m *model) toggleHelp() {
 func (m model) helpView() string {
 	switch m.screen {
 	case screenDone:
-		return m.help.View(keyMap{ReRun: keys.ReRun, Quit: keys.Quit})
+		return m.help.View(bindingList{keys.ReRun, keys.Quit})
 	case screenDownload:
-		return m.help.View(keyMap{Quit: keys.Quit})
+		return m.help.View(bindingList{keys.Quit})
+	case screenConfirm:
+		start := keys.Start
+		start.SetHelp("enter", "download")
+		return m.help.View(bindingList{keys.Back, start, keys.Quit})
 	default:
 		return m.help.View(keys)
 	}
@@ -230,10 +294,45 @@ func (m model) titleView() string {
 func (m model) subtitleView() string {
 	switch m.screen {
 	case screenSelect:
-		return subtitleStyle.Render("Select components — click to toggle · space · a all · d none · enter download")
+		return subtitleStyle.Render("Select components — space toggle · a all · d none · o output · enter confirm")
+	case screenConfirm:
+		return subtitleStyle.Render("Confirm selection — enter download · esc back")
 	case screenDownload:
 		return subtitleStyle.Render("Downloading...")
 	default:
 		return subtitleStyle.Render("Done")
 	}
+}
+
+// tabsView renders the step bar; the current step is highlighted.
+func (m model) tabsView() string {
+	steps := []struct {
+		num    string
+		label  string
+		active bool
+	}{
+		{"1", "Select", m.screen == screenSelect},
+		{"2", "Confirm", m.screen == screenConfirm},
+		{"3", "Download", m.screen == screenDownload},
+		{"4", "Done", m.screen == screenDone},
+	}
+
+	cells := make([]string, 0, len(steps))
+	for _, s := range steps {
+		style := tabInactiveStyle
+		if s.active {
+			style = tabActiveStyle
+		}
+		label := fmt.Sprintf(" %s · %s ", s.num, s.label)
+		cells = append(cells, style.Render(label))
+	}
+	return lipgloss.JoinHorizontal(lipgloss.Top, cells...)
+}
+
+// titleBarView stacks the title and the step bar to form the app chrome.
+func (m model) titleBarView() string {
+	return lipgloss.JoinVertical(lipgloss.Left,
+		m.titleView(),
+		m.tabsView(),
+	)
 }

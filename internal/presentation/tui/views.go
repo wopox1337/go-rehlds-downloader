@@ -7,6 +7,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/table"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 )
 
 func (m model) View() string {
@@ -17,6 +18,8 @@ func (m model) View() string {
 	switch m.screen {
 	case screenSelect:
 		return m.selectionView()
+	case screenConfirm:
+		return m.confirmView()
 	case screenDownload:
 		return m.downloadView()
 	case screenDone:
@@ -25,36 +28,71 @@ func (m model) View() string {
 	return ""
 }
 
+// framed wraps a screen body in the shared rounded border so every step of the
+// flow looks like one application.
+func (m model) framed(body string) string {
+	return frameStyle.Render(body)
+}
+
+// headerView renders the shared chrome: title, step bar and subtitle.
+func (m model) headerView() string {
+	return lipgloss.JoinVertical(lipgloss.Left,
+		m.titleBarView(),
+		m.subtitleView(),
+	)
+}
+
 func (m model) selectionView() string {
 	var b strings.Builder
 
-	b.WriteString(m.titleView())
-	b.WriteString("\n")
-	b.WriteString(m.subtitleView())
+	b.WriteString(m.headerView())
 	b.WriteString("\n\n")
-
 	b.WriteString(m.table.View())
-	b.WriteString("\n")
+	b.WriteString("\n\n")
+	b.WriteString(m.statusBarView())
+	b.WriteString("\n\n")
+	b.WriteString(m.helpView())
 
-	status := fmt.Sprintf(
-		" Output: %s   ·   %d/%d selected",
-		m.outputPath,
-		m.selectedCount(),
-		len(m.components),
-	)
-	b.WriteString(statusBarStyle.Render(status))
+	return m.framed(b.String())
+}
+
+func (m model) confirmView() string {
+	var b strings.Builder
+
+	b.WriteString(m.headerView())
 	b.WriteString("\n\n")
 
+	selected := m.selectedComponents()
+	if len(selected) == 0 {
+		b.WriteString(mutedStyle.Render("Nothing selected — go back and pick at least one component."))
+		b.WriteString("\n\n")
+		b.WriteString(m.helpView())
+		return m.framed(b.String())
+	}
+
+	b.WriteString(summaryBoxStyle.Render(m.confirmSummary(selected)))
+	b.WriteString("\n\n")
+	b.WriteString(m.statusBarView())
+	b.WriteString("\n\n")
 	b.WriteString(m.helpView())
-	return b.String()
+
+	return m.framed(b.String())
+}
+
+// confirmSummary lists the components that will be downloaded.
+func (m model) confirmSummary(selected []entity.Component) string {
+	var b strings.Builder
+	for i, c := range selected {
+		b.WriteString(fmt.Sprintf("  %d. %s", i+1, selectedStyle.Render(c.Name)))
+		b.WriteString("\n")
+	}
+	return strings.TrimSuffix(b.String(), "\n")
 }
 
 func (m model) downloadView() string {
 	var b strings.Builder
 
-	b.WriteString(m.titleView())
-	b.WriteString("\n")
-	b.WriteString(m.subtitleView())
+	b.WriteString(m.headerView())
 	b.WriteString("\n\n")
 
 	doneCount := m.downloadsDoneCount()
@@ -93,15 +131,13 @@ func (m model) downloadView() string {
 		b.WriteString(mutedStyle.Render("Press q/ctrl+c to cancel"))
 	}
 
-	return b.String()
+	return m.framed(b.String())
 }
 
 func (m model) doneView() string {
 	var b strings.Builder
 
-	b.WriteString(m.titleView())
-	b.WriteString("\n")
-	b.WriteString(m.subtitleView())
+	b.WriteString(m.headerView())
 	b.WriteString("\n\n")
 
 	if m.err != nil {
@@ -114,7 +150,22 @@ func (m model) doneView() string {
 	b.WriteString("\n\n")
 
 	b.WriteString(m.helpView())
-	return b.String()
+	return m.framed(b.String())
+}
+
+// statusBarView shows the configured output directory and, on the selection
+// step, the selection count. While the output path is being edited it renders
+// the live text input instead.
+func (m model) statusBarView() string {
+	if m.editingOutput {
+		return statusBarStyle.Render("Output: " + m.outputInput.View())
+	}
+	return statusBarStyle.Render(fmt.Sprintf(
+		" Output: %s   ·   %d/%d selected",
+		m.outputPath,
+		m.selectedCount(),
+		len(m.components),
+	))
 }
 
 func (m model) resultsTable() table.Model {

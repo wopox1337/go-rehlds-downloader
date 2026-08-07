@@ -24,6 +24,7 @@ func newTestModel(t *testing.T) model {
 	m.width = 100
 	m.height = 30
 	m.table.SetWidth(tableWidth(100))
+	m.table.SetHeight(m.selectionTableHeight())
 	return m
 }
 
@@ -51,16 +52,16 @@ func TestSelectionRows(t *testing.T) {
 	m := newTestModel(t)
 	m.selected[0] = true
 	m.selected[2] = true
-	rows := selectionRows(m.components, m.selected, m.outputPath)
+	rows := selectionRows(m.components, m.selected)
 
-	if rows[0][0] != "●" {
-		t.Errorf("rows[0] marker = %q, want ●", rows[0][0])
+	if rows[0][0] != checkedMark {
+		t.Errorf("rows[0] marker = %q, want %q", rows[0][0], checkedMark)
 	}
-	if rows[1][0] != "○" {
-		t.Errorf("rows[1] marker = %q, want ○", rows[1][0])
+	if rows[1][0] != uncheckedMark {
+		t.Errorf("rows[1] marker = %q, want %q", rows[1][0], uncheckedMark)
 	}
-	if rows[2][0] != "●" {
-		t.Errorf("rows[2] marker = %q, want ●", rows[2][0])
+	if rows[2][0] != checkedMark {
+		t.Errorf("rows[2] marker = %q, want %q", rows[2][0], checkedMark)
 	}
 	if rows[0][1] != m.components[0].Name {
 		t.Errorf("rows[0] name = %q, want %q", rows[0][1], m.components[0].Name)
@@ -230,6 +231,129 @@ func TestSpinnerTickKeepsAnimating(t *testing.T) {
 			t.Fatalf("cmd returned %T, want spinner.TickMsg", next)
 		}
 		msg = nextMsg
+	}
+}
+
+// TestConfirmViewRenders ensures the confirmation step lists the selected
+// components and the output directory.
+func TestConfirmViewRenders(t *testing.T) {
+	m := newTestModel(t)
+	m.screen = screenConfirm
+	m.selected[0] = true
+	m.selected[2] = true
+	m.outputPath = "./server"
+
+	view := m.confirmView()
+	if !strings.Contains(view, m.components[0].Name) {
+		t.Errorf("confirm view missing %s", m.components[0].Name)
+	}
+	if !strings.Contains(view, m.components[2].Name) {
+		t.Errorf("confirm view missing %s", m.components[2].Name)
+	}
+	if !strings.Contains(view, m.outputPath) {
+		t.Errorf("confirm view missing output path %q", m.outputPath)
+	}
+	if !strings.Contains(view, "Confirm") {
+		t.Errorf("confirm view missing tab bar")
+	}
+}
+
+// TestMouseClickToggles verifies a left click on the selection table toggles
+// the hovered row using terminal Y coordinates.
+func TestMouseClickToggles(t *testing.T) {
+	m := newTestModel(t)
+	row := 1
+	y := m.selectionTableTop() + 2 + row
+
+	mm, _ := m.updateMouse(tea.MouseEvent{Type: tea.MouseLeft, Action: tea.MouseActionPress, X: 5, Y: y})
+	updated := mm.(model)
+
+	if !updated.selected[row] {
+		t.Errorf("row %d not selected after click", row)
+	}
+}
+
+// TestMouseWheelScrolls verifies wheel events move the table cursor.
+func TestMouseWheelScrolls(t *testing.T) {
+	m := newTestModel(t)
+	m.table.SetCursor(3)
+
+	mm, _ := m.updateMouse(tea.MouseEvent{Type: tea.MouseWheelDown})
+	updated := mm.(model)
+	if updated.table.Cursor() != 4 {
+		t.Errorf("cursor after wheel down = %d, want 4", updated.table.Cursor())
+	}
+
+	mm, _ = updated.updateMouse(tea.MouseEvent{Type: tea.MouseWheelUp})
+	updated = mm.(model)
+	if updated.table.Cursor() != 3 {
+		t.Errorf("cursor after wheel up = %d, want 3", updated.table.Cursor())
+	}
+}
+
+// TestTabsViewHighlightsCurrent verifies the active step is highlighted.
+func TestTabsViewHighlightsCurrent(t *testing.T) {
+	m := newTestModel(t)
+	m.screen = screenConfirm
+	view := m.tabsView()
+	// The active tab gets a background color.
+	if !strings.Contains(view, "2 · Confirm") {
+		t.Errorf("tabs view missing current step: %q", view)
+	}
+}
+
+// TestSelectionTableHeightAdapts verifies the table height shrinks with the
+// window so the component list scrolls instead of overflowing.
+func TestSelectionTableHeightAdapts(t *testing.T) {
+	m := newTestModel(t)
+	m.height = 40
+	tall := m.selectionTableHeight()
+	m.height = 14
+	short := m.selectionTableHeight()
+
+	if short >= tall {
+		t.Errorf("selectionTableHeight(14) = %d, want < selectionTableHeight(40) = %d", short, tall)
+	}
+	if short < 3 {
+		t.Errorf("selectionTableHeight(14) = %d, want at least 3", short)
+	}
+}
+
+// TestOutputEditCommits verifies typing a new path and pressing enter updates
+// the output path used for downloads.
+func TestOutputEditCommits(t *testing.T) {
+	m := newTestModel(t)
+	m.startEditingOutput()
+	for _, k := range []string{"h", "o", "m", "e", "/", "x"} {
+		mm, _ := m.updateKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)})
+		m = mm.(model)
+	}
+	mm, _ := m.updateKey(tea.KeyMsg{Type: tea.KeyEnter})
+	m = mm.(model)
+
+	if m.editingOutput {
+		t.Error("editingOutput should be false after enter")
+	}
+	if m.outputPath != "home/x" {
+		t.Errorf("outputPath = %q, want %q", m.outputPath, "home/x")
+	}
+}
+
+// TestOutputEditEscReverts verifies escaping the output edit keeps the old path.
+func TestOutputEditEscReverts(t *testing.T) {
+	m := newTestModel(t)
+	original := m.outputPath
+	m.startEditingOutput()
+	mm, _ := m.updateKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("z")})
+	m = mm.(model)
+	mm, _ = m.updateKey(tea.KeyMsg{Type: tea.KeyEsc})
+	m = mm.(model)
+
+	if m.editingOutput {
+		t.Error("editingOutput should be false after esc")
+	}
+	if m.outputPath != original {
+		t.Errorf("outputPath = %q, want unchanged %q", m.outputPath, original)
 	}
 }
 

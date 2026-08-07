@@ -7,41 +7,42 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 )
 
-func newSelectionTable(components []entity.Component, selected map[int]bool, outputPath string) table.Model {
+func newSelectionTable(components []entity.Component, selected map[int]bool) table.Model {
 	cols := []table.Column{
-		{Title: "Sel", Width: 6},
-		{Title: "Component", Width: 20},
-		{Title: "Repository", Width: 30},
-		{Title: "Output", Width: 40},
+		{Title: "Sel", Width: 5},
+		{Title: "Component", Width: 26},
 	}
 
 	t := table.New(
 		table.WithColumns(cols),
 		table.WithStyles(selectionTableStyles()),
 	)
-	t.SetRows(selectionRows(components, selected, outputPath))
-	// Height must cover the header (title + bottom border) plus all rows.
-	t.SetHeight(len(components) + 2)
+	t.SetRows(selectionRows(components, selected))
 	t.SetWidth(tableWidth(0))
 	return t
 }
 
-func selectionRows(components []entity.Component, selected map[int]bool, outputPath string) []table.Row {
+func selectionRows(components []entity.Component, selected map[int]bool) []table.Row {
 	rows := make([]table.Row, 0, len(components))
 	for i, c := range components {
-		mark := "○"
+		mark := uncheckedMark
 		if selected[i] {
-			mark = "●"
+			mark = checkedMark
 		}
-		rows = append(rows, table.Row{mark, c.Name, c.GitHubRepo, outputPath})
+		rows = append(rows, table.Row{mark, c.Name})
 	}
 	return rows
 }
 
+const (
+	checkedMark   = "☑"
+	uncheckedMark = "☐"
+)
+
 // refreshSelectionRows rebuilds the table rows so the selection markers stay
 // in sync with the current selection state.
 func (m *model) refreshSelectionRows() {
-	m.table.SetRows(selectionRows(m.components, m.selected, m.outputPath))
+	m.table.SetRows(selectionRows(m.components, m.selected))
 }
 
 func tableWidth(width int) int {
@@ -51,9 +52,34 @@ func tableWidth(width int) int {
 	return 100
 }
 
+// selectionTableTop returns the terminal Y of the table header line, assuming
+// the app renders from the top of the alternate screen. The header block is
+// the frame border, title bar, subtitle, and one blank line, then the table.
+func (m model) selectionTableTop() int {
+	return 1 + lipgloss.Height(m.titleBarView()) + lipgloss.Height(m.subtitleView()) + 1
+}
+
+// selectionTableHeight returns the number of lines the selection table may
+// occupy so that it scrolls instead of overflowing on small windows.
+func (m model) selectionTableHeight() int {
+	above := m.selectionTableTop()
+	below := 2 + // blank + status bar border
+		lipgloss.Height(m.statusBarView()) +
+		1 + // blank
+		lipgloss.Height(m.helpView())
+	h := m.height - above - below
+	if h < 3 {
+		return 3
+	}
+	return h
+}
+
 // updateMouse routes mouse events; on the selection screen the cursor follows
 // the pointer and a left click toggles the hovered row.
 func (m model) updateMouse(msg tea.MouseEvent) (tea.Model, tea.Cmd) {
+	if m.editingOutput {
+		return m, nil
+	}
 	switch m.screen {
 	case screenSelect:
 		switch msg.Type {
@@ -86,14 +112,6 @@ func (m model) updateMouse(msg tea.MouseEvent) (tea.Model, tea.Cmd) {
 // sits two lines below the header line.
 func (m model) rowAt(y int) int {
 	return y - m.selectionTableTop() - 2
-}
-
-// selectionTableTop returns the terminal Y of the table header line, assuming
-// the app renders from the top of the alternate screen. The header block is
-// title, subtitle, one blank line, then the table.
-func (m model) selectionTableTop() int {
-	prefix := m.titleView() + "\n" + m.subtitleView()
-	return lipgloss.Height(prefix) + 1
 }
 
 func (m *model) toggleAt(i int) {

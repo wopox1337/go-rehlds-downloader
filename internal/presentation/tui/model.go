@@ -2,10 +2,12 @@ package tui
 
 import (
 	"context"
-	"fmt"
-	"strings"
 
+	"github.com/charmbracelet/bubbles/help"
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/progress"
+	"github.com/charmbracelet/bubbles/spinner"
+	"github.com/charmbracelet/bubbles/table"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/app"
@@ -22,10 +24,17 @@ const (
 	screenDone
 )
 
-// Run starts the interactive TUI.
+const title = "ReHLDS Downloader"
+
+// Run starts the interactive TUI in the alternate screen buffer with mouse
+// support and spring-animated progress.
 func Run(ctx context.Context, application *app.Application) error {
 	m := newModel(ctx, application)
-	p := tea.NewProgram(m, tea.WithContext(ctx))
+	p := tea.NewProgram(m,
+		tea.WithContext(ctx),
+		tea.WithAltScreen(),
+		tea.WithMouseCellMotion(),
+	)
 	_, err := p.Run()
 	return err
 }
@@ -34,37 +43,56 @@ type model struct {
 	ctx         context.Context
 	application *app.Application
 
-	screen      screen
-	components  []entity.Component
-	cursor      int
-	selected    map[int]bool
-	outputPath  string
+	screen     screen
+	components []entity.Component
+	selected   map[int]bool
+	outputPath string
 
-	progress    map[string]progress.Model
-	percent     map[string]float64
-	status      map[string]string
-	downloadCh  chan tea.Msg
-	err         error
-	results     []download.Result
-	quitting    bool
-	width       int
+	table    table.Model
+	spinner  spinner.Model
+	help     help.Model
+	showHelp bool
+
+	width  int
+	height int
+
+	downloads      map[string]*componentProgress
+	order          []string
+	overall        progress.Model
+	overallTarget  float64
+	downloadCh     chan tea.Msg
+	cancelDownload context.CancelFunc
+	lastComponents []entity.Component
+	cancelling     bool
+
+	results []download.Result
+	err     error
+
+	quitting bool
 }
 
 func newModel(ctx context.Context, application *app.Application) model {
 	components := application.Catalog.Handle(listcomponents.Query{})
 	selected := make(map[int]bool, len(components))
 
-	return model{
+	sp := spinner.New(
+		spinner.WithSpinner(spinner.MiniDot),
+		spinner.WithStyle(lipgloss.NewStyle().Foreground(accent)),
+	)
+
+	m := model{
 		ctx:         ctx,
 		application: application,
 		screen:      screenSelect,
 		components:  components,
 		selected:    selected,
 		outputPath:  application.DefaultOutPath,
-		progress:    make(map[string]progress.Model),
-		percent:     make(map[string]float64),
-		status:      make(map[string]string),
+		spinner:     sp,
+		help:        help.New(),
+		downloads:   make(map[string]*componentProgress),
 	}
+	m.table = newSelectionTable(components, selected, m.outputPath)
+	return m
 }
 
 func (m model) Init() tea.Cmd {
@@ -72,236 +100,140 @@ func (m model) Init() tea.Cmd {
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.quitting {
+		return m, tea.Quit
+	}
+
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
+		m.height = msg.Height
+		m.help.Width = msg.Width
+		m.table.SetWidth(tableWidth(msg.Width))
+		m.resizeProgressBars()
 		return m, nil
 
-	case tea.KeyMsg:
-		if m.quitting {
-			return m, tea.Quit
-		}
+	case tea.MouseEvent:
+		return m.updateMouse(msg)
 
-		switch m.screen {
-		case screenSelect:
-			return m.updateSelect(msg)
-		case screenDone:
-			switch msg.String() {
-			case "q", "esc", "enter", "ctrl+c":
-				return m, tea.Quit
-			}
-		}
+	case tea.KeyMsg:
+		return m.updateKey(msg)
 
 	case progressMsg:
-		m.percent[msg.componentID] = msg.percent
-		m.status[msg.componentID] = msg.status
-		return m, waitDownloadMsg(m.downloadCh)
+		return m.updateProgress(msg)
+
+	case progress.FrameMsg:
+		return m.updateProgressFrame(msg)
+
+	case spinner.TickMsg:
+		var cmd tea.Cmd
+		m.spinner, cmd = m.spinner.Update(msg)
+		return m, cmd
 
 	case downloadFinishedMsg:
 		m.screen = screenDone
 		m.results = msg.results
 		m.err = msg.err
+		m.cancelling = false
 		return m, nil
 	}
 
 	return m, nil
 }
 
-func (m model) updateSelect(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "ctrl+c", "q":
-		m.quitting = true
-		return m, tea.Quit
-
-	case "up", "k":
-		if m.cursor > 0 {
-			m.cursor--
+func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch m.screen {
+	case screenSelect:
+		switch {
+		case key.Matches(msg, keys.Quit):
+			m.quitting = true
+			return m, tea.Quit
+		case key.Matches(msg, keys.Up):
+			m.table.MoveUp(1)
+		case key.Matches(msg, keys.Down):
+			m.table.MoveDown(1)
+		case key.Matches(msg, keys.Toggle):
+			m.toggleAt(m.table.Cursor())
+		case key.Matches(msg, keys.SelectAll):
+			m.selectAll()
+		case key.Matches(msg, keys.DeselectAll):
+			m.deselectAll()
+		case key.Matches(msg, keys.Help):
+			m.toggleHelp()
+		case key.Matches(msg, keys.Start):
+			selected := m.selectedComponents()
+			if len(selected) == 0 {
+				return m, nil
+			}
+			return m.startDownload(selected)
 		}
 
-	case "down", "j":
-		if m.cursor < len(m.components)-1 {
-			m.cursor++
+	case screenDownload:
+		if key.Matches(msg, keys.Quit) {
+			if m.cancelDownload != nil {
+				m.cancelDownload()
+			}
+			m.cancelling = true
 		}
 
-	case " ":
-		m.selected[m.cursor] = !m.selected[m.cursor]
-
-	case "a":
-		for i := range m.components {
-			m.selected[i] = true
+	case screenDone:
+		switch {
+		case key.Matches(msg, keys.Quit):
+			return m, tea.Quit
+		case key.Matches(msg, keys.ReRun):
+			return m.rerun()
+		case key.Matches(msg, keys.Help):
+			m.toggleHelp()
 		}
-
-	case "enter":
-		selected := m.selectedComponents()
-		if len(selected) == 0 {
-			return m, nil
-		}
-		return m.startDownload(selected)
 	}
 
 	return m, nil
 }
 
-func (m model) startDownload(components []entity.Component) (model, tea.Cmd) {
-	m.screen = screenDownload
-	m.percent = make(map[string]float64, len(components))
-	m.status = make(map[string]string, len(components))
-	m.progress = make(map[string]progress.Model, len(components))
-
-	for _, c := range components {
-		p := progress.New(progress.WithDefaultGradient())
-		p.Width = 40
-		m.progress[c.ID] = p
-		m.status[c.ID] = "starting..."
-	}
-
-	ch := make(chan tea.Msg, len(components)*8+1)
-	m.downloadCh = ch
-
-	ctx := m.ctx
-	handler := m.application.Download
-
-	go func() {
-		reporter := func(id string, downloaded, total int64) {
-			var pct float64
-			status := fmt.Sprintf("%s / ?", formatBytes(downloaded))
-			if total > 0 {
-				pct = float64(downloaded) / float64(total)
-				status = fmt.Sprintf("%s / %s", formatBytes(downloaded), formatBytes(total))
-			}
-			select {
-			case ch <- progressMsg{componentID: id, percent: pct, status: status}:
-			case <-ctx.Done():
-			}
-		}
-
-		results, err := handler.Handle(ctx, download.Command{
-			Components: components,
-			Reporter:   reporter,
-		})
-
-		select {
-		case ch <- downloadFinishedMsg{results: results, err: err}:
-		case <-ctx.Done():
-		}
-	}()
-
-	return m, waitDownloadMsg(ch)
+func (m *model) toggleHelp() {
+	m.showHelp = !m.showHelp
+	m.help.ShowAll = m.showHelp
 }
 
-func waitDownloadMsg(ch <-chan tea.Msg) tea.Cmd {
-	return func() tea.Msg {
-		msg, ok := <-ch
-		if !ok {
-			return nil
-		}
-		return msg
+// helpView renders the help for the current screen, showing only relevant keys.
+func (m model) helpView() string {
+	switch m.screen {
+	case screenDone:
+		return m.help.View(keyMap{ReRun: keys.ReRun, Quit: keys.Quit})
+	case screenDownload:
+		return m.help.View(keyMap{Quit: keys.Quit})
+	default:
+		return m.help.View(keys)
 	}
 }
 
-func (m model) selectedComponents() []entity.Component {
-	out := make([]entity.Component, 0)
-	for i, c := range m.components {
-		if m.selected[i] {
-			comp := c
-			comp.DownloadPath = m.outputPath
-			out = append(out, comp)
-		}
+func (m *model) resizeProgressBars() {
+	w := m.progressBarWidth()
+	m.overall.Width = w
+	for _, cp := range m.downloads {
+		cp.progress.Width = w
 	}
-	return out
 }
 
-func (m model) View() string {
-	if m.quitting {
-		return ""
+// rerun starts a new download run with the components from the last attempt.
+func (m model) rerun() (tea.Model, tea.Cmd) {
+	if len(m.lastComponents) == 0 {
+		return m, nil
 	}
+	return m.startDownload(m.lastComponents)
+}
 
-	var b strings.Builder
+func (m model) titleView() string {
+	return titleStyle.Render(title)
+}
 
-	titleStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("205"))
-	subtitleStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
-	okStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("42"))
-	errStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("196"))
-
-	b.WriteString(titleStyle.Render("ReHLDS Downloader"))
-	b.WriteString("\n")
-	b.WriteString(subtitleStyle.Render("Select components to download (↑/↓ move, space toggle, a all, enter start, q quit)"))
-	b.WriteString("\n\n")
-
+func (m model) subtitleView() string {
 	switch m.screen {
 	case screenSelect:
-		for i, c := range m.components {
-			cursor := "  "
-			if m.cursor == i {
-				cursor = "> "
-			}
-			check := "[ ]"
-			if m.selected[i] {
-				check = "[x]"
-			}
-			line := fmt.Sprintf("%s%s %s — %s", cursor, check, c.Name, c.GitHubRepo)
-			if m.cursor == i {
-				line = lipgloss.NewStyle().Bold(true).Render(line)
-			}
-			b.WriteString(line)
-			b.WriteString("\n")
-		}
-		b.WriteString("\n")
-		b.WriteString(subtitleStyle.Render(fmt.Sprintf("Output: %s", m.outputPath)))
-
+		return subtitleStyle.Render("Select components — click to toggle · space · a all · d none · enter download")
 	case screenDownload:
-		b.WriteString("Downloading...\n\n")
-		for id, p := range m.progress {
-			name := id
-			for _, c := range m.components {
-				if c.ID == id {
-					name = c.Name
-					break
-				}
-			}
-			b.WriteString(fmt.Sprintf("%-14s %s\n", name, m.status[id]))
-			b.WriteString(p.ViewAs(m.percent[id]))
-			b.WriteString("\n\n")
-		}
-
-	case screenDone:
-		if m.err != nil {
-			b.WriteString(errStyle.Render(fmt.Sprintf("✗ Download failed: %v", m.err)))
-			b.WriteString("\n\n")
-		}
-		for _, r := range m.results {
-			if r.SavedPath != "" {
-				b.WriteString(okStyle.Render(fmt.Sprintf("✓ %s %s → %s", r.Component.Name, r.Release.TagName, r.SavedPath)))
-				b.WriteString("\n")
-			}
-		}
-		b.WriteString("\n")
-		b.WriteString(subtitleStyle.Render("Press q or enter to exit"))
+		return subtitleStyle.Render("Downloading...")
+	default:
+		return subtitleStyle.Render("Done")
 	}
-
-	return b.String()
-}
-
-type progressMsg struct {
-	componentID string
-	percent     float64
-	status      string
-}
-
-type downloadFinishedMsg struct {
-	results []download.Result
-	err     error
-}
-
-func formatBytes(n int64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-	div, exp := int64(unit), 0
-	for v := n / unit; v >= unit; v /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGTPE"[exp])
 }

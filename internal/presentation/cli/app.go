@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"strings"
 
@@ -24,9 +25,11 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 	output := fs.String("output", "", "override download directory")
 	list := fs.Bool("list", false, "list available components")
 	help := fs.Bool("help", false, "show help")
+	logLevel := fs.String("log-level", "", "log level (debug, info, warn, error); already applied at startup")
 	_ = fs.Bool("h", false, "show help")
 
 	if err := fs.Parse(args); err != nil {
+		slog.Error("flag parse failed", "args", args)
 		return 2
 	}
 
@@ -36,19 +39,30 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 	}
 
 	if *list {
-		printComponents(os.Stdout, application.Catalog.Handle(listcomponents.Query{}))
+		components := application.Catalog.Handle(listcomponents.Query{})
+		slog.Info("listing components", "count", len(components))
+		printComponents(os.Stdout, components)
 		return 0
 	}
 
 	selected, err := resolveComponents(application, *all, *componentsFlag)
 	if err != nil {
+		slog.Error("resolve components failed", "error", err)
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
+	slog.Info("components resolved", "count", len(selected), "log_level", *logLevel)
 
 	if *output != "" {
 		selected = applyOutputPath(selected, *output)
+		slog.Info("output directory overridden", "path", *output)
 	}
+
+	ids := make([]string, 0, len(selected))
+	for _, c := range selected {
+		ids = append(ids, c.ID)
+	}
+	slog.Info("starting download run", "components", strings.Join(ids, ","))
 
 	reporter := func(id string, downloaded, total int64) {
 		if total <= 0 {
@@ -66,11 +80,17 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 	fmt.Fprintln(os.Stderr)
 
 	if err != nil {
+		slog.Error("download run failed", "error", err)
 		fmt.Fprintf(os.Stderr, "download failed: %v\n", err)
 		return 1
 	}
 
 	for _, r := range results {
+		slog.Info("component downloaded",
+			"component", r.Component.ID,
+			"release", r.Release.TagName,
+			"saved_to", r.SavedPath,
+		)
 		fmt.Printf("✓ %s %s → %s\n", r.Component.Name, r.Release.TagName, r.SavedPath)
 	}
 
@@ -143,11 +163,14 @@ func printHelp(w io.Writer) {
 	fmt.Fprintln(w, "  --component ids        Comma-separated component ids")
 	fmt.Fprintln(w, "  --output path          Override download directory")
 	fmt.Fprintln(w, "  --list                 List available components")
+	fmt.Fprintln(w, "  --log-level level      Log level: debug, info, warn, error")
 	fmt.Fprintln(w, "  --help                 Show this help")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Environment:")
 	fmt.Fprintln(w, "  GITHUB_TOKEN           Optional GitHub API token (higher rate limits)")
+	fmt.Fprintln(w, "  LOG_LEVEL              Log level: debug, info, warn, error (default: info)")
 	fmt.Fprintln(w)
+	fmt.Fprintln(w, "All logs are written to downloader.log (truncated on each run).")
 	fmt.Fprintln(w, "Examples:")
 	fmt.Fprintln(w, "  downloader --all")
 	fmt.Fprintln(w, "  downloader --component rehlds,reapi --output ./server")

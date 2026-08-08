@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/charmbracelet/bubbles/help"
 	"github.com/charmbracelet/bubbles/key"
@@ -94,6 +95,7 @@ func newModel(ctx context.Context, application *app.Application) model {
 		downloads:   make(map[string]*componentProgress),
 	}
 	m.table = newSelectionTable(components, selected)
+	slog.Info("TUI started", "screen", "select", "components", len(components))
 	return m
 }
 
@@ -137,12 +139,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.cancelling = false
 		// A cancelled run exits immediately: the user pressed q to leave.
 		if msg.err == context.Canceled {
+			slog.Info("download cancelled by user; exiting")
 			m.quitting = true
 			return m, tea.Quit
 		}
 		m.screen = screenDone
 		m.results = msg.results
 		m.err = msg.err
+		if msg.err != nil {
+			slog.Error("download run finished with error", "error", msg.err)
+		} else {
+			slog.Info("download run finished", "results", len(msg.results))
+		}
 		return m, nil
 	}
 
@@ -166,6 +174,7 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.toggleHelp()
 		case key.Matches(msg, keys.Start):
 			if m.selectedCount() > 0 {
+				slog.Info("selection confirmed", "selected", m.selectedCount())
 				m.screen = screenConfirm
 			}
 		}
@@ -176,6 +185,7 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.quitting = true
 			return m, tea.Quit
 		case key.Matches(msg, keys.Back):
+			slog.Debug("going back to selection")
 			m.screen = screenSelect
 		case key.Matches(msg, keys.Help):
 			m.toggleHelp()
@@ -185,6 +195,7 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case screenDownload:
 		if key.Matches(msg, keys.Quit) {
+			slog.Info("user requested download cancellation")
 			if m.cancelDownload != nil {
 				m.cancelDownload()
 			}
@@ -193,6 +204,7 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case screenDone:
 		// Any key (or mouse click) exits the final screen.
+		slog.Debug("exiting from done screen")
 		return m, tea.Quit
 	}
 

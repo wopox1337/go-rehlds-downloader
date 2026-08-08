@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -37,22 +38,32 @@ func (s *Storage) DownloadAsset(
 ) (string, error) {
 	dir := component.DownloadPath
 	if err := os.MkdirAll(dir, 0o755); err != nil {
+		slog.Error("failed to create output directory", "dir", dir, "error", err)
 		return "", fmt.Errorf("create directory %s: %w", dir, err)
 	}
 
 	finalPath := filepath.Join(dir, asset.Name)
 	partPath := finalPath + partSuffix
 
+	slog.Info("downloading asset",
+		"component", component.ID,
+		"asset", asset.Name,
+		"size", asset.Size,
+		"to", finalPath,
+	)
 	if err := s.downloadToFile(ctx, asset, partPath, component.ID, reporter); err != nil {
+		slog.Error("asset download failed", "component", component.ID, "asset", asset.Name, "error", err)
 		_ = os.Remove(partPath)
 		return "", err
 	}
 
 	if err := os.Rename(partPath, finalPath); err != nil {
+		slog.Error("failed to finalize download", "component", component.ID, "asset", asset.Name, "error", err)
 		_ = os.Remove(partPath)
 		return "", fmt.Errorf("finalize download %s: %w", asset.Name, err)
 	}
 
+	slog.Info("asset downloaded", "component", component.ID, "saved_to", finalPath)
 	return finalPath, nil
 }
 
@@ -69,6 +80,7 @@ func (s *Storage) downloadToFile(
 	}
 	req.Header.Set("User-Agent", "rehlds-downloader")
 
+	slog.Debug("starting http download", "component", componentID, "url", asset.BrowserDownloadURL)
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("download %s: %w", asset.Name, err)
@@ -133,9 +145,11 @@ func (s *Storage) downloadToFile(
 func CleanupPartFiles(outputDir string) error {
 	return filepath.WalkDir(outputDir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
+			slog.Warn("error walking output dir during cleanup", "path", path, "error", err)
 			return err
 		}
 		if !d.IsDir() && strings.HasSuffix(d.Name(), partSuffix) {
+			slog.Info("removing incomplete download", "path", path)
 			return os.Remove(path)
 		}
 		return nil

@@ -3,6 +3,7 @@ package download
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getrelease"
@@ -23,6 +24,7 @@ func NewHandler(getRelease *getrelease.Handler, storage port.FileStorage) *Handl
 // Handle downloads all components concurrently and returns per-component results.
 func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 	if len(cmd.Components) == 0 {
+		slog.Warn("download command received no components")
 		return nil, fmt.Errorf("no components selected")
 	}
 
@@ -31,18 +33,27 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 
 	for i, component := range cmd.Components {
 		g.Go(func() error {
+			slog.Info("resolving release for component", "component", component.ID)
 			release, err := h.getRelease.Handle(ctx, getrelease.Query{Component: component})
 			if err != nil {
+				slog.Error("release resolution failed", "component", component.ID, "error", err)
 				return err
 			}
 
 			asset, ok := release.PrimaryAsset()
 			if !ok {
+				slog.Error("no binary zip asset in release", "component", component.ID, "tag", release.TagName)
 				return fmt.Errorf("%s: no binary zip asset found in release %s", component.Name, release.TagName)
 			}
+			slog.Info("asset selected for download",
+				"component", component.ID,
+				"tag", release.TagName,
+				"asset", asset.Name,
+			)
 
 			savedPath, err := h.storage.DownloadAsset(ctx, component, asset, cmd.Reporter)
 			if err != nil {
+				slog.Error("download failed", "component", component.ID, "asset", asset.Name, "error", err)
 				return fmt.Errorf("%s: %w", component.Name, err)
 			}
 
@@ -52,6 +63,7 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 				Asset:     asset,
 				SavedPath: savedPath,
 			}
+			slog.Info("component download complete", "component", component.ID, "saved_to", savedPath)
 			return nil
 		})
 	}
@@ -60,5 +72,6 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 		return nil, err
 	}
 
+	slog.Info("download run finished", "completed", len(results))
 	return results, nil
 }

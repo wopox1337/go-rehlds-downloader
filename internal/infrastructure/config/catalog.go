@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
@@ -49,6 +50,7 @@ func NewCatalog() (port.ComponentCatalog, error) {
 		byID[c.ID] = c
 	}
 
+	slog.Debug("component catalog loaded", "count", len(components))
 	return &catalog{components: components, byID: byID}, nil
 }
 

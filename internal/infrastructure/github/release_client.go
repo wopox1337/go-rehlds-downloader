@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -45,6 +46,7 @@ type assetResponse struct {
 // GetLatestRelease fetches the latest non-draft release for a component repository.
 func (c *Client) GetLatestRelease(ctx context.Context, component entity.Component) (entity.Release, error) {
 	url := fmt.Sprintf("%s/repos/%s/releases/latest", c.baseURL, component.GitHubRepo)
+	slog.Debug("fetching latest release", "component", component.ID, "repo", component.GitHubRepo)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -54,12 +56,15 @@ func (c *Client) GetLatestRelease(ctx context.Context, component entity.Componen
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
+		slog.Error("github api request failed", "component", component.ID, "error", err)
 		return entity.Release{}, fmt.Errorf("fetch release for %s: %w", component.Name, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
+		slog.Warn("github api non-200 response", "component", component.ID, "status", resp.Status)
 		if rlErr := rateLimitError(resp); rlErr != nil {
+			slog.Error("github api rate limit exceeded", "component", component.ID)
 			return entity.Release{}, fmt.Errorf("fetch release for %s: %w", component.Name, rlErr)
 		}
 		return entity.Release{}, fmt.Errorf("fetch release for %s: GitHub API returned %s", component.Name, resp.Status)
@@ -67,6 +72,7 @@ func (c *Client) GetLatestRelease(ctx context.Context, component entity.Componen
 
 	var payload releaseResponse
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		slog.Error("failed to decode github response", "component", component.ID, "error", err)
 		return entity.Release{}, fmt.Errorf("decode release for %s: %w", component.Name, err)
 	}
 
@@ -79,6 +85,11 @@ func (c *Client) GetLatestRelease(ctx context.Context, component entity.Componen
 		})
 	}
 
+	slog.Info("latest release resolved",
+		"component", component.ID,
+		"tag", release.TagName,
+		"assets", len(release.Assets),
+	)
 	return release, nil
 }
 

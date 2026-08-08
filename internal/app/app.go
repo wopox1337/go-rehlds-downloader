@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/config"
@@ -24,10 +25,16 @@ type Application struct {
 func New() (*Application, error) {
 	catalog, err := config.NewCatalog()
 	if err != nil {
+		slog.Error("failed to load component catalog", "error", err)
 		return nil, fmt.Errorf("init catalog: %w", err)
 	}
 
 	token := os.Getenv("GITHUB_TOKEN")
+	if token == "" {
+		slog.Warn("GITHUB_TOKEN is not set; GitHub API rate limit is 60 req/h")
+	} else {
+		slog.Debug("using GITHUB_TOKEN for GitHub API")
+	}
 	releaseRepo := githubclient.NewClient(token)
 	storage := filesystem.NewStorage()
 
@@ -39,6 +46,11 @@ func New() (*Application, error) {
 	if len(components) > 0 {
 		defaultOut = components[0].DownloadPath
 	}
+
+	slog.Info("application initialized",
+		"components", len(components),
+		"default_output", defaultOut,
+	)
 
 	return &Application{
 		Catalog:        listcomponents.NewHandler(catalog),

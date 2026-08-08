@@ -3,6 +3,7 @@ package getrelease
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
@@ -20,8 +21,10 @@ func NewHandler(releases port.ReleaseRepository) *Handler {
 
 // Handle executes the query.
 func (h *Handler) Handle(ctx context.Context, q Query) (entity.Release, error) {
+	slog.Debug("resolving latest release", "component", q.Component.ID)
 	release, err := h.releases.GetLatestRelease(ctx, q.Component)
 	if err != nil {
+		slog.Error("failed to resolve release", "component", q.Component.ID, "error", err)
 		return entity.Release{}, fmt.Errorf("get latest release for %s: %w", q.Component.Name, err)
 	}
 	return release, nil

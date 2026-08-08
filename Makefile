@@ -21,6 +21,7 @@ test:
 clean:
 	rm -f $(BINARY)
 	rm -rf rehlds_output/
+	rm -f downloader.log
 
 # Cross-compilation
 build-linux:

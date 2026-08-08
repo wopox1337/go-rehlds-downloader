@@ -113,6 +113,23 @@ export GITHUB_TOKEN=ghp_xxxxxxxxxxxx
 ./downloader --all
 ```
 
+## Логирование
+
+Все запуски пишут подробный лог в файл **`downloader.log`** в текущем каталоге. Файл перезаписывается при каждом запуске программы.
+
+Уровень логирования настраивается флагом `--log-level` или переменной окружения `LOG_LEVEL`:
+
+```bash
+# Уровни: debug, info (по умолчанию), warn, error
+./downloader --log-level=debug
+LOG_LEVEL=debug ./downloader
+```
+
+- `debug` — максимально подробный вывод (запросы к API, прогресс по каждому байту, переходы экранов TUI)
+- `info` — основные события (старт, выбор компонентов, загрузка, результаты)
+- `warn` — только предупреждения (например, отсутствие `GITHUB_TOKEN`)
+- `error` — только ошибки
+
 ## Тестирование
 
 ### Unit-тесты
@@ -253,7 +270,7 @@ export GITHUB_TOKEN=your_token_here
 | `make tui` | То же, что `make run` |
 | `make cli` | Собрать и скачать все (`--all`) |
 | `make test` | Запустить unit-тесты |
-| `make clean` | Удалить бинарник и `rehlds_output/` |
+| `make clean` | Удалить бинарник, `rehlds_output/` и `downloader.log` |
 
 ## Лицензия
 

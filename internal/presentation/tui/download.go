@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/charmbracelet/bubbles/progress"
@@ -63,6 +64,7 @@ func (m model) progressBarWidth() int {
 // startDownload switches to the download screen and kicks off the goroutine
 // that drives the parallel download with a progress reporter.
 func (m model) startDownload(components []entity.Component) (tea.Model, tea.Cmd) {
+	slog.Info("starting download", "components", componentIDs(components))
 	m.screen = screenDownload
 	m.lastComponents = components
 	m.downloads = make(map[string]*componentProgress, len(components))
@@ -110,6 +112,7 @@ func (m model) startDownload(components []entity.Component) (tea.Model, tea.Cmd)
 
 		// Always deliver the completion message, even after cancellation, so the
 		// TUI never gets stuck on the "Cancelling downloads..." screen.
+		slog.Debug("download goroutine finished", "err", err, "results", len(results))
 		ch <- downloadFinishedMsg{results: results, err: err}
 	}()
 
@@ -134,6 +137,13 @@ func (m model) updateProgress(msg progressMsg) (tea.Model, tea.Cmd) {
 	cp.downloaded = msg.downloaded
 	cp.total = msg.total
 	cp.status = msg.status
+
+	slog.Debug("progress update",
+		"component", msg.componentID,
+		"percent", msg.percent,
+		"downloaded", msg.downloaded,
+		"total", msg.total,
+	)
 
 	cmds := []tea.Cmd{cp.progress.SetPercent(msg.percent)}
 	if target := m.overallPercent(); target != m.overallTarget {

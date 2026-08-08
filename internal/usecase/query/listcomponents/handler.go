@@ -1,6 +1,8 @@
 package listcomponents
 
 import (
+	"log/slog"
+
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 )
@@ -17,5 +19,7 @@ func NewHandler(catalog port.ComponentCatalog) *Handler {
 
 // Handle executes the query.
 func (h *Handler) Handle(_ Query) []entity.Component {
-	return h.catalog.List()
+	components := h.catalog.List()
+	slog.Debug("listing components", "count", len(components))
+	return components
 }

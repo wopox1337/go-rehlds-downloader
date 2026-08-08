@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"time"
 
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/cache"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/config"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/filesystem"
 	githubclient "github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/github"
@@ -12,6 +15,12 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getrelease"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/listcomponents"
 )
+
+// Options configures application wiring.
+type Options struct {
+	CacheTTL     time.Duration
+	ForceRefresh bool
+}
 
 // Application wires infrastructure adapters with use case handlers.
 type Application struct {
@@ -22,7 +31,7 @@ type Application struct {
 }
 
 // New builds the application dependency graph.
-func New() (*Application, error) {
+func New(opts Options) (*Application, error) {
 	catalog, err := config.NewCatalog()
 	if err != nil {
 		slog.Error("failed to load component catalog", "error", err)
@@ -35,7 +44,12 @@ func New() (*Application, error) {
 	} else {
 		slog.Debug("using GITHUB_TOKEN for GitHub API")
 	}
-	releaseRepo := githubclient.NewClient(token)
+	var releaseRepo port.ReleaseRepository = githubclient.NewClient(token)
+	ttl := opts.CacheTTL
+	if ttl <= 0 {
+		ttl = cache.DefaultTTL
+	}
+	releaseRepo = cache.NewReleaseCache(releaseRepo, ttl, opts.ForceRefresh)
 	storage := filesystem.NewStorage()
 
 	getReleaseHandler := getrelease.NewHandler(releaseRepo)

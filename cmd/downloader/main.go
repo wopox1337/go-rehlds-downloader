@@ -8,8 +8,10 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/app"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/cache"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/filesystem"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/logging"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/cli"
@@ -32,7 +34,10 @@ func run() int {
 	}
 	slog.Info("downloader started", "mode", mode)
 
-	application, err := app.New()
+	application, err := app.New(app.Options{
+		CacheTTL:     resolveCacheTTL(os.Args[1:]),
+		ForceRefresh: hasRefresh(os.Args[1:]),
+	})
 	if err != nil {
 		slog.Error("failed to initialize application", "error", err)
 		fmt.Fprintf(os.Stderr, "failed to initialize: %v\n", err)
@@ -71,6 +76,37 @@ func resolveLogLevel(args []string) string {
 		return env
 	}
 	return "info"
+}
+
+// resolveCacheTTL picks the release cache freshness window: an explicit
+// --cache-ttl argument wins, otherwise the CACHE_TTL environment variable,
+// defaulting to cache.DefaultTTL.
+func resolveCacheTTL(args []string) time.Duration {
+	if env := os.Getenv("CACHE_TTL"); env != "" {
+		if d, err := time.ParseDuration(env); err == nil && d > 0 {
+			return d
+		}
+		slog.Warn("invalid CACHE_TTL value", "value", env)
+	}
+	for _, arg := range args {
+		if v, ok := strings.CutPrefix(arg, "--cache-ttl="); ok {
+			if d, err := time.ParseDuration(v); err == nil && d > 0 {
+				return d
+			}
+			slog.Warn("invalid --cache-ttl value", "value", v)
+		}
+	}
+	return cache.DefaultTTL
+}
+
+// hasRefresh reports whether --refresh forces fresh release resolution.
+func hasRefresh(args []string) bool {
+	for _, arg := range args {
+		if arg == "--refresh" {
+			return true
+		}
+	}
+	return false
 }
 
 func setupGracefulShutdown(cancel context.CancelFunc, outputDir string) {

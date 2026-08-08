@@ -16,7 +16,7 @@ import (
 
 func newTestModel(t *testing.T) model {
 	t.Helper()
-	a, err := app.New()
+	a, err := app.New(app.Options{})
 	if err != nil {
 		t.Fatalf("app.New: %v", err)
 	}

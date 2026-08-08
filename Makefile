@@ -22,6 +22,7 @@ clean:
 	rm -f $(BINARY)
 	rm -rf rehlds_output/
 	rm -f downloader.log
+	rm -f .releases-cache.json
 
 # Cross-compilation
 build-linux:

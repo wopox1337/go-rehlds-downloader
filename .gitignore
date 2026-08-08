@@ -13,6 +13,9 @@
 # Logs
 downloader.log
 
+# Runtime cache
+.releases-cache.json
+
 # Go
 /vendor/
 go.work

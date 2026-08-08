@@ -27,6 +27,8 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 	help := fs.Bool("help", false, "show help")
 	logLevel := fs.String("log-level", "", "log level (debug, info, warn, error); already applied at startup")
 	_ = fs.Bool("h", false, "show help")
+	_ = fs.Bool("refresh", false, "force fresh GitHub resolution, ignoring the cache; already applied at startup")
+	_ = fs.String("cache-ttl", "", "release cache freshness window (e.g. 1h, 30m); already applied at startup")
 
 	if err := fs.Parse(args); err != nil {
 		slog.Error("flag parse failed", "args", args)
@@ -164,10 +166,13 @@ func printHelp(w io.Writer) {
 	fmt.Fprintln(w, "  --output path          Override download directory")
 	fmt.Fprintln(w, "  --list                 List available components")
 	fmt.Fprintln(w, "  --log-level level      Log level: debug, info, warn, error")
+	fmt.Fprintln(w, "  --cache-ttl duration   Release cache freshness window (e.g. 1h, 30m)")
+	fmt.Fprintln(w, "  --refresh              Force fresh GitHub resolution, ignoring the cache")
 	fmt.Fprintln(w, "  --help                 Show this help")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Environment:")
 	fmt.Fprintln(w, "  GITHUB_TOKEN           Optional GitHub API token (higher rate limits)")
+	fmt.Fprintln(w, "  CACHE_TTL              Release cache freshness window (default: 1h)")
 	fmt.Fprintln(w, "  LOG_LEVEL              Log level: debug, info, warn, error (default: info)")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "All logs are written to downloader.log (truncated on each run).")

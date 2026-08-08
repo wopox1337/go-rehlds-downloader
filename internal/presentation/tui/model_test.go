@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -313,6 +314,96 @@ func TestConfirmViewRenders(t *testing.T) {
 	}
 	if !strings.Contains(view, "Confirm") {
 		t.Errorf("confirm view missing tab bar")
+	}
+}
+
+// TestConfirmViewShowsVersions ensures the confirm screen lists the resolved
+// version tags so the user can verify what will be downloaded.
+func TestConfirmViewShowsVersions(t *testing.T) {
+	m := newTestModel(t)
+	m.screen = screenConfirm
+	m.selected[0] = true
+	m.selected[2] = true
+	m.releases = map[string]entity.Release{
+		m.components[0].ID: {TagName: "3.13.0.779"},
+		m.components[2].ID: {TagName: "5.30.0.700"},
+	}
+
+	view := m.confirmView()
+	if !strings.Contains(view, "3.13.0.779") {
+		t.Errorf("confirm view missing release tag for %s", m.components[0].ID)
+	}
+	if !strings.Contains(view, "5.30.0.700") {
+		t.Errorf("confirm view missing release tag for %s", m.components[2].ID)
+	}
+}
+
+// TestConfirmViewResolving ensures the confirm screen announces version
+// resolution and does not hint at starting the download yet.
+func TestConfirmViewResolving(t *testing.T) {
+	m := newTestModel(t)
+	m.screen = screenConfirm
+	m.resolving = true
+	m.selected[0] = true
+
+	view := m.confirmView()
+	if !strings.Contains(view, "Resolving latest versions") {
+		t.Errorf("confirm view missing resolution hint: %q", view)
+	}
+}
+
+// TestConfirmViewResolutionError ensures a resolution failure is shown and the
+// download stays blocked.
+func TestConfirmViewResolutionError(t *testing.T) {
+	m := newTestModel(t)
+	m.screen = screenConfirm
+	m.resolveErr = fmt.Errorf("rate limited")
+	m.selected[0] = true
+
+	view := m.confirmView()
+	if !strings.Contains(view, "rate limited") {
+		t.Errorf("confirm view missing resolution error: %q", view)
+	}
+	if m.canDownload() {
+		t.Error("canDownload should be false after a resolution error")
+	}
+}
+
+// TestCanDownload gates the start of a download on a successful resolution.
+func TestCanDownload(t *testing.T) {
+	m := newTestModel(t)
+	m.selected[0] = true
+
+	if m.canDownload() {
+		t.Error("canDownload should be false before any resolution")
+	}
+	m.resolving = true
+	if m.canDownload() {
+		t.Error("canDownload should be false while resolving")
+	}
+	m.resolving = false
+	m.releases = map[string]entity.Release{m.components[0].ID: {TagName: "1.0.0"}}
+	if !m.canDownload() {
+		t.Error("canDownload should be true after a successful resolution")
+	}
+	m.resolveErr = fmt.Errorf("boom")
+	if m.canDownload() {
+		t.Error("canDownload should be false after a resolution error")
+	}
+}
+
+// TestConfirmStartBlockedWhileResolving verifies enter on the confirm screen
+// does not start a download until the versions are resolved.
+func TestConfirmStartBlockedWhileResolving(t *testing.T) {
+	m := newTestModel(t)
+	m.screen = screenConfirm
+	m.resolving = true
+	m.selected[0] = true
+
+	mm, _ := m.updateKey(tea.KeyMsg{Type: tea.KeyEnter})
+	updated := mm.(model)
+	if updated.screen != screenConfirm {
+		t.Errorf("screen = %d, want screenConfirm while resolving", updated.screen)
 	}
 }
 

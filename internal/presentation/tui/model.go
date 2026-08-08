@@ -46,10 +46,16 @@ type model struct {
 	ctx         context.Context
 	application *app.Application
 
-	screen        screen
+	screen     screen
 	components []entity.Component
 	selected   map[int]bool
 	outputPath string
+
+	// Releases are resolved on the confirm screen so the user can verify the
+	// exact versions before the download starts.
+	resolving  bool
+	releases   map[string]entity.Release
+	resolveErr error
 
 	table    table.Model
 	spinner  spinner.Model
@@ -133,7 +139,21 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case spinner.TickMsg:
 		var cmd tea.Cmd
 		m.spinner, cmd = m.spinner.Update(msg)
+		if !m.spinnerActive() {
+			cmd = nil
+		}
 		return m, cmd
+
+	case releasesResolvedMsg:
+		m.resolving = false
+		m.releases = msg.releases
+		m.resolveErr = msg.err
+		if msg.err != nil {
+			slog.Error("release resolution for confirm failed", "error", msg.err)
+		} else {
+			slog.Info("releases resolved for confirm", "count", len(msg.releases))
+		}
+		return m, nil
 
 	case downloadFinishedMsg:
 		m.cancelling = false
@@ -176,6 +196,10 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if m.selectedCount() > 0 {
 				slog.Info("selection confirmed", "selected", m.selectedCount())
 				m.screen = screenConfirm
+				m.releases = nil
+				m.resolveErr = nil
+				m.resolving = true
+				return m, tea.Batch(m.spinner.Tick, m.resolveReleases(m.selectedComponents()))
 			}
 		}
 
@@ -190,7 +214,9 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, keys.Help):
 			m.toggleHelp()
 		case key.Matches(msg, keys.Start):
-			return m.startDownload(m.selectedComponents())
+			if m.canDownload() {
+				return m.startDownload(m.selectedComponents())
+			}
 		}
 
 	case screenDownload:
@@ -222,6 +248,9 @@ func (m model) helpView() string {
 	case screenDownload:
 		return m.help.View(bindingList{keys.Quit})
 	case screenConfirm:
+		if m.resolving {
+			return m.help.View(bindingList{keys.Back, keys.Quit})
+		}
 		start := keys.Start
 		start.SetHelp("enter", "download")
 		return m.help.View(bindingList{keys.Back, start, keys.Quit})
@@ -247,7 +276,7 @@ func (m model) subtitleView() string {
 	case screenSelect:
 		return subtitleStyle.Render("Select components — space toggle · enter confirm")
 	case screenConfirm:
-		return subtitleStyle.Render("Confirm selection — enter download · esc back")
+		return subtitleStyle.Render("Confirm versions — enter download · esc back")
 	case screenDownload:
 		return subtitleStyle.Render("Downloading...")
 	default:

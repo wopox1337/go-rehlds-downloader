@@ -10,7 +10,50 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/command/download"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getrelease"
+	"golang.org/x/sync/errgroup"
 )
+
+// releasesResolvedMsg carries the releases resolved on the confirm screen.
+type releasesResolvedMsg struct {
+	releases map[string]entity.Release
+	err      error
+}
+
+// resolveReleases resolves the latest release for every component in parallel
+// so the confirm screen can show the exact versions before the download.
+func (m model) resolveReleases(components []entity.Component) tea.Cmd {
+	return func() tea.Msg {
+		results := make([]entity.Release, len(components))
+		g, ctx := errgroup.WithContext(m.ctx)
+		for i, c := range components {
+			i, c := i, c
+			g.Go(func() error {
+				rel, err := m.application.GetRelease.Handle(ctx, getrelease.Query{Component: c})
+				results[i] = rel
+				return err
+			})
+		}
+		err := g.Wait()
+
+		releases := make(map[string]entity.Release, len(components))
+		for i, c := range components {
+			releases[c.ID] = results[i]
+		}
+		return releasesResolvedMsg{releases: releases, err: err}
+	}
+}
+
+// spinnerActive reports whether the animated spinner should keep running.
+func (m model) spinnerActive() bool {
+	return m.screen == screenDownload || (m.screen == screenConfirm && m.resolving)
+}
+
+// canDownload reports whether confirmed versions are ready and the download
+// may start.
+func (m model) canDownload() bool {
+	return !m.resolving && m.resolveErr == nil && len(m.releases) > 0
+}
 
 // progressMsg carries a single reporter update for a component download.
 type progressMsg struct {

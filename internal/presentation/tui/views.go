@@ -75,8 +75,27 @@ func (m model) confirmView() string {
 		return m.framed(b.String())
 	}
 
+	if m.resolving {
+		b.WriteString(summaryBoxStyle.Render(m.confirmSummary(selected)))
+		b.WriteString("\n\n")
+		b.WriteString(mutedStyle.Render(m.spinner.View() + " Resolving latest versions..."))
+		b.WriteString("\n\n")
+		b.WriteString(m.helpView())
+		return m.framed(b.String())
+	}
+
 	b.WriteString(summaryBoxStyle.Render(m.confirmSummary(selected)))
 	b.WriteString("\n\n")
+
+	if m.resolveErr != nil {
+		b.WriteString(errBoxStyle.Render("✗ " + m.resolveErr.Error()))
+		b.WriteString("\n\n")
+		b.WriteString(mutedStyle.Render("Could not resolve versions — press esc to go back and retry"))
+		b.WriteString("\n\n")
+		b.WriteString(m.helpView())
+		return m.framed(b.String())
+	}
+
 	b.WriteString(m.statusBarView())
 	b.WriteString("\n\n")
 	b.WriteString(m.helpView())
@@ -84,11 +103,17 @@ func (m model) confirmView() string {
 	return m.framed(b.String())
 }
 
-// confirmSummary lists the components that will be downloaded.
+// confirmSummary lists the components that will be downloaded together with
+// the resolved version tag of each release.
 func (m model) confirmSummary(selected []entity.Component) string {
 	var b strings.Builder
 	for i, c := range selected {
-		b.WriteString(fmt.Sprintf("  %d. %s", i+1, selectedStyle.Render(c.Name)))
+		name := fmt.Sprintf("%-18s", c.Name)
+		line := fmt.Sprintf("  %d. %s", i+1, selectedStyle.Render(name))
+		if rel, ok := m.releases[c.ID]; ok {
+			line += fmt.Sprintf("   %s", mutedStyle.Render(rel.TagName))
+		}
+		b.WriteString(line)
 		b.WriteString("\n")
 	}
 	return strings.TrimSuffix(b.String(), "\n")

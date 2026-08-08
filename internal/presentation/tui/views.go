@@ -9,6 +9,20 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
+const (
+	// componentColWidth / releaseColWidth are the fixed widths of the
+	// component table. They stay tight so the Status column (and its progress
+	// bar) gets as much of the terminal width as possible.
+	componentColWidth = 12
+	releaseColWidth   = 14
+
+	// statusCellPadding is the horizontal padding added by the table cell
+	// style (Padding(0, 1)), and statusSpeedLen is the length of the longest
+	// transfer-speed suffix (e.g. " · 100.0 MB/s") appended after the bar.
+	statusCellPadding = 2
+	statusSpeedLen    = 13
+)
+
 func (m model) View() string {
 	if m.quitting {
 		return ""
@@ -74,7 +88,7 @@ func (m model) confirmView() string {
 		return m.framed(b.String())
 	}
 
-	b.WriteString(m.componentTable().View())
+	b.WriteString(m.componentListView())
 	b.WriteString("\n\n")
 
 	if m.resolveErr != nil {
@@ -111,7 +125,7 @@ func (m model) downloadView() string {
 	b.WriteString(m.overall.View())
 	b.WriteString("\n\n")
 
-	b.WriteString(m.componentTable().View())
+	b.WriteString(m.componentListView())
 	b.WriteString("\n\n")
 
 	if m.cancelling {
@@ -123,26 +137,40 @@ func (m model) downloadView() string {
 	return m.framed(b.String())
 }
 
-// componentTable renders the single table shared by the confirm and download
+// componentListView renders the table shared by the confirm and download
 // steps: each row is one selected component with its resolved release and a
-// live status cell (resolution state on confirm, progress on download).
-func (m model) componentTable() table.Model {
-	cols := []table.Column{
-		{Title: "Component", Width: 18},
-		{Title: "Release", Width: 18},
-		{Title: "Status", Width: m.statusColumnWidth()},
+// live status cell (resolution state on confirm, progress on download). The
+// rows are laid out with lipgloss instead of the bubbles table widget because
+// the widget truncates cells with go-runewidth, which counts ANSI escape
+// sequences as display width and shrinks the colored progress bar to a couple
+// of characters; lipgloss measures ANSI escapes correctly.
+func (m model) componentListView() string {
+	widths := []int{componentColWidth, releaseColWidth, m.statusColumnWidth()}
+	titles := []string{"Component", "Release", "Status"}
+
+	st := resultsTableStyles()
+	headerStyle := st.Header
+	cellStyle := st.Cell
+
+	var b strings.Builder
+
+	cells := make([]string, 0, len(titles))
+	for i, title := range titles {
+		cells = append(cells, headerStyle.Width(widths[i]).Render(title))
+	}
+	b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, cells...))
+	b.WriteString("\n")
+
+	for _, row := range m.componentRows() {
+		cells = cells[:0]
+		for i, value := range row {
+			cells = append(cells, cellStyle.Width(widths[i]).MaxWidth(widths[i]).Render(value))
+		}
+		b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, cells...))
+		b.WriteString("\n")
 	}
 
-	rows := m.componentRows()
-
-	t := table.New(
-		table.WithColumns(cols),
-		table.WithRows(rows),
-		table.WithStyles(resultsTableStyles()),
-	)
-	t.SetHeight(len(rows) + 2)
-	t.SetWidth(tableWidth(m.width))
-	return t
+	return b.String()
 }
 
 func (m model) componentRows() []table.Row {
@@ -195,10 +223,11 @@ func (m model) downloadStatus(cp *componentProgress) string {
 	return status
 }
 
-// statusColumnWidth keeps the Status column wide enough for a progress bar
-// with a percentage while leaving room for the frame on narrow terminals.
+// statusColumnWidth sizes the Status column to fill the remaining table width
+// after the fixed Component and Release columns and the per-cell padding of
+// all three columns, so the table fits the terminal without overflowing.
 func (m model) statusColumnWidth() int {
-	w := tableWidth(m.width) - 18 - 18
+	w := tableWidth(m.width) - componentColWidth - releaseColWidth - 3*statusCellPadding
 	if w < 20 {
 		w = 20
 	}
@@ -206,10 +235,11 @@ func (m model) statusColumnWidth() int {
 }
 
 // statusBarWidth sizes the per-row progress bar so the Status column can also
-// show the percentage and transfer speed without truncating them (2 chars of
-// cell padding, a 5-char percentage and a ~14-char speed suffix).
+// show the transfer speed after the bar without truncating it. The bar's own
+// percentage is part of the progress model width, so only the cell padding and
+// the speed suffix have to be reserved here.
 func (m model) statusBarWidth() int {
-	w := m.statusColumnWidth() - 21
+	w := m.statusColumnWidth() - statusCellPadding - statusSpeedLen
 	if w < 10 {
 		w = 10
 	}

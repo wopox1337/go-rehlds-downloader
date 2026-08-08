@@ -91,6 +91,23 @@ func TestSelectedComponents(t *testing.T) {
 	}
 }
 
+// settleProgress drives the spring animation of a progress model until it
+// reaches equilibrium at the given target, returning the settled model.
+func settleProgress(p progress.Model, target float64) progress.Model {
+	cmd := p.SetPercent(target)
+	for i := 0; i < 2000 && cmd != nil; i++ {
+		msg := cmd()
+		fm, ok := msg.(progress.FrameMsg)
+		if !ok {
+			break
+		}
+		np, next := p.Update(fm)
+		p = np.(progress.Model)
+		cmd = next
+	}
+	return p
+}
+
 // TestSpringProgressAnimates verifies the built-in spring animation advances
 // the visible progress when driven by FrameMsg commands.
 func TestSpringProgressAnimates(t *testing.T) {
@@ -516,13 +533,63 @@ func TestComponentIDs(t *testing.T) {
 	}
 }
 
-// TestBytesStatus covers status line formatting.
-func TestBytesStatus(t *testing.T) {
-	if got := bytesStatus(1024, 2048); got != "1.0 KB / 2.0 KB" {
-		t.Errorf("bytesStatus = %q", got)
+// TestComponentTableRows verifies the shared table lists the selected
+// components with their release on the confirm screen.
+func TestComponentTableRows(t *testing.T) {
+	m := newTestModel(t)
+	m.screen = screenConfirm
+	m.selected[0] = true
+	m.selected[2] = true
+	m.releases = map[string]entity.Release{
+		m.components[0].ID: {TagName: "3.13.0.779"},
+		m.components[2].ID: {TagName: "5.30.0.700"},
 	}
-	if got := bytesStatus(1024, 0); got != "1.0 KB" {
-		t.Errorf("bytesStatus unknown total = %q", got)
+
+	rows := m.componentRows()
+	if len(rows) != 2 {
+		t.Fatalf("componentRows len = %d, want 2", len(rows))
+	}
+	if rows[0][0] != m.components[0].Name {
+		t.Errorf("rows[0] component = %q, want %q", rows[0][0], m.components[0].Name)
+	}
+	if rows[0][1] != "3.13.0.779" {
+		t.Errorf("rows[0] release = %q, want %q", rows[0][1], "3.13.0.779")
+	}
+	if !strings.Contains(rows[0][2], "Ready") {
+		t.Errorf("rows[0] status = %q, want a Ready marker", rows[0][2])
+	}
+	if rows[1][1] != "5.30.0.700" {
+		t.Errorf("rows[1] release = %q, want %q", rows[1][1], "5.30.0.700")
+	}
+
+	// While resolving the status cell carries the spinner.
+	m.resolving = true
+	rows = m.componentRows()
+	if !strings.Contains(rows[0][2], "Resolving") {
+		t.Errorf("resolving status = %q, want a Resolving marker", rows[0][2])
+	}
+}
+
+// TestComponentTableDownloadStatus verifies the download rows render the
+// progress bar, percentage and speed, and a release tag when available.
+func TestComponentTableDownloadStatus(t *testing.T) {
+	m := newTestModel(t)
+	m.screen = screenDownload
+	m.releases = map[string]entity.Release{m.components[0].ID: {TagName: "3.13.0.779"}}
+	m.order = []string{m.components[0].ID}
+	cp := &componentProgress{progress: newProgressModel(m.statusBarWidth()), total: 100, downloaded: 100}
+	cp.progress = settleProgress(cp.progress, 1.0)
+	m.downloads = map[string]*componentProgress{m.components[0].ID: cp}
+
+	rows := m.componentRows()
+	if len(rows) != 1 {
+		t.Fatalf("componentRows len = %d, want 1", len(rows))
+	}
+	if rows[0][1] != "3.13.0.779" {
+		t.Errorf("rows[0] release = %q, want %q", rows[0][1], "3.13.0.779")
+	}
+	if !strings.Contains(rows[0][2], "100%") {
+		t.Errorf("rows[0] status = %q, want a percentage", rows[0][2])
 	}
 }
 
@@ -551,15 +618,15 @@ func TestSelectionViewLayout(t *testing.T) {
 	}
 }
 
-// TestDownloadViewRenders ensures the download screen renders bars and status.
+// TestDownloadViewRenders ensures the download screen renders the table with
+// a progress bar and speed for every component.
 func TestDownloadViewRenders(t *testing.T) {
 	m := newTestModel(t)
 	m.screen = screenDownload
 	m.overall = newProgressModel(m.progressBarWidth())
 	m.downloads = map[string]*componentProgress{
 		"rehlds": {
-			progress:   newProgressModel(m.progressBarWidth()),
-			status:     "1.0 KB / 2.0 KB",
+			progress:   newProgressModel(m.statusBarWidth()),
 			downloaded: 1024,
 			total:      2048,
 			speed:      512000,
@@ -568,6 +635,7 @@ func TestDownloadViewRenders(t *testing.T) {
 		},
 	}
 	m.order = []string{"rehlds"}
+	m.downloads["rehlds"].progress = settleProgress(m.downloads["rehlds"].progress, 0.5)
 
 	view := m.downloadView()
 	if !strings.Contains(view, "complete") {
@@ -576,11 +644,14 @@ func TestDownloadViewRenders(t *testing.T) {
 	if !strings.Contains(view, "ReHLDS") {
 		t.Errorf("download view missing component name")
 	}
-	if !strings.Contains(view, "1.0 KB / 2.0 KB") {
-		t.Errorf("download view missing byte status")
+	if !strings.Contains(view, "50%") {
+		t.Errorf("download view missing progress percentage")
 	}
 	if !strings.Contains(view, "/s") {
 		t.Errorf("download view missing speed")
+	}
+	if !strings.Contains(view, "Press q/ctrl+c to cancel") {
+		t.Errorf("download view missing cancel hint")
 	}
 }
 

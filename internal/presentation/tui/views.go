@@ -7,7 +7,6 @@ import (
 
 	"github.com/charmbracelet/bubbles/table"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 )
 
 func (m model) View() string {
@@ -75,16 +74,7 @@ func (m model) confirmView() string {
 		return m.framed(b.String())
 	}
 
-	if m.resolving {
-		b.WriteString(summaryBoxStyle.Render(m.confirmSummary(selected)))
-		b.WriteString("\n\n")
-		b.WriteString(mutedStyle.Render(m.spinner.View() + " Resolving latest versions..."))
-		b.WriteString("\n\n")
-		b.WriteString(m.helpView())
-		return m.framed(b.String())
-	}
-
-	b.WriteString(summaryBoxStyle.Render(m.confirmSummary(selected)))
+	b.WriteString(m.componentTable().View())
 	b.WriteString("\n\n")
 
 	if m.resolveErr != nil {
@@ -96,27 +86,16 @@ func (m model) confirmView() string {
 		return m.framed(b.String())
 	}
 
+	if m.resolving {
+		b.WriteString(mutedStyle.Render(m.spinner.View() + " Resolving latest versions..."))
+		b.WriteString("\n\n")
+	}
+
 	b.WriteString(m.statusBarView())
 	b.WriteString("\n\n")
 	b.WriteString(m.helpView())
 
 	return m.framed(b.String())
-}
-
-// confirmSummary lists the components that will be downloaded together with
-// the resolved version tag of each release.
-func (m model) confirmSummary(selected []entity.Component) string {
-	var b strings.Builder
-	for i, c := range selected {
-		name := fmt.Sprintf("%-18s", c.Name)
-		line := fmt.Sprintf("  %d. %s", i+1, selectedStyle.Render(name))
-		if rel, ok := m.releases[c.ID]; ok {
-			line += fmt.Sprintf("   %s", mutedStyle.Render(rel.TagName))
-		}
-		b.WriteString(line)
-		b.WriteString("\n")
-	}
-	return strings.TrimSuffix(b.String(), "\n")
 }
 
 func (m model) downloadView() string {
@@ -132,28 +111,8 @@ func (m model) downloadView() string {
 	b.WriteString(m.overall.View())
 	b.WriteString("\n\n")
 
-	for _, id := range m.order {
-		cp, ok := m.downloads[id]
-		if !ok {
-			continue
-		}
-
-		status := cp.status
-		if cp.speed > 0 {
-			status += fmt.Sprintf(" · %s/s", formatBytes(int64(cp.speed)))
-		}
-
-		name := selectedStyle.Render(fmt.Sprintf("%-22s", m.componentName(id)))
-		line := lipgloss.JoinHorizontal(lipgloss.Left,
-			m.componentMarker(cp)+" "+name,
-			mutedStyle.Render(status),
-		)
-
-		b.WriteString(line)
-		b.WriteString("\n")
-		b.WriteString(cp.progress.View())
-		b.WriteString("\n\n")
-	}
+	b.WriteString(m.componentTable().View())
+	b.WriteString("\n\n")
 
 	if m.cancelling {
 		b.WriteString(mutedStyle.Render("Cancelling downloads..."))
@@ -162,6 +121,99 @@ func (m model) downloadView() string {
 	}
 
 	return m.framed(b.String())
+}
+
+// componentTable renders the single table shared by the confirm and download
+// steps: each row is one selected component with its resolved release and a
+// live status cell (resolution state on confirm, progress on download).
+func (m model) componentTable() table.Model {
+	cols := []table.Column{
+		{Title: "Component", Width: 18},
+		{Title: "Release", Width: 18},
+		{Title: "Status", Width: m.statusColumnWidth()},
+	}
+
+	rows := m.componentRows()
+
+	t := table.New(
+		table.WithColumns(cols),
+		table.WithRows(rows),
+		table.WithStyles(resultsTableStyles()),
+	)
+	t.SetHeight(len(rows) + 2)
+	t.SetWidth(tableWidth(m.width))
+	return t
+}
+
+func (m model) componentRows() []table.Row {
+	var rows []table.Row
+	switch m.screen {
+	case screenDownload:
+		for _, id := range m.order {
+			cp, ok := m.downloads[id]
+			if !ok {
+				continue
+			}
+			status := m.downloadStatus(cp)
+			if cp.total > 0 && cp.downloaded >= cp.total {
+				status = successStyle.Render("✓") + " " + status
+			}
+			rows = append(rows, table.Row{
+				m.componentName(id),
+				m.releaseTag(id),
+				status,
+			})
+		}
+	default:
+		for _, c := range m.selectedComponents() {
+			status := mutedStyle.Render("Ready")
+			if m.resolving {
+				status = m.spinner.View() + " Resolving..."
+			}
+			rows = append(rows, table.Row{
+				c.Name,
+				m.releaseTag(c.ID),
+				status,
+			})
+		}
+	}
+	return rows
+}
+
+func (m model) releaseTag(id string) string {
+	if rel, ok := m.releases[id]; ok {
+		return rel.TagName
+	}
+	return "-"
+}
+
+func (m model) downloadStatus(cp *componentProgress) string {
+	status := cp.progress.View()
+	if cp.speed > 0 {
+		status += fmt.Sprintf(" · %s/s", formatBytes(int64(cp.speed)))
+	}
+	return status
+}
+
+// statusColumnWidth keeps the Status column wide enough for a progress bar
+// with a percentage while leaving room for the frame on narrow terminals.
+func (m model) statusColumnWidth() int {
+	w := tableWidth(m.width) - 18 - 18
+	if w < 20 {
+		w = 20
+	}
+	return w
+}
+
+// statusBarWidth sizes the per-row progress bar so the Status column can also
+// show the percentage and transfer speed without truncating them (2 chars of
+// cell padding, a 5-char percentage and a ~14-char speed suffix).
+func (m model) statusBarWidth() int {
+	w := m.statusColumnWidth() - 21
+	if w < 10 {
+		w = 10
+	}
+	return w
 }
 
 func (m model) doneView() string {

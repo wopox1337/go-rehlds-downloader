@@ -260,10 +260,9 @@ func (m model) helpView() string {
 }
 
 func (m *model) resizeProgressBars() {
-	w := m.progressBarWidth()
-	m.overall.Width = w
+	m.overall.Width = m.progressBarWidth()
 	for _, cp := range m.downloads {
-		cp.progress.Width = w
+		cp.progress.Width = m.statusBarWidth()
 	}
 }
 

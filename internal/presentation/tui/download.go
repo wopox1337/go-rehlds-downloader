@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"time"
 
@@ -59,7 +58,6 @@ func (m model) canDownload() bool {
 type progressMsg struct {
 	componentID string
 	percent     float64
-	status      string
 	downloaded  int64
 	total       int64
 }
@@ -73,7 +71,6 @@ type downloadFinishedMsg struct {
 // componentProgress tracks the live state of a single component download.
 type componentProgress struct {
 	progress   progress.Model
-	status     string
 	downloaded int64
 	total      int64
 	speed      float64
@@ -125,8 +122,7 @@ func (m model) startDownload(components []entity.Component) (tea.Model, tea.Cmd)
 
 	for _, c := range components {
 		m.downloads[c.ID] = &componentProgress{
-			progress: newProgressModel(m.progressBarWidth()),
-			status:   "resolving release...",
+			progress: newProgressModel(m.statusBarWidth()),
 		}
 	}
 
@@ -140,7 +136,6 @@ func (m model) startDownload(components []entity.Component) (tea.Model, tea.Cmd)
 			case ch <- progressMsg{
 				componentID: id,
 				percent:     percentOf(downloaded, total),
-				status:      bytesStatus(downloaded, total),
 				downloaded:  downloaded,
 				total:       total,
 			}:
@@ -179,7 +174,6 @@ func (m model) updateProgress(msg progressMsg) (tea.Model, tea.Cmd) {
 	cp.lastBytes = msg.downloaded
 	cp.downloaded = msg.downloaded
 	cp.total = msg.total
-	cp.status = msg.status
 
 	slog.Debug("progress update",
 		"component", msg.componentID,
@@ -252,25 +246,11 @@ func (m model) componentName(id string) string {
 	return id
 }
 
-func (m model) componentMarker(cp *componentProgress) string {
-	if cp.total > 0 && cp.downloaded >= cp.total {
-		return successStyle.Render("✓")
-	}
-	return m.spinner.View()
-}
-
 func percentOf(downloaded, total int64) float64 {
 	if total <= 0 {
 		return 0
 	}
 	return float64(downloaded) / float64(total)
-}
-
-func bytesStatus(downloaded, total int64) string {
-	if total > 0 {
-		return fmt.Sprintf("%s / %s", formatBytes(downloaded), formatBytes(total))
-	}
-	return formatBytes(downloaded)
 }
 
 func componentIDs(components []entity.Component) []string {

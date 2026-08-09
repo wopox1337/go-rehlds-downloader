@@ -9,7 +9,6 @@ const (
 	accentLight  = "#6C5CE7"
 	accentDark   = "#8A7CF0"
 	secondaryHex = "#4AC9E3"
-	successHex   = "#3DDC84"
 	errorHex     = "#FF6B6B"
 )
 
@@ -26,9 +25,6 @@ var (
 	selectedStyle = lipgloss.NewStyle().
 			Foreground(accent).
 			Bold(true)
-
-	successStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color(successHex))
 
 	errStyle = lipgloss.NewStyle().
 			Foreground(lipgloss.Color(errorHex))

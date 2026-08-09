@@ -11,10 +11,13 @@ type Command struct {
 	Reporter   port.ProgressReporter
 }
 
-// Result holds the outcome of a single component download.
+// Result holds the outcome of a single component download. Err is non-nil
+// when the component failed, so a partially successful run can still report
+// per-component status instead of dropping everything on the first error.
 type Result struct {
 	Component entity.Component
 	Release   entity.Release
 	Asset     entity.Asset
 	SavedPath string
+	Err       error
 }

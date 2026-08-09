@@ -157,12 +157,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case downloadFinishedMsg:
 		m.cancelling = false
-		// A cancelled run exits immediately: the user pressed q to leave.
-		if msg.err == context.Canceled {
-			slog.Info("download cancelled by user; exiting")
-			m.quitting = true
-			return m, tea.Quit
-		}
+		// Always show the done screen, even after a cancellation, so the user
+		// can see which components finished and which were interrupted.
 		m.screen = screenDone
 		m.results = msg.results
 		m.err = msg.err

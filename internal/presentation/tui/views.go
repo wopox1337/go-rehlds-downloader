@@ -7,6 +7,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/table"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/command/download"
 )
 
 const (
@@ -183,9 +184,6 @@ func (m model) componentRows() []table.Row {
 				continue
 			}
 			status := m.downloadStatus(cp)
-			if cp.total > 0 && cp.downloaded >= cp.total {
-				status = successStyle.Render("✓") + " " + status
-			}
 			rows = append(rows, table.Row{
 				m.componentName(id),
 				m.releaseTag(id),
@@ -252,11 +250,6 @@ func (m model) doneView() string {
 	b.WriteString(m.headerView())
 	b.WriteString("\n\n")
 
-	if m.err != nil {
-		b.WriteString(errBoxStyle.Render("✗ " + m.err.Error()))
-		b.WriteString("\n\n")
-	}
-
 	t := m.resultsTable()
 	b.WriteString(t.View())
 	b.WriteString("\n\n")
@@ -279,17 +272,27 @@ func (m model) resultsTable() table.Model {
 		{Title: "Status", Width: 6},
 		{Title: "Component", Width: 18},
 		{Title: "Release", Width: 16},
-		{Title: "Saved to", Width: 28},
+		{Title: "Details", Width: 28},
 	}
 
-	done := make(map[string]bool, len(m.results))
-	rows := make([]table.Row, 0, len(m.lastComponents))
+	byID := make(map[string]download.Result, len(m.results))
 	for _, r := range m.results {
-		done[r.Component.ID] = true
-		rows = append(rows, table.Row{"✓ OK", r.Component.Name, r.Release.TagName, filepath.Base(r.SavedPath)})
+		byID[r.Component.ID] = r
 	}
+
+	rows := make([]table.Row, 0, len(m.lastComponents))
 	for _, c := range m.lastComponents {
-		if !done[c.ID] {
+		r, ok := byID[c.ID]
+		switch {
+		case ok && r.Err == nil:
+			rows = append(rows, table.Row{"✓ OK", c.Name, r.Release.TagName, filepath.Base(r.SavedPath)})
+		case ok:
+			release := r.Release.TagName
+			if release == "" {
+				release = "-"
+			}
+			rows = append(rows, table.Row{"✗ FAIL", c.Name, release, r.Err.Error()})
+		default:
 			rows = append(rows, table.Row{"✗ FAIL", c.Name, "-", "-"})
 		}
 	}

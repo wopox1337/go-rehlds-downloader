@@ -210,6 +210,51 @@ func TestResultsTableRows(t *testing.T) {
 	}
 }
 
+// TestResultsTablePerComponentErrors verifies that a partially successful run
+// keeps the completed components as OK and shows the reason per failed row
+// instead of a single global error.
+func TestResultsTablePerComponentErrors(t *testing.T) {
+	m := newTestModel(t)
+	m.lastComponents = []entity.Component{m.components[0], m.components[1], m.components[2]}
+	m.results = []download.Result{
+		{Component: m.components[0], Release: entity.Release{TagName: "1.2.3"}, SavedPath: "./rehlds_output/a.zip"},
+		{Component: m.components[1], Err: fmt.Errorf("ReAPI: context canceled")},
+	}
+
+	view := m.resultsTable().View()
+	if !strings.Contains(view, "✓ OK") {
+		t.Errorf("results table missing OK row for completed component: %q", view)
+	}
+	if !strings.Contains(view, "ReAPI: context canceled") {
+		t.Errorf("results table missing per-row error: %q", view)
+	}
+	if !strings.Contains(view, "✗ FAIL") {
+		t.Errorf("results table missing FAIL row: %q", view)
+	}
+}
+
+// TestResultsTableInterrupted verifies an interrupted (cancelled) run reports
+// every component: OK for the ones already saved and FAIL for the rest.
+func TestResultsTableInterrupted(t *testing.T) {
+	m := newTestModel(t)
+	m.lastComponents = []entity.Component{m.components[0], m.components[1], m.components[2]}
+	m.results = []download.Result{
+		{Component: m.components[0], Release: entity.Release{TagName: "1.2.3"}, SavedPath: "./rehlds_output/a.zip"},
+		{Component: m.components[1], Err: fmt.Errorf("ReGameDLL: context canceled")},
+	}
+
+	view := m.resultsTable().View()
+	if !strings.Contains(view, "✓ OK") {
+		t.Errorf("results table missing OK row for finished component: %q", view)
+	}
+	if !strings.Contains(view, "ReGameDLL: context canceled") {
+		t.Errorf("results table missing failed component error: %q", view)
+	}
+	if !strings.Contains(view, "✗ FAIL") {
+		t.Errorf("results table missing FAIL rows: %q", view)
+	}
+}
+
 // TestUpdateDownloadFinished transitions to the done screen on a normal finish.
 func TestUpdateDownloadFinished(t *testing.T) {
 	m := newTestModel(t)
@@ -231,26 +276,26 @@ func TestUpdateDownloadFinished(t *testing.T) {
 	}
 }
 
-// TestUpdateDownloadFinishedCancelled quits when the run was cancelled by the
-// user pressing q during the download step.
+// TestUpdateDownloadFinishedCancelled shows the done screen after a cancelled
+// run so the user can see per-component status instead of exiting immediately.
 func TestUpdateDownloadFinishedCancelled(t *testing.T) {
 	m := newTestModel(t)
 	m.screen = screenDownload
 	m.cancelling = true
 
 	mm, cmd := m.Update(downloadFinishedMsg{
-		results: nil,
+		results: []download.Result{{Err: context.Canceled}},
 		err:     context.Canceled,
 	})
-	if cmd == nil {
-		t.Fatal("Update(downloadFinishedMsg) cmd = nil, want tea.Quit")
-	}
-	if msg := cmd(); msg != tea.Quit() {
-		t.Errorf("cmd() = %v, want tea.Quit", msg)
+	if cmd != nil {
+		t.Errorf("Update(downloadFinishedMsg) cmd = %v, want nil", cmd)
 	}
 	updated := mm.(model)
-	if !updated.quitting {
-		t.Error("quitting should be set after a cancelled run")
+	if updated.screen != screenDone {
+		t.Errorf("screen = %d, want screenDone", updated.screen)
+	}
+	if updated.quitting {
+		t.Error("quitting should not be set; the done screen must show the summary")
 	}
 	if updated.cancelling {
 		t.Error("cancelling should be reset after download finishes")
@@ -670,8 +715,8 @@ func TestResultsTableFitsNarrowWidth(t *testing.T) {
 	}
 
 	view := m.resultsTable().View()
-	if !strings.Contains(view, "Saved to") {
-		t.Errorf("results table missing 'Saved to' header at width 80")
+	if !strings.Contains(view, "Details") {
+		t.Errorf("results table missing 'Details' header at width 80")
 	}
 	if !strings.Contains(view, "rechecker_3.8.1.0.zip") {
 		t.Errorf("results table missing saved file name at width 80:\n%s", view)

@@ -84,17 +84,24 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 
 	if err != nil {
 		slog.Error("download run failed", "error", err)
-		fmt.Fprintf(os.Stderr, "download failed: %v\n", err)
-		return 1
 	}
 
 	for _, r := range results {
+		if r.Err != nil {
+			slog.Error("component download failed", "component", r.Component.ID, "error", r.Err)
+			fmt.Printf("%s %s: %v\n", colorize("✗ FAIL", ansiRed), r.Component.Name, r.Err)
+			continue
+		}
 		slog.Info("component downloaded",
 			"component", r.Component.ID,
 			"release", r.Release.TagName,
 			"saved_to", r.SavedPath,
 		)
-		fmt.Printf("✓ %s %s → %s\n", r.Component.Name, r.Release.TagName, r.SavedPath)
+		fmt.Printf("%s %s %s → %s\n", colorize("✓ OK", ansiGreen), r.Component.Name, r.Release.TagName, r.SavedPath)
+	}
+
+	if err != nil {
+		return 1
 	}
 
 	return 0
@@ -188,6 +195,18 @@ func printComponents(w io.Writer, components []entity.Component) {
 	for _, c := range components {
 		fmt.Fprintf(w, "%-12s %-14s %s\n", c.ID, c.Name, c.GitHubRepo)
 	}
+}
+
+const (
+	ansiGreen = "\x1b[32m"
+	ansiRed   = "\x1b[31m"
+	ansiReset = "\x1b[0m"
+)
+
+// colorize wraps text in the given ANSI color so download results are readable
+// at a glance: OK in green, FAIL in red.
+func colorize(text, color string) string {
+	return color + text + ansiReset
 }
 
 func formatBytes(n int64) string {

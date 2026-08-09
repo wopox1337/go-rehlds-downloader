@@ -198,7 +198,7 @@ func TestResultsTableRows(t *testing.T) {
 		{Component: m.components[0], Release: entity.Release{TagName: "1.2.3"}, SavedPath: "./rehlds_output/a.zip"},
 	}
 
-	view := m.resultsTable().View()
+	view := m.resultsTable()
 	if !strings.Contains(view, "✓ OK") {
 		t.Errorf("results table missing success row: %q", view)
 	}
@@ -221,7 +221,7 @@ func TestResultsTablePerComponentErrors(t *testing.T) {
 		{Component: m.components[1], Err: fmt.Errorf("ReAPI: context canceled")},
 	}
 
-	view := m.resultsTable().View()
+	view := m.resultsTable()
 	if !strings.Contains(view, "✓ OK") {
 		t.Errorf("results table missing OK row for completed component: %q", view)
 	}
@@ -243,7 +243,7 @@ func TestResultsTableInterrupted(t *testing.T) {
 		{Component: m.components[1], Err: fmt.Errorf("ReGameDLL: context canceled")},
 	}
 
-	view := m.resultsTable().View()
+	view := m.resultsTable()
 	if !strings.Contains(view, "✓ OK") {
 		t.Errorf("results table missing OK row for finished component: %q", view)
 	}
@@ -714,7 +714,7 @@ func TestResultsTableFitsNarrowWidth(t *testing.T) {
 		},
 	}
 
-	view := m.resultsTable().View()
+	view := m.resultsTable()
 	if !strings.Contains(view, "Details") {
 		t.Errorf("results table missing 'Details' header at width 80")
 	}

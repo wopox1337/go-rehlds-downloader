@@ -22,6 +22,10 @@ const (
 	// transfer-speed suffix (e.g. " · 100.0 MB/s") appended after the bar.
 	statusCellPadding = 2
 	statusSpeedLen    = 13
+
+	// statusColWidth is the fixed width of the Status column of the done
+	// screen results table.
+	statusColWidth = 6
 )
 
 func (m model) View() string {
@@ -251,7 +255,7 @@ func (m model) doneView() string {
 	b.WriteString("\n\n")
 
 	t := m.resultsTable()
-	b.WriteString(t.View())
+	b.WriteString(t)
 	b.WriteString("\n\n")
 
 	b.WriteString(mutedStyle.Render("Press any key to exit"))
@@ -267,14 +271,49 @@ func (m model) statusBarView() string {
 	))
 }
 
-func (m model) resultsTable() table.Model {
-	cols := []table.Column{
-		{Title: "Status", Width: 6},
-		{Title: "Component", Width: 18},
-		{Title: "Release", Width: 16},
-		{Title: "Details", Width: 28},
+// resultsTable renders the done-screen table. Rows are laid out with lipgloss
+// instead of the bubbles table widget because the widget's runewidth-based
+// truncation miscounts ANSI escape sequences, which would chop the colored
+// OK/FAIL status cells down to a few characters.
+func (m model) resultsTable() string {
+	widths := []int{statusColWidth, 18, 16, 28}
+	titles := []string{"Status", "Component", "Release", "Details"}
+
+	st := resultsTableStyles()
+	headerStyle := st.Header
+	cellStyle := st.Cell
+
+	// The width is applied on a plain inner style first so the padded outer
+	// header/cell styles never shrink the content box; applying it the other
+	// way round would wrap the colored OK/FAIL cells.
+	inner := lipgloss.NewStyle()
+
+	var b strings.Builder
+
+	cells := make([]string, 0, len(titles))
+	for i, title := range titles {
+		rendered := inner.Width(widths[i]).MaxWidth(widths[i]).Render(title)
+		cells = append(cells, headerStyle.Render(rendered))
+	}
+	b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, cells...))
+	b.WriteString("\n")
+
+	for _, row := range m.resultsRows() {
+		cells = cells[:0]
+		for i, value := range row {
+			rendered := inner.Width(widths[i]).MaxWidth(widths[i]).Render(value)
+			cells = append(cells, cellStyle.Render(rendered))
+		}
+		b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, cells...))
+		b.WriteString("\n")
 	}
 
+	return b.String()
+}
+
+// resultsRows builds the done-screen rows, coloring the status cell green for
+// OK and red for FAIL.
+func (m model) resultsRows() []table.Row {
 	byID := make(map[string]download.Result, len(m.results))
 	for _, r := range m.results {
 		byID[r.Component.ID] = r
@@ -285,27 +324,18 @@ func (m model) resultsTable() table.Model {
 		r, ok := byID[c.ID]
 		switch {
 		case ok && r.Err == nil:
-			rows = append(rows, table.Row{"✓ OK", c.Name, r.Release.TagName, filepath.Base(r.SavedPath)})
+			rows = append(rows, table.Row{okStyle.Render("✓ OK"), c.Name, r.Release.TagName, filepath.Base(r.SavedPath)})
 		case ok:
 			release := r.Release.TagName
 			if release == "" {
 				release = "-"
 			}
-			rows = append(rows, table.Row{"✗ FAIL", c.Name, release, r.Err.Error()})
+			rows = append(rows, table.Row{failStyle.Render("✗ FAIL"), c.Name, release, r.Err.Error()})
 		default:
-			rows = append(rows, table.Row{"✗ FAIL", c.Name, "-", "-"})
+			rows = append(rows, table.Row{failStyle.Render("✗ FAIL"), c.Name, "-", "-"})
 		}
 	}
-
-	t := table.New(
-		table.WithColumns(cols),
-		table.WithRows(rows),
-		table.WithStyles(resultsTableStyles()),
-	)
-	// Height must cover the header (title + bottom border) plus all rows.
-	t.SetHeight(len(rows) + 2)
-	t.SetWidth(tableWidth(m.width))
-	return t
+	return rows
 }
 
 // scrollHint returns a hint that the component list overflows the visible

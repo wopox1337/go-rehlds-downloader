@@ -10,6 +10,7 @@ const (
 	accentDark   = "#8A7CF0"
 	secondaryHex = "#4AC9E3"
 	errorHex     = "#FF6B6B"
+	okHex        = "#2ECC71"
 )
 
 var (
@@ -28,6 +29,14 @@ var (
 
 	errStyle = lipgloss.NewStyle().
 			Foreground(lipgloss.Color(errorHex))
+
+	okStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color(okHex)).
+			Bold(true)
+
+	failStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color(errorHex)).
+			Bold(true)
 
 	mutedStyle = lipgloss.NewStyle().
 			Foreground(lipgloss.AdaptiveColor{Light: "#6E6E6E", Dark: "#8B8B8B"})

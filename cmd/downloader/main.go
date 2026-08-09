@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -35,8 +36,9 @@ func run() int {
 	slog.Info("downloader started", "mode", mode)
 
 	application, err := app.New(app.Options{
-		CacheTTL:     resolveCacheTTL(os.Args[1:]),
-		ForceRefresh: hasRefresh(os.Args[1:]),
+		CacheTTL:             resolveCacheTTL(os.Args[1:]),
+		ForceRefresh:         hasRefresh(os.Args[1:]),
+		RateLimitBytesPerSec: resolveRateLimit(os.Args[1:]),
 	})
 	if err != nil {
 		slog.Error("failed to initialize application", "error", err)
@@ -107,6 +109,55 @@ func hasRefresh(args []string) bool {
 		}
 	}
 	return false
+}
+
+// resolveRateLimit picks the download rate limit in bytes per second: an
+// explicit --rate-limit argument wins, otherwise the RATE_LIMIT environment
+// variable, defaulting to 0 (unlimited).
+func resolveRateLimit(args []string) int64 {
+	raw := ""
+	for _, arg := range args {
+		if v, ok := strings.CutPrefix(arg, "--rate-limit="); ok {
+			raw = v
+			break
+		}
+	}
+	if raw == "" {
+		raw = os.Getenv("RATE_LIMIT")
+	}
+	if raw == "" {
+		return 0
+	}
+	rate, err := parseRateLimit(raw)
+	if err != nil {
+		slog.Warn("invalid rate limit value", "value", raw, "error", err)
+		return 0
+	}
+	return rate
+}
+
+// parseRateLimit parses a rate limit in bytes per second. Plain numbers are
+// bytes/s; k/K and m/M suffixes mean binary KiB/s and MiB/s (e.g. "500k", "2m").
+func parseRateLimit(raw string) (int64, error) {
+	raw = strings.TrimSpace(strings.ToLower(raw))
+	mult := int64(1)
+	switch {
+	case strings.HasSuffix(raw, "m"):
+		mult = 1024 * 1024
+		raw = strings.TrimSuffix(raw, "m")
+	case strings.HasSuffix(raw, "k"):
+		mult = 1024
+		raw = strings.TrimSuffix(raw, "k")
+	}
+	raw = strings.TrimSpace(raw)
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("parse rate %q: %w", raw, err)
+	}
+	if n < 0 {
+		return 0, fmt.Errorf("rate must be >= 0")
+	}
+	return n * mult, nil
 }
 
 func setupGracefulShutdown(cancel context.CancelFunc, outputDir string) {

@@ -18,8 +18,9 @@ import (
 
 // Options configures application wiring.
 type Options struct {
-	CacheTTL     time.Duration
-	ForceRefresh bool
+	CacheTTL              time.Duration
+	ForceRefresh          bool
+	RateLimitBytesPerSec  int64
 }
 
 // Application wires infrastructure adapters with use case handlers.
@@ -50,7 +51,10 @@ func New(opts Options) (*Application, error) {
 		ttl = cache.DefaultTTL
 	}
 	releaseRepo = cache.NewReleaseCache(releaseRepo, ttl, opts.ForceRefresh)
-	storage := filesystem.NewStorage()
+	storage := filesystem.NewStorage(opts.RateLimitBytesPerSec)
+	if opts.RateLimitBytesPerSec > 0 {
+		slog.Info("download rate limit enabled", "bytes_per_sec", opts.RateLimitBytesPerSec)
+	}
 
 	getReleaseHandler := getrelease.NewHandler(releaseRepo)
 	downloadHandler := download.NewHandler(getReleaseHandler, storage)

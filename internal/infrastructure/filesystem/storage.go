@@ -20,12 +20,16 @@ const partSuffix = ".part"
 // Storage downloads release assets to the local filesystem.
 type Storage struct {
 	httpClient *http.Client
+	// rateLimitBytesPerSec throttles downloads; 0 means unlimited.
+	rateLimitBytesPerSec int64
 }
 
-// NewStorage creates a filesystem-backed file storage adapter.
-func NewStorage() *Storage {
+// NewStorage creates a filesystem-backed file storage adapter. A positive
+// rateLimitBytesPerSec simulates slow connections for testing purposes.
+func NewStorage(rateLimitBytesPerSec int64) *Storage {
 	return &Storage{
-		httpClient: &http.Client{Timeout: 0}, // no timeout; ctx controls cancellation
+		httpClient:           &http.Client{Timeout: 0}, // no timeout; ctx controls cancellation
+		rateLimitBytesPerSec: rateLimitBytesPerSec,
 	}
 }
 
@@ -105,6 +109,10 @@ func (s *Storage) downloadToFile(
 	var downloaded int64
 	buf := make([]byte, 32*1024)
 	lastReport := time.Time{}
+	var start time.Time
+	if s.rateLimitBytesPerSec > 0 {
+		start = time.Now()
+	}
 
 	for {
 		select {
@@ -119,6 +127,12 @@ func (s *Storage) downloadToFile(
 				return fmt.Errorf("write file %s: %w", destPath, writeErr)
 			}
 			downloaded += int64(n)
+
+			if s.rateLimitBytesPerSec > 0 {
+				if err := s.waitForRate(ctx, downloaded, start); err != nil {
+					return err
+				}
+			}
 
 			if reporter != nil && (downloaded == total || time.Since(lastReport) > 100*time.Millisecond) {
 				reporter(componentID, downloaded, total)
@@ -138,6 +152,21 @@ func (s *Storage) downloadToFile(
 		reporter(componentID, downloaded, total)
 	}
 
+	return nil
+}
+
+// waitForRate paces the download so the running average never exceeds the
+// configured bytes-per-second limit; it simulates a slow connection.
+func (s *Storage) waitForRate(ctx context.Context, downloaded int64, start time.Time) error {
+	elapsed := time.Since(start)
+	expected := time.Duration(downloaded) * time.Second / time.Duration(s.rateLimitBytesPerSec)
+	if wait := expected - elapsed; wait > 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(wait):
+		}
+	}
 	return nil
 }
 

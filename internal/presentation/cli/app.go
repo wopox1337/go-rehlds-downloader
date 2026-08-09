@@ -29,6 +29,7 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 	_ = fs.Bool("h", false, "show help")
 	_ = fs.Bool("refresh", false, "force fresh GitHub resolution, ignoring the cache; already applied at startup")
 	_ = fs.String("cache-ttl", "", "release cache freshness window (e.g. 1h, 30m); already applied at startup")
+	_ = fs.String("rate-limit", "", "throttle downloads to bytes/s (e.g. 500k, 2m); already applied at startup")
 
 	if err := fs.Parse(args); err != nil {
 		slog.Error("flag parse failed", "args", args)
@@ -168,12 +169,14 @@ func printHelp(w io.Writer) {
 	fmt.Fprintln(w, "  --log-level level      Log level: debug, info, warn, error")
 	fmt.Fprintln(w, "  --cache-ttl duration   Release cache freshness window (e.g. 1h, 30m)")
 	fmt.Fprintln(w, "  --refresh              Force fresh GitHub resolution, ignoring the cache")
+	fmt.Fprintln(w, "  --rate-limit rate      Throttle downloads to bytes/s (e.g. 500k, 2m)")
 	fmt.Fprintln(w, "  --help                 Show this help")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Environment:")
 	fmt.Fprintln(w, "  GITHUB_TOKEN           Optional GitHub API token (higher rate limits)")
 	fmt.Fprintln(w, "  CACHE_TTL              Release cache freshness window (default: 1h)")
 	fmt.Fprintln(w, "  LOG_LEVEL              Log level: debug, info, warn, error (default: info)")
+	fmt.Fprintln(w, "  RATE_LIMIT             Download rate limit in bytes/s (default: unlimited)")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "All logs are written to downloader.log (truncated on each run).")
 	fmt.Fprintln(w, "Examples:")

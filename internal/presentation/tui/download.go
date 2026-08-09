@@ -125,6 +125,9 @@ func (m model) startDownload(components []entity.Component) (tea.Model, tea.Cmd)
 			progress: newProgressModel(m.statusBarWidth()),
 		}
 	}
+	m.downloadStart = time.Now()
+	m.downloadedBytes = 0
+	m.downloadDuration = 0
 
 	ch := make(chan tea.Msg, len(components)*16+1)
 	m.downloadCh = ch

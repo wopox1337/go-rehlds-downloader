@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/table"
 	"github.com/charmbracelet/lipgloss"
@@ -254,6 +255,13 @@ func (m model) doneView() string {
 	b.WriteString(m.headerView())
 	b.WriteString("\n\n")
 
+	if m.downloadedBytes > 0 {
+		b.WriteString(lipgloss.NewStyle().Bold(true).Render(
+			fmt.Sprintf("Downloaded %s in %s", formatBytes(m.downloadedBytes), formatDuration(m.downloadDuration)),
+		))
+		b.WriteString("\n\n")
+	}
+
 	t := m.resultsTable()
 	b.WriteString(t)
 	b.WriteString("\n\n")
@@ -383,4 +391,12 @@ func formatBytes(n int64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGTPE"[exp])
+}
+
+func formatDuration(d time.Duration) string {
+	seconds := d.Seconds()
+	if seconds < 1 {
+		return fmt.Sprintf("%.2fs", seconds)
+	}
+	return fmt.Sprintf("%.1fs", seconds)
 }

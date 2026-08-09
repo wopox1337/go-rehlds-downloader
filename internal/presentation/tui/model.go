@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/charmbracelet/bubbles/help"
 	"github.com/charmbracelet/bubbles/key"
@@ -71,8 +72,11 @@ type model struct {
 	overallTarget  float64
 	downloadCh     chan tea.Msg
 	cancelDownload context.CancelFunc
-	lastComponents []entity.Component
-	cancelling     bool
+	lastComponents   []entity.Component
+	cancelling      bool
+	downloadStart    time.Time
+	downloadedBytes int64
+	downloadDuration time.Duration
 
 	results []download.Result
 	err     error
@@ -162,6 +166,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.screen = screenDone
 		m.results = msg.results
 		m.err = msg.err
+		m.downloadedBytes = totalDownloadedBytes(msg.results)
+		if !m.downloadStart.IsZero() {
+			m.downloadDuration = time.Since(m.downloadStart)
+		}
 		if msg.err != nil {
 			slog.Error("download run finished with error", "error", msg.err)
 		} else {
@@ -262,6 +270,16 @@ func (m *model) resizeProgressBars() {
 	}
 }
 
+func totalDownloadedBytes(results []download.Result) int64 {
+	var total int64
+	for _, r := range results {
+		if r.Err == nil {
+			total += r.Asset.Size
+		}
+	}
+	return total
+}
+
 func (m model) titleView() string {
 	return titleStyle.Render(title)
 }
@@ -269,9 +287,9 @@ func (m model) titleView() string {
 func (m model) subtitleView() string {
 	switch m.screen {
 	case screenSelect:
-		return subtitleStyle.Render("Select components — space toggle · enter confirm")
+		return subtitleStyle.Render("Select components")
 	case screenConfirm:
-		return subtitleStyle.Render("Confirm versions — enter download · esc back")
+		return subtitleStyle.Render("Confirm versions")
 	case screenDownload:
 		return subtitleStyle.Render("Downloading...")
 	default:

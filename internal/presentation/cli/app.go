@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/app"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
@@ -68,19 +69,30 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 	slog.Info("starting download run", "components", strings.Join(ids, ","))
 
 	reporter := func(id string, downloaded, total int64) {
+		// Print ephemeral progress on stderr using a carriage return so the
+		// line is overwritten. When a download finishes, explicitly clear
+		// the line to avoid leftover characters from concurrent progress
+		// writers mixing with stdout output.
 		if total <= 0 {
 			fmt.Fprintf(os.Stderr, "\r[%s] downloading... %s", id, formatBytes(downloaded))
 			return
 		}
 		pct := float64(downloaded) / float64(total) * 100
-		fmt.Fprintf(os.Stderr, "\r[%s] %5.1f%% (%s / %s)", id, pct, formatBytes(downloaded), formatBytes(total))
+		if downloaded < total {
+			fmt.Fprintf(os.Stderr, "\r[%s] %5.1f%% (%s / %s)", id, pct, formatBytes(downloaded), formatBytes(total))
+			return
+		}
+		// Completed: clear the progress line (ANSI ESC to clear to end of line)
+		fmt.Fprint(os.Stderr, "\r\033[K")
 	}
 
+	start := time.Now()
 	results, err := application.Download.Handle(ctx, download.Command{
 		Components: selected,
 		Reporter:   reporter,
 	})
 	fmt.Fprintln(os.Stderr)
+	elapsed := time.Since(start)
 
 	if err != nil {
 		slog.Error("download run failed", "error", err)
@@ -99,6 +111,14 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 		)
 		fmt.Printf("%s %s %s → %s\n", colorize("✓ OK", ansiGreen), r.Component.Name, r.Release.TagName, r.SavedPath)
 	}
+
+	var totalDownloaded int64
+	for _, r := range results {
+		if r.Err == nil {
+			totalDownloaded += r.Asset.Size
+		}
+	}
+	fmt.Printf("Total downloaded: %s in %s\n", formatBytes(totalDownloaded), formatDuration(elapsed))
 
 	if err != nil {
 		return 1
@@ -220,4 +240,12 @@ func formatBytes(n int64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGTPE"[exp])
+}
+
+func formatDuration(d time.Duration) string {
+	seconds := d.Seconds()
+	if seconds < 1 {
+		return fmt.Sprintf("%.2fs", seconds)
+	}
+	return fmt.Sprintf("%.1fs", seconds)
 }

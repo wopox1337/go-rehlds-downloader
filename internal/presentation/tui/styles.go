@@ -6,9 +6,9 @@ import (
 )
 
 const (
-	accentLight  = "#6C5CE7"
-	accentDark   = "#8A7CF0"
-	secondaryHex = "#4AC9E3"
+	accentLight  = "#FF8C00"
+	accentDark   = "#D05B00"
+	secondaryHex = "#FFA94D"
 	errorHex     = "#FF6B6B"
 	okHex        = "#2ECC71"
 )

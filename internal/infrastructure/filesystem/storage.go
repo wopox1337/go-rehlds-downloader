@@ -49,6 +49,22 @@ func (s *Storage) DownloadAsset(
 	finalPath := filepath.Join(dir, asset.Name)
 	partPath := finalPath + partSuffix
 
+	skipped, err := s.skipDownloadIfAlreadyPresent(finalPath, asset)
+	if err != nil {
+		slog.Error("failed to inspect existing asset", "component", component.ID, "asset", asset.Name, "error", err)
+		return "", err
+	}
+	if skipped {
+		if reporter != nil {
+			reporter(component.ID, asset.Size, asset.Size, "Skipped (cached)")
+		}
+		slog.Info("asset already exists, skipping download", "component", component.ID, "asset", asset.Name, "path", finalPath)
+		return finalPath, nil
+	}
+
+	finalPath = filepath.Join(dir, asset.Name)
+	partPath = finalPath + partSuffix
+
 	slog.Info("downloading asset",
 		"component", component.ID,
 		"asset", asset.Name,
@@ -135,7 +151,7 @@ func (s *Storage) downloadToFile(
 			}
 
 			if reporter != nil && (downloaded == total || time.Since(lastReport) > 100*time.Millisecond) {
-				reporter(componentID, downloaded, total)
+				reporter(componentID, downloaded, total, "")
 				lastReport = time.Now()
 			}
 		}
@@ -149,7 +165,7 @@ func (s *Storage) downloadToFile(
 	}
 
 	if reporter != nil {
-		reporter(componentID, downloaded, total)
+		reporter(componentID, downloaded, total, "")
 	}
 
 	return nil
@@ -168,6 +184,23 @@ func (s *Storage) waitForRate(ctx context.Context, downloaded int64, start time.
 		}
 	}
 	return nil
+}
+
+func (s *Storage) skipDownloadIfAlreadyPresent(finalPath string, asset entity.Asset) (bool, error) {
+	info, err := os.Stat(finalPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("stat existing asset %s: %w", finalPath, err)
+	}
+	if info.Size() == asset.Size {
+		return true, nil
+	}
+	if err := os.Remove(finalPath); err != nil {
+		return false, fmt.Errorf("remove stale asset %s: %w", finalPath, err)
+	}
+	return false, nil
 }
 
 // CleanupPartFiles removes incomplete .part downloads under outputDir.

@@ -7,7 +7,9 @@ import (
 )
 
 // ProgressReporter receives download progress updates for a component.
-type ProgressReporter func(componentID string, downloaded, total int64)
+// If status is non-empty, it represents a special final state such as
+// "Skipped (cached)" and may be rendered instead of a progress indicator.
+type ProgressReporter func(componentID string, downloaded, total int64, status string)
 
 // FileStorage persists release assets to disk.
 type FileStorage interface {

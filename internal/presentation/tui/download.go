@@ -60,6 +60,7 @@ type progressMsg struct {
 	percent     float64
 	downloaded  int64
 	total       int64
+	status      string
 }
 
 // downloadFinishedMsg signals the end of the whole download run.
@@ -76,6 +77,7 @@ type componentProgress struct {
 	speed      float64
 	lastAt     time.Time
 	lastBytes  int64
+	status     string
 }
 
 const (
@@ -134,13 +136,14 @@ func (m model) startDownload(components []entity.Component) (tea.Model, tea.Cmd)
 	handler := m.application.Download
 
 	go func() {
-		reporter := func(id string, downloaded, total int64) {
+		reporter := func(id string, downloaded, total int64, status string) {
 			select {
 			case ch <- progressMsg{
 				componentID: id,
 				percent:     percentOf(downloaded, total),
 				downloaded:  downloaded,
 				total:       total,
+				status:      status,
 			}:
 			case <-ctx.Done():
 			}
@@ -177,6 +180,7 @@ func (m model) updateProgress(msg progressMsg) (tea.Model, tea.Cmd) {
 	cp.lastBytes = msg.downloaded
 	cp.downloaded = msg.downloaded
 	cp.total = msg.total
+	cp.status = msg.status
 
 	slog.Debug("progress update",
 		"component", msg.componentID,

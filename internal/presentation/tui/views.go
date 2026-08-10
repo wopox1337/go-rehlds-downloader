@@ -267,6 +267,9 @@ func (m model) releaseTag(id string) string {
 }
 
 func (m model) downloadStatus(cp *componentProgress) string {
+	if cp.status != "" {
+		return cp.status
+	}
 	status := cp.progress.View()
 	if cp.speed > 0 {
 		status += fmt.Sprintf(" · %s/s", formatBytes(int64(cp.speed)))

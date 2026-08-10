@@ -68,11 +68,15 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 	}
 	slog.Info("starting download run", "components", strings.Join(ids, ","))
 
-	reporter := func(id string, downloaded, total int64) {
+	reporter := func(id string, downloaded, total int64, status string) {
 		// Print ephemeral progress on stderr using a carriage return so the
 		// line is overwritten. When a download finishes, explicitly clear
 		// the line to avoid leftover characters from concurrent progress
 		// writers mixing with stdout output.
+		if status != "" {
+			fmt.Fprintf(os.Stderr, "\r[%s] %s\n", id, status)
+			return
+		}
 		if total <= 0 {
 			fmt.Fprintf(os.Stderr, "\r[%s] downloading... %s", id, formatBytes(downloaded))
 			return

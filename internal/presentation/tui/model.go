@@ -76,16 +76,16 @@ type model struct {
 
 	terminalTooSmall bool
 
-	downloads      map[string]*componentProgress
-	order          []string
-	overall        progress.Model
-	overallTarget  float64
-	downloadCh     chan tea.Msg
-	cancelDownload context.CancelFunc
+	downloads        map[string]*componentProgress
+	order            []string
+	overall          progress.Model
+	overallTarget    float64
+	downloadCh       chan tea.Msg
+	cancelDownload   context.CancelFunc
 	lastComponents   []entity.Component
-	cancelling      bool
+	cancelling       bool
 	downloadStart    time.Time
-	downloadedBytes int64
+	downloadedBytes  int64
 	downloadDuration time.Duration
 
 	results []download.Result
@@ -349,13 +349,22 @@ func (m model) tabsView() string {
 	}
 
 	cells := make([]string, 0, len(steps))
-	for _, s := range steps {
+	for i, s := range steps {
 		style := tabInactiveStyle
 		if s.active {
 			style = tabActiveStyle
 		}
+		// Use spaces around the label so the tabs look like breadcrumbs
+		// with breathing room: " 2 · Confirm ".
 		label := fmt.Sprintf(" %s · %s ", s.num, s.label)
-		cells = append(cells, style.Render(label))
+		// Append triangle only for non-final steps so the last "Done"
+		// item doesn't render a trailing glyph.
+		if i < len(steps)-1 {
+			arrow := "❯"
+			cells = append(cells, style.Render(label+arrow))
+		} else {
+			cells = append(cells, style.Render(label))
+		}
 	}
 	return lipgloss.JoinHorizontal(lipgloss.Top, cells...)
 }

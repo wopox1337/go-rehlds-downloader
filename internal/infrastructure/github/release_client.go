@@ -33,7 +33,7 @@ func NewClient(token string) *Client {
 }
 
 type releaseResponse struct {
-	TagName string         `json:"tag_name"`
+	TagName string          `json:"tag_name"`
 	Assets  []assetResponse `json:"assets"`
 }
 

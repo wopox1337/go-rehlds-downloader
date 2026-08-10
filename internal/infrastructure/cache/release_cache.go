@@ -24,9 +24,9 @@ const (
 
 // cacheEntry is the persisted metadata of one component's latest release.
 type cacheEntry struct {
-	FetchedAt time.Time       `json:"fetched_at"`
-	TagName   string          `json:"tag_name"`
-	Assets    []entity.Asset  `json:"assets"`
+	FetchedAt time.Time      `json:"fetched_at"`
+	TagName   string         `json:"tag_name"`
+	Assets    []entity.Asset `json:"assets"`
 }
 
 // cacheFile is the on-disk layout of the release cache.

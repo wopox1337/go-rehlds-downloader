@@ -31,8 +31,8 @@ var (
 			Foreground(lipgloss.Color(errorHex))
 
 	okStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color(okHex)).
-			Bold(true)
+		Foreground(lipgloss.Color(okHex)).
+		Bold(true)
 
 	failStyle = lipgloss.NewStyle().
 			Foreground(lipgloss.Color(errorHex)).
@@ -64,17 +64,18 @@ var (
 	frameStyle = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
 			BorderForeground(accent).
-			Padding(0, 1)
+			Padding(0, 1).
+			Margin(1, 2)
 
 	tabActiveStyle = lipgloss.NewStyle().
 			Bold(true).
 			Foreground(lipgloss.Color("#FFFFFF")).
 			Background(accent).
-			Padding(0, 2)
+			Padding(0, 1)
 
 	tabInactiveStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.AdaptiveColor{Light: "#6E6E6E", Dark: "#9A9A9A"}).
-			Padding(0, 2)
+				Foreground(lipgloss.AdaptiveColor{Light: "#6E6E6E", Dark: "#9A9A9A"}).
+				Padding(0, 1)
 )
 
 // selectionTableStyles returns styles for the component selection table.

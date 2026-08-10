@@ -58,7 +58,10 @@ func tableWidth(width int) int {
 // the app renders from the top of the alternate screen. The header block is
 // the frame border, title bar, subtitle, and one blank line, then the table.
 func (m model) selectionTableTop() int {
-	return 1 + lipgloss.Height(m.titleBarView()) + lipgloss.Height(m.subtitleView()) + 1
+	// Reserve an extra top line to account for the frame's rounded border
+	// which may occupy a visual row in some terminals; this prevents the
+	// top border from being clipped on small (20-line) terminals.
+	return 2 + lipgloss.Height(m.titleBarView()) + lipgloss.Height(m.subtitleView()) + 1
 }
 
 // selectionVisibleRows computes how many component rows the table can display

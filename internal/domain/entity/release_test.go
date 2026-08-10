@@ -23,8 +23,8 @@ func TestRelease_PrimaryAsset(t *testing.T) {
 
 func TestRelease_PrimaryAsset_AlternateNaming(t *testing.T) {
 	cases := []struct {
-		name   string
-		asset  string
+		name  string
+		asset string
 	}{
 		{name: "resemiclip", asset: "resemiclip-2.4.3.zip"},
 		{name: "reunion", asset: "reunion-0.2.0.25.zip"},

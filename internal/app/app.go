@@ -18,9 +18,9 @@ import (
 
 // Options configures application wiring.
 type Options struct {
-	CacheTTL              time.Duration
-	ForceRefresh          bool
-	RateLimitBytesPerSec  int64
+	CacheTTL             time.Duration
+	ForceRefresh         bool
+	RateLimitBytesPerSec int64
 }
 
 // Application wires infrastructure adapters with use case handlers.

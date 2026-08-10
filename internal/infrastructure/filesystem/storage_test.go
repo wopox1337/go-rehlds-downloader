@@ -61,8 +61,8 @@ func testComponent(t *testing.T) entity.Component {
 
 func testAsset(baseURL string) entity.Asset {
 	return entity.Asset{
-		Name:              "test.zip",
+		Name:               "test.zip",
 		BrowserDownloadURL: baseURL,
-		Size:              int64(len(testPayload)),
+		Size:               int64(len(testPayload)),
 	}
 }

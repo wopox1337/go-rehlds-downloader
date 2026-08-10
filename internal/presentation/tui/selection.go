@@ -9,7 +9,7 @@ import (
 
 func newSelectionTable(components []entity.Component, selected map[int]bool) table.Model {
 	cols := []table.Column{
-		{Title: "Sel", Width: 5},
+		{Title: "Sel", Width: 6},
 		{Title: "Component", Width: 26},
 	}
 
@@ -35,8 +35,10 @@ func selectionRows(components []entity.Component, selected map[int]bool) []table
 }
 
 const (
-	checkedMark   = "☑"
-	uncheckedMark = "☐"
+	// Use compact Unicode circle markers for clearer visibility in terminals
+	// Filled circle for selected, hollow circle for unselected.
+	checkedMark   = "●"
+	uncheckedMark = "○"
 )
 
 // refreshSelectionRows rebuilds the table rows so the selection markers stay

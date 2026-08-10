@@ -34,6 +34,10 @@ func (m model) View() string {
 		return ""
 	}
 
+	if m.terminalTooSmall {
+		return m.sizeWarningView()
+	}
+
 	switch m.screen {
 	case screenSelect:
 		return m.selectionView()
@@ -51,6 +55,20 @@ func (m model) View() string {
 // flow looks like one application.
 func (m model) framed(body string) string {
 	return frameStyle.Render(body)
+}
+
+func (m model) sizeWarningView() string {
+	var body strings.Builder
+	body.WriteString(titleStyle.Render("Terminal too small"))
+	body.WriteString("\n\n")
+	body.WriteString(mutedStyle.Render("This interface is optimized for a larger terminal."))
+	body.WriteString("\n\n")
+	body.WriteString(accentBoxStyle.Render(fmt.Sprintf("Please resize your terminal to at least %dx%d", minTerminalWidth, minTerminalHeight)))
+	body.WriteString("\n")
+	body.WriteString(mutedStyle.Render(fmt.Sprintf("Current size: %dx%d", m.width, m.height)))
+	body.WriteString("\n\n")
+	body.WriteString(mutedStyle.Render("Increase the window and the app will continue automatically."))
+	return m.framed(body.String())
 }
 
 // headerView renders the shared chrome: title, step bar and subtitle.

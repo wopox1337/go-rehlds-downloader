@@ -530,6 +530,38 @@ func TestSelectionTableHeightAdapts(t *testing.T) {
 	}
 }
 
+func TestWindowSizeClampsToReasonableBounds(t *testing.T) {
+	m := newTestModel(t)
+
+	updated, cmd := m.Update(tea.WindowSizeMsg{Width: 200, Height: 80})
+	if cmd != nil {
+		t.Fatalf("Update(WindowSizeMsg) cmd = %v, want nil", cmd)
+	}
+
+	got := updated.(model)
+	if got.width != maxTerminalWidth {
+		t.Errorf("width = %d, want %d", got.width, maxTerminalWidth)
+	}
+	if got.height != maxTerminalHeight {
+		t.Errorf("height = %d, want %d", got.height, maxTerminalHeight)
+	}
+}
+
+func TestViewShowsResizeHintForSmallTerminal(t *testing.T) {
+	m := newTestModel(t)
+	m.width = 70
+	m.height = 16
+	m.terminalTooSmall = true
+
+	view := m.View()
+	if !strings.Contains(view, "Please resize") {
+		t.Fatalf("view missing resize hint: %q", view)
+	}
+	if !strings.Contains(view, "80x20") {
+		t.Fatalf("view missing minimum size hint: %q", view)
+	}
+}
+
 // TestFormatBytes covers the byte formatter edge cases.
 func TestFormatBytes(t *testing.T) {
 	cases := []struct {

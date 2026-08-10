@@ -28,7 +28,14 @@ const (
 	screenDone
 )
 
-const title = "ReHLDS Downloader"
+const (
+	title = "ReHLDS Downloader"
+
+	minTerminalWidth  = 80
+	minTerminalHeight = 20
+	maxTerminalWidth  = 130
+	maxTerminalHeight = 50
+)
 
 // Run starts the interactive TUI in the alternate screen buffer with mouse
 // support and spring-animated progress.
@@ -65,6 +72,8 @@ type model struct {
 
 	width  int
 	height int
+
+	terminalTooSmall bool
 
 	downloads      map[string]*componentProgress
 	order          []string
@@ -113,6 +122,17 @@ func (m model) Init() tea.Cmd {
 	return nil
 }
 
+func clampTerminalSize(width, height int) (int, int, bool) {
+	tooSmall := width < minTerminalWidth || height < minTerminalHeight
+	if width > maxTerminalWidth {
+		width = maxTerminalWidth
+	}
+	if height > maxTerminalHeight {
+		height = maxTerminalHeight
+	}
+	return width, height, tooSmall
+}
+
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.quitting {
 		return m, tea.Quit
@@ -120,12 +140,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width = msg.Width
-		m.height = msg.Height
-		m.help.Width = msg.Width
-		m.table.SetWidth(tableWidth(msg.Width))
-		m.table.SetHeight(m.selectionTableHeight())
-		m.resizeProgressBars()
+		m.width, m.height, m.terminalTooSmall = clampTerminalSize(msg.Width, msg.Height)
+		m.help.Width = m.width
+		if !m.terminalTooSmall {
+			m.table.SetWidth(tableWidth(m.width))
+			m.table.SetHeight(m.selectionTableHeight())
+			m.resizeProgressBars()
+		}
 		return m, nil
 
 	case tea.MouseEvent:

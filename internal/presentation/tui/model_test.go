@@ -22,8 +22,10 @@ func newTestModel(t *testing.T) model {
 		t.Fatalf("app.New: %v", err)
 	}
 	m := newModel(context.Background(), a)
+	m.screen = screenSelect
 	m.width = 100
 	m.height = 30
+	m.help.Width = 100
 	m.table.SetWidth(tableWidth(100))
 	m.table.SetHeight(m.selectionTableHeight())
 	return m
@@ -692,6 +694,33 @@ func TestSelectionViewLayout(t *testing.T) {
 		if !strings.Contains(view, m.components[i].Name) {
 			t.Errorf("selection view missing %s", m.components[i].Name)
 		}
+	}
+}
+
+func TestWelcomeViewRendersIntro(t *testing.T) {
+	m := newTestModel(t)
+	m.screen = screenWelcome
+
+	view := m.View()
+	if !strings.Contains(view, "What this tool does") {
+		t.Fatalf("welcome view missing intro heading: %q", view)
+	}
+	if !strings.Contains(view, "Press Enter to get started") {
+		t.Fatalf("welcome view missing start prompt: %q", view)
+	}
+	if !strings.Contains(view, "continue") {
+		t.Fatalf("welcome view missing continue help label: %q", view)
+	}
+}
+
+func TestWelcomeEnterAdvancesToSelection(t *testing.T) {
+	m := newTestModel(t)
+	m.screen = screenWelcome
+
+	mm, _ := m.updateKey(tea.KeyMsg{Type: tea.KeyEnter})
+	updated := mm.(model)
+	if updated.screen != screenSelect {
+		t.Errorf("screen = %d, want screenSelect", updated.screen)
 	}
 }
 

@@ -39,6 +39,8 @@ func (m model) View() string {
 	}
 
 	switch m.screen {
+	case screenWelcome:
+		return m.introView()
 	case screenSelect:
 		return m.selectionView()
 	case screenConfirm:
@@ -77,6 +79,32 @@ func (m model) headerView() string {
 		m.titleBarView(),
 		m.subtitleView(),
 	)
+}
+
+func (m model) introView() string {
+	var b strings.Builder
+
+	b.WriteString(m.headerView())
+	b.WriteString("\n\n")
+	b.WriteString(titleStyle.Render("What this tool does"))
+	b.WriteString("\n\n")
+	b.WriteString(mutedStyle.Render("Download the latest ReHLDS ecosystem binaries from GitHub releases."))
+	b.WriteString("\n")
+	b.WriteString(mutedStyle.Render("Choose components, confirm exact versions, then start the download."))
+	b.WriteString("\n\n")
+	b.WriteString(titleStyle.Render("How to use it"))
+	b.WriteString("\n\n")
+	b.WriteString(mutedStyle.Render("- Use ↑/↓ or k/j to move."))
+	b.WriteString("\n")
+	b.WriteString(mutedStyle.Render("- Press space to select a component."))
+	b.WriteString("\n")
+	b.WriteString(mutedStyle.Render("- Press Enter to continue."))
+	b.WriteString("\n\n")
+	b.WriteString(accentBoxStyle.Render("Press Enter to get started or q to quit"))
+	b.WriteString("\n\n")
+	b.WriteString(m.helpView())
+
+	return m.framed(b.String())
 }
 
 func (m model) selectionView() string {

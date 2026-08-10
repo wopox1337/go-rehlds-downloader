@@ -22,7 +22,8 @@ import (
 type screen int
 
 const (
-	screenSelect screen = iota
+	screenWelcome screen = iota
+	screenSelect
 	screenConfirm
 	screenDownload
 	screenDone
@@ -105,7 +106,7 @@ func newModel(ctx context.Context, application *app.Application) model {
 	m := model{
 		ctx:         ctx,
 		application: application,
-		screen:      screenSelect,
+		screen:      screenWelcome,
 		components:  components,
 		selected:    selected,
 		outputPath:  application.DefaultOutPath,
@@ -114,7 +115,7 @@ func newModel(ctx context.Context, application *app.Application) model {
 		downloads:   make(map[string]*componentProgress),
 	}
 	m.table = newSelectionTable(components, selected)
-	slog.Info("TUI started", "screen", "select", "components", len(components))
+	slog.Info("TUI started", "screen", "welcome", "components", len(components))
 	return m
 }
 
@@ -204,6 +205,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch m.screen {
+	case screenWelcome:
+		switch {
+		case key.Matches(msg, keys.Quit):
+			m.quitting = true
+			return m, tea.Quit
+		case key.Matches(msg, keys.Start):
+			m.screen = screenSelect
+		}
+
 	case screenSelect:
 		switch {
 		case key.Matches(msg, keys.Quit):
@@ -270,6 +280,10 @@ func (m *model) toggleHelp() {
 // helpView renders the help for the current screen, showing only relevant keys.
 func (m model) helpView() string {
 	switch m.screen {
+	case screenWelcome:
+		start := keys.Start
+		start.SetHelp("enter", "continue")
+		return m.help.View(bindingList{start, keys.Quit})
 	case screenDownload:
 		return m.help.View(bindingList{keys.Quit})
 	case screenConfirm:
@@ -307,6 +321,8 @@ func (m model) titleView() string {
 
 func (m model) subtitleView() string {
 	switch m.screen {
+	case screenWelcome:
+		return subtitleStyle.Render("Welcome")
 	case screenSelect:
 		return subtitleStyle.Render("Select components")
 	case screenConfirm:
@@ -325,6 +341,7 @@ func (m model) tabsView() string {
 		label  string
 		active bool
 	}{
+		{"0", "Intro", m.screen == screenWelcome},
 		{"1", "Select", m.screen == screenSelect},
 		{"2", "Confirm", m.screen == screenConfirm},
 		{"3", "Download", m.screen == screenDownload},

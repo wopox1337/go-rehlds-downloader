@@ -45,7 +45,7 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 			asset, ok := release.PrimaryAsset()
 			if !ok {
 				slog.Error("no binary zip asset in release", "component", component.ID, "tag", release.TagName)
-				results[i].Err = fmt.Errorf("%s: no binary zip asset found in release %s", component.Name, release.TagName)
+				results[i].Err = fmt.Errorf("no binary zip asset found in release %s", release.TagName)
 				return results[i].Err
 			}
 			slog.Info("asset selected for download",
@@ -57,7 +57,7 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 			savedPath, err := h.storage.DownloadAsset(ctx, component, asset, cmd.Reporter)
 			if err != nil {
 				slog.Error("download failed", "component", component.ID, "asset", asset.Name, "error", err)
-				results[i].Err = fmt.Errorf("%s: %w", component.Name, err)
+				results[i].Err = err
 				return results[i].Err
 			}
 

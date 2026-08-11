@@ -6,7 +6,7 @@ Guidance for AI agents working in this repository.
 
 A CLI/TUI utility that downloads the latest binary releases of the ReHLDS ecosystem components (ReHLDS, ReGameDLL, Metamod-R, ReAPI, ReSemiclip, ReUnion, ReChecker) from GitHub.
 
-The codebase follows **Clean Architecture** with **CQS** (command/query separation) and is written in Go 1.22.
+The codebase follows **Clean Architecture** with **CQS** (command/query separation) and is written in Go 1.22. The TUI is built on **The Elm Architecture** (bubbletea MVU, similar to MVI).
 
 ## Commands
 
@@ -23,13 +23,17 @@ Always run `go build ./... && go vet ./... && go test ./...` after making change
 ```
 cmd/downloader/              — entry point; switches between TUI (no args) and CLI (any args)
 internal/
-  app/                       — dependency wiring (composition root)
+  app/                       — dependency wiring (composition root): Application struct + Options
   domain/                    — pure layer: entities and ports (interfaces)
     entity/                  — Component, Release, Asset (+ tests)
     port/                    — ComponentCatalog, FileStorage, ReleaseRepository, ProgressReporter
   usecase/                   — CQS: command (download) and queries (getrelease, listcomponents)
-  infrastructure/            — adapters: GitHub API client, cache decorator, filesystem storage, config, logging
-  presentation/              — cli/ (flag parsing) and tui/ (bubbletea model)
+  infrastructure/            — adapters: github API client, cache decorator, filesystem storage, config, logging
+  presentation/
+    cli/                     — flag parsing and console mode (any CLI arg switches to this mode)
+    tui/                     — bubbletea router model + screens (The Elm Architecture)
+      screens/               — one package per screen: welcome, selection, confirm, download, done
+      shared/                — styles, keys, geometry, tables, and typed transition messages (msg.go)
 configs/components.json      — component catalog source of truth
 ```
 
@@ -38,6 +42,23 @@ configs/components.json      — component catalog source of truth
 - **Dependencies point inward**: `domain` has no imports; `usecase` imports only `domain`; `infrastructure` implements `domain/port` interfaces; `presentation` and `app` wire everything together.
 - Do not let `usecase` or `domain` import `internal/infrastructure`.
 - Handlers in `usecase/` depend on ports (interfaces), not concrete adapters.
+- `infrastructure` must not import `presentation`; presentation only talks to `app` and `domain`.
+- Tests live next to the code they cover (`foo_test.go` in the same package). The TUI and CLI layers are unit-testable because they depend on ports and receive inputs via `tea.Msg` / args.
+
+## TUI: The Elm Architecture (bubbletea MVU)
+
+The TUI is the biggest layer; follow these rules when touching it.
+
+- bubbletea implements **The Elm Architecture** (Model–Update–View, MVU, conceptually similar to MVI). A `tea.Model` holds state, its `Update` receives `tea.Msg` values and returns a new state plus commands, and `View` renders the state as a string.
+- The root router in `tui.go` (`model` struct) owns the shared chrome (title, step bar/tabs) and routes **typed transition messages** to the active screen. It does NOT contain screen logic.
+- Each screen is a standalone package under `screens/` implementing `tea.Model` with its own `Init/Update/View`. Screens must not import the router or each other — they communicate only through typed messages.
+- Screen transitions are defined as typed messages in `shared/msg.go`: `ContinueMsg`, `SelectionConfirmedMsg`, `DownloadRequestedMsg`, `BackMsg`, `QuitMsg` (plus `download.FinishedMsg`). The router pattern-matches them in `tui.go:Update`.
+- Adding a new screen: create `screens/<name>/`, implement `tea.Model`, add a `screenID` constant, register routing cases in `tui.go`, and add a transition message to `shared/msg.go` if the flow needs one.
+- `tui.Run` starts the program with `tea.WithAltScreen()` and `tea.WithMouseAllMotion()` (mouse reporting is used for click/scroll).
+- Shared UI pieces (styles, key bindings, geometry, table helpers) live in `shared/` — reuse them instead of duplicating styles.
+- Terminal size is clamped by `clampTerminalSize` (`minTerminalWidth=84`, `minTerminalHeight=24`, `maxTerminalHeight=50`); screens lay out on `tea.WindowSizeMsg` and the router forwards the clamped size in `switchTo`.
+- Keep screens side-effect-light: async work (release resolution, downloads) is done via commands/goroutines that emit `tea.Msg` back into the model; screens must stay decoupled from `usecase` internals (they receive handlers through the router deps).
+- Write tests for every screen by sending `tea.Msg` directly and asserting state transitions; keep them isolated from the real GitHub API.
 
 ## Key conventions
 
@@ -46,13 +67,16 @@ configs/components.json      — component catalog source of truth
 - Logging uses `log/slog` (stdlib) via the process-wide default logger. All logs go to `downloader.log`, truncated on each run. Level is set by `--log-level` flag or `LOG_LEVEL` env var (debug|info|warn|error). Log meaningful events in infrastructure/usecase/presentation layers (startup, release resolution, download progress/finish, screen transitions, errors). `logging.Setup` lives in `internal/infrastructure/logging`; do not import it from `domain`.
 - Component metadata is defined in **two places** that must stay in sync: `configs/components.json` and the embedded copy at `internal/infrastructure/config/components.json` (loaded via `go:embed`). Update both when changing the catalog, then rebuild.
 - Only the binary `.zip` asset per release is downloaded; debug builds (`.7z`) and signatures (`.asc`) are filtered out (asset names vary per component, e.g. `rehlds-bin-*.zip` vs `reunion-*.zip`).
-- `./rehlds_output/` is the default download directory.
+- `./rehlds_output/` is the default download directory (taken from the first catalog entry's `download_path` in `app.New`); CLI `--output` overrides it.
 - `GITHUB_TOKEN` env var is optional but recommended to raise GitHub API rate limits.
 - Resolved releases are cached in `.releases-cache.json` (next to the binary, falling back to the OS user cache dir) by `internal/infrastructure/cache` — a decorator over `port.ReleaseRepository` that leaves `usecase`/`domain` untouched. Freshness window defaults to `1h`, overridable via `CACHE_TTL` env or `--cache-ttl` flag; `--refresh` forces fresh resolution. On API/network errors an expired entry is served as a fallback so repeat runs make 0 GitHub API calls and stay usable under rate limits.
 - Download speed can be throttled for testing via `--rate-limit` flag or `RATE_LIMIT` env (bytes/s, accepts `k`/`m` binary suffixes, e.g. `500k`); `0`/unset means unlimited. Throttling is applied per-component inside `filesystem.Storage.DownloadAsset` so the TUI/CLI progress reporters show real speeds.
+- CLI mode is triggered by *any* argument, not just flags: `len(os.Args) > 1` in `cmd/downloader/main.go`.
+- `README.md` documents the user-facing behavior (modes, flags, env vars, config, architecture). When behavior changes, update the README and AGENTS.md together.
 
 ## Gotchas
 
 - Build artifacts are git-ignored (`/bin/`, `/dist/`, old `/downloader`); never commit them.
 - Interrupted downloads leave `*.part` files, which are cleaned up on SIGINT/SIGTERM (`CleanupPartFiles` in `internal/infrastructure/filesystem/storage.go`).
-- CLI mode is triggered by *any* argument, not just flags: `len(os.Args) > 1` in `cmd/downloader/main.go`.
+- Do not add `make release`/`make build-<os>` targets to the Makefile: release builds are intentionally handled by GoReleaser only.
+- `--log-level`, `--cache-ttl`, `--refresh`, and `--rate-limit` are applied during startup (in `cmd/downloader/main.go`); the CLI parser registers them as accepted-but-already-handled flags, so `--help` output stays truthful.

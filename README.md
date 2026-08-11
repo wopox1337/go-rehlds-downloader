@@ -1,200 +1,173 @@
-# ReHLDS Downloader
+# Go ReHLDS Downloader
 
-Утилита для автоматической загрузки последних релизов компонентов экосистемы ReHLDS с GitHub.
+[![Visitors](https://visitor-badge.laobi.icu/badge?page_id=wopox1337.golang-rehlds-downloader)](https://github.com/wopox1337/golang-rehlds-downloader)
+[![CI](https://img.shields.io/github/actions/workflow/status/wopox1337/golang-rehlds-downloader/ci.yml?label=CI&logo=github)](https://github.com/wopox1337/golang-rehlds-downloader/actions/workflows/ci.yml)
+[![Go version](https://img.shields.io/github/go-mod/go-version/wopox1337/golang-rehlds-downloader)](https://go.dev/)
+[![Release](https://img.shields.io/github/v/release/wopox1337/golang-rehlds-downloader)](https://github.com/wopox1337/golang-rehlds-downloader/releases)
+[![Made with Go](https://img.shields.io/badge/made%20with-Go-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 
-Поддерживаемые компоненты: **ReHLDS**, **ReGameDLL**, **Metamod-R**, **ReAPI**, **ReSemiclip**, **ReUnion**, **ReChecker**.
+A terminal tool that downloads the latest **ReHLDS** ecosystem components for
+you — no hunting through GitHub Releases pages by hand.
 
-## Требования
+Pick what you need from an interactive menu (or pass a list on the command
+line), confirm, and the tool downloads the latest `.zip` archives of all
+selected components **in parallel** into the folder you choose.
 
-- **Go 1.22+**
-- Доступ в интернет (GitHub API и CDN загрузок)
-- Терминал с поддержкой ANSI-цветов (для TUI-режима)
+## Motivation
 
-Опционально:
+Keeping a Counter-Strike 1.6 server on modern builds means keeping track of
+seven different projects — ReHLDS, ReGameDLL, Metamod-R, ReAPI and friends.
+Every one of them publishes a release on its own schedule, and visiting each
+page to grab the newest archive gets old fast.
 
-- `GITHUB_TOKEN` — персональный токен GitHub для повышенных лимитов API (без токена — 60 запросов/час с одного IP)
+This tool bundles all of them into one catalog, resolves the latest release
+from the GitHub API, and downloads the binary archives in parallel. It doubles
+as a demo of **Clean Architecture** and **CQS** (command/query separation) in
+Go, with a bubbletea-powered TUI and a scriptable CLI sharing the same
+application core.
 
-## Быстрый старт
+## What you can download
 
-```bash
-# Клонировать репозиторий и перейти в каталог
-cd golang-rehlds-downloader
+By default the tool knows about these 7 components (the list lives in
+`configs/components.json`):
 
-# Скачать зависимости
-go mod download
+| Component  | GitHub repository    |
+|------------|----------------------|
+| ReHLDS     | rehlds/ReHLDS        |
+| ReGameDLL  | rehlds/ReGameDLL_CS  |
+| Metamod-R  | rehlds/Metamod-R     |
+| ReAPI      | rehlds/ReAPI         |
+| ReSemiclip | rehlds/ReSemiclip    |
+| ReUnion    | rehlds/ReUnion       |
+| ReChecker  | rehlds/ReChecker     |
 
-# Собрать бинарник для текущей ОС
+Only the **binary** zip archives (`*-bin-*.zip`) are downloaded; debug builds
+(`.7z`) and signatures (`.asc`) are filtered out.
+
+## Features
+
+- Interactive list — pick components with `↑`/`↓` and `SPACE`
+- 4-step flow: **Select → Confirm → Download → Done**
+- Mouse support (scroll + click) in terminals with mouse reporting
+- Parallel downloads — every component downloads at the same time
+- Live progress bars with percentages for each component
+- Cancel anytime with `ESC` / `q` / `Ctrl+C`
+- CLI mode for scripts and automation (`--all`, `--component rehlds,reapi`)
+- Release caching — repeat runs make **zero** GitHub API calls while the cache
+  is fresh (default `1h`)
+- Optional rate limiting for testing (`--rate-limit 500k`)
+- Everything is logged to `downloader.log`
+
+## Requirements
+
+- **Go 1.22+** (to build from source)
+- Internet access (GitHub API and download CDN)
+- A terminal with ANSI colors (for the TUI mode)
+
+Optionally:
+
+- `GITHUB_TOKEN` — a personal GitHub token to raise the API rate limit
+  (without a token GitHub allows about 60 requests/hour per IP)
+
+## Building
+
+```sh
 make build
-# или
+# or
 go build -o bin/go-rehlds-downloader ./cmd/downloader/
 ```
 
-После сборки появится бинарник `bin/go-rehlds-downloader`.
+The binary lands at `bin/go-rehlds-downloader`.
 
-## Запуск
+## Running
 
-Программа работает в двух режимах в одном бинарнике:
+The program has two modes in one binary:
 
-| Режим | Как запустить | Описание |
-|-------|---------------|----------|
-| **TUI** | `./bin/go-rehlds-downloader` | Интерактивный интерфейс (по умолчанию) |
-| **CLI** | `./bin/go-rehlds-downloader --all` | Консольный режим, любые аргументы/флаги |
+| Mode | How to run | Description |
+|------|------------|-------------|
+| **TUI** | `./bin/go-rehlds-downloader` | Interactive interface (default) |
+| **CLI** | `./bin/go-rehlds-downloader --all` | Console mode — any argument switches to it |
 
-### TUI-режим (интерактивный)
+### TUI mode
 
-```bash
+```sh
 ./bin/go-rehlds-downloader
-# или
+# or
 make tui
 ```
 
-**Управление:**
+The app needs a real terminal — run it from an interactive terminal window,
+not inside a pipe or an editor emulator without a TTY.
 
-Интерфейс разбит на 4 шага (табы сверху): **1 Select → 2 Confirm → 3 Download → 4 Done**.
+#### Controls
 
-| Клавиша | Действие |
-|---------|----------|
-| `↑` / `↓` или `j` / `k` | Перемещение по списку (шаг 1) |
-| `Space` | Выбрать / снять выбор компонента |
-| `Enter` | Перейти к подтверждению (шаг 1) / начать загрузку (шаг 2) |
-| `Esc` / `Backspace` | Назад (шаг 2) |
-| `?` | Полная справка по клавишам |
-| `q` / `Ctrl+C` | Выход |
-| Любая клавиша | Выход на финальном экране (шаг 4) |
+| Key | Action |
+|-----|--------|
+| `↑` / `↓` or `j` / `k` | Move through the component list |
+| `SPACE` | Select / deselect a component |
+| `ENTER` | Confirm selection (step 1) / start download (step 2) |
+| `ESC` / `BACKSPACE` | Go back (step 2) |
+| `?` | Full key help |
+| `Q` / `Ctrl+C` | Quit |
+| Any key | Leave the final screen (step 4) |
 
-Мышь поддерживается в терминалах с mouse reporting (iTerm2, kitty, WezTerm, Alacritty, Windows Terminal, Cursor/VSCode): прокрутка колесом и клик по строке переключают выбор.
+Mouse works in terminals with mouse reporting (iTerm2, kitty, WezTerm,
+Alacritty, Windows Terminal, Cursor/VSCode): wheel scroll and click-to-select
+both work.
 
-Если список компонентов не помещается по высоте окна, под таблицей появляется подсказка со стрелками (`▲ N above · ▼ N below`) — список можно прокручивать `↑/↓`, `j/k` или колесом мыши.
+If the list overflows the window height, a hint appears under the table
+(`▲ N above · ▼ N below`) and the list scrolls with `↑/↓`, `j/k` or the mouse
+wheel.
 
-Во время загрузки отображаются progress bar'ы для каждого компонента.
+Progress bars for every component are shown while downloading. The download
+folder is fixed per the component configuration (`./rehlds_output/` by default)
+and cannot be changed inside the TUI.
 
-Каталог загрузки фиксирован и берётся из конфигурации компонентов (`./rehlds_output/` по умолчанию), изменить его в TUI нельзя.
+### CLI mode
 
-### CLI-режим (автоматизация)
-
-```bash
-# Справка
+```sh
+# Help
 ./bin/go-rehlds-downloader --help
 
-# Список доступных компонентов
+# List available components
 ./bin/go-rehlds-downloader --list
 
-# Скачать все компоненты
+# Download everything
 ./bin/go-rehlds-downloader --all
 
-# Скачать выбранные (id через запятую)
+# Download selected components (comma-separated ids)
 ./bin/go-rehlds-downloader --component rehlds,reapi,metamod_r
 
-# Указать каталог для сохранения
+# Choose a destination folder
 ./bin/go-rehlds-downloader --all --output ./my_server
 
-# Скачать один компонент (быстрый smoke-test)
+# Quick smoke test with one small component
 ./bin/go-rehlds-downloader --component reapi --output ./rehlds_output
 ```
 
-**ID компонентов** (для флага `--component`):
+**Component ids** (for `--component`):
 
-| ID | Компонент | GitHub |
-|----|-----------|--------|
-| `rehlds` | ReHLDS | rehlds/ReHLDS |
-| `regamedll` | ReGameDLL | rehlds/ReGameDLL_CS |
-| `metamod_r` | Metamod-R | rehlds/Metamod-R |
-| `reapi` | ReAPI | rehlds/ReAPI |
-| `resemiclip` | ReSemiclip | rehlds/ReSemiclip |
-| `reunion` | ReUnion | rehlds/ReUnion |
-| `rechecker` | ReChecker | rehlds/ReChecker |
+| ID | Component |
+|----|-----------|
+| `rehlds` | ReHLDS |
+| `regamedll` | ReGameDLL |
+| `metamod_r` | Metamod-R |
+| `reapi` | ReAPI |
+| `resemiclip` | ReSemiclip |
+| `reunion` | ReUnion |
+| `rechecker` | ReChecker |
 
-### Переменные окружения
+## Where files are saved
 
-```bash
-# Опционально: токен GitHub (Settings → Developer settings → Personal access tokens)
-export GITHUB_TOKEN=ghp_xxxxxxxxxxxx
+- Archives are saved **flat** (no subfolders) into the folder from the
+  component configuration (default `./rehlds_output/`).
+- File names come from the release asset, e.g. `rehlds-bin-3.15.0.896.zip`.
+- In CLI mode the destination can be overridden with `--output` — it applies to
+  all selected components.
+- Only binary `.zip` archives are downloaded; debug (`.7z`) and signatures
+  (`.asc`) are ignored.
 
-./bin/go-rehlds-downloader --all
-```
-
-## Логирование
-
-Все запуски пишут подробный лог в файл **`downloader.log`** в текущем каталоге. Файл перезаписывается при каждом запуске программы.
-
-Уровень логирования настраивается флагом `--log-level` или переменной окружения `LOG_LEVEL`:
-
-```bash
-# Уровни: debug, info (по умолчанию), warn, error
-./bin/go-rehlds-downloader --log-level=debug
-LOG_LEVEL=debug ./bin/go-rehlds-downloader
-```
-
-- `debug` — максимально подробный вывод (запросы к API, прогресс по каждому байту, переходы экранов TUI)
-- `info` — основные события (старт, выбор компонентов, загрузка, результаты)
-- `warn` — только предупреждения (например, отсутствие `GITHUB_TOKEN`)
-- `error` — только ошибки
-
-## Тестирование
-
-### Unit-тесты
-
-```bash
-make test
-# или
-go test ./...
-```
-
-С verbose-выводом:
-
-```bash
-go test -v ./...
-```
-
-### Ручная проверка (smoke test)
-
-Минимальная проверка без скачивания всех компонентов:
-
-```bash
-# 1. Сборка
-make build
-
-# 2. Список компонентов (без сети к CDN, только инициализация)
-./bin/go-rehlds-downloader --list
-
-# 3. Загрузка одного небольшого компонента (~400 KB)
-./bin/go-rehlds-downloader --component reapi --output ./rehlds_output
-
-# 4. Проверить результат
-ls -lh ./rehlds_output/
-# Ожидается файл вида: reapi-bin-5.29.0.358.zip
-```
-
-Полная проверка параллельной загрузки:
-
-```bash
-./bin/go-rehlds-downloader --all --output ./rehlds_output
-ls -lh ./rehlds_output/
-```
-
-Очистка после тестов:
-
-```bash
-make clean
-```
-
-### Проверка TUI
-
-TUI требует интерактивный терминал — запускайте напрямую в iTerm/Terminal/Cursor terminal:
-
-```bash
-./bin/go-rehlds-downloader
-```
-
-Выберите 1–2 компонента пробелом, нажмите `Enter` (переход к подтверждению), снова `Enter` — загрузка начнётся.
-
-## Куда сохраняются файлы
-
-По умолчанию архивы складываются в `./rehlds_output/`.
-
-Скачиваются только **бинарные** zip-архивы (`*-bin-*.zip`), debug-сборки (`.7z`) и подписи (`.asc`) игнорируются.
-
-Пример результата:
+Example result:
 
 ```
 rehlds_output/
@@ -204,17 +177,135 @@ rehlds_output/
 └── reapi-bin-5.29.0.358.zip
 ```
 
-## Кросс-компиляция и релиз
+## Configuration
 
-Статические бинарники без CGO (`CGO_ENABLED=0`).
+The component catalog is defined in `configs/components.json`:
 
-Одной командой собираются все 5 релизных файлов в `dist/`:
-
-```bash
-make release
+```json
+{
+  "components": [
+    {
+      "id": "rehlds",
+      "name": "ReHLDS",
+      "github_repo": "rehlds/ReHLDS",
+      "download_path": "./rehlds_output"
+    }
+  ]
+}
 ```
 
-Результат:
+Fields:
+
+- `id` — internal identifier (`rehlds`, `regamedll`, `metamod_r`, `reapi`,
+  `resemiclip`, `reunion`, `rechecker`);
+- `name` — the name shown in the menu;
+- `github_repo` — `owner/repo` on GitHub;
+- `download_path` — folder where the archive is saved.
+
+The catalog is embedded into the binary via `go:embed`, so the copy at
+`internal/infrastructure/config/components.json` must stay in sync with
+`configs/components.json` — update both, then rebuild.
+
+## CLI reference
+
+| Flag | Description |
+|------|-------------|
+| `--all` | Download all components |
+| `--component ids` | Comma-separated component ids |
+| `--output path` | Override the download directory |
+| `--list` | List available components |
+| `--log-level level` | Log level: `debug`, `info`, `warn`, `error` |
+| `--cache-ttl duration` | Release cache freshness window (e.g. `1h`, `30m`) |
+| `--refresh` | Force fresh GitHub resolution, ignoring the cache |
+| `--rate-limit rate` | Throttle downloads to bytes/s (e.g. `500k`, `2m`) |
+| `--help` | Show help |
+
+### Environment variables
+
+| Variable | Description |
+|----------|-------------|
+| `GITHUB_TOKEN` | Optional GitHub token (raises API rate limits) |
+| `LOG_LEVEL` | Log level: `debug`, `info` (default), `warn`, `error` |
+| `CACHE_TTL` | Release cache freshness window (default: `1h`) |
+| `RATE_LIMIT` | Download rate limit in bytes/s (default: unlimited) |
+
+## GitHub API rate limit
+
+Without a token, GitHub allows about 60 API requests per hour per IP. If you
+see **GitHub API rate limit exceeded** (or a `403`), provide a token:
+
+```sh
+export GITHUB_TOKEN=ghp_...
+./bin/go-rehlds-downloader --all
+```
+
+## Release caching
+
+Resolved releases are cached in `.releases-cache.json` (next to the binary,
+falling back to the OS user cache dir). While the cache is fresh (default `1h`),
+repeat runs make **zero** GitHub API calls. On API/network errors an expired
+entry is served as a fallback, so the tool stays usable under rate limits.
+
+```sh
+./bin/go-rehlds-downloader --all --cache-ttl 30m   # shorter freshness
+./bin/go-rehlds-downloader --all --refresh         # ignore the cache
+```
+
+## Logging
+
+Every run writes a detailed log to **`downloader.log`** in the current
+directory; the file is truncated on each run.
+
+- `debug` — maximal detail (API requests, per-byte progress, TUI transitions)
+- `info` — main events (startup, component selection, downloads, results)
+- `warn` — warnings only (e.g. missing `GITHUB_TOKEN`)
+- `error` — errors only
+
+## Development
+
+```sh
+make build    # build the binary
+make test     # run unit tests
+go vet ./...  # static analysis
+```
+
+Run `go build ./... && go vet ./... && go test ./...` after any change.
+
+### Smoke test
+
+```sh
+# Build, list components, download one small component (~400 KB)
+make build
+./bin/go-rehlds-downloader --list
+./bin/go-rehlds-downloader --component reapi --output ./rehlds_output
+
+# Check the result
+ls -lh ./rehlds_output/
+# Expected: reapi-bin-5.29.0.358.zip
+
+# Full parallel download check
+./bin/go-rehlds-downloader --all --output ./rehlds_output
+
+# Clean up artifacts
+make clean
+```
+
+The TUI needs an interactive terminal — test it directly in iTerm/Terminal/
+Cursor terminal: select 1–2 components with `SPACE`, press `ENTER` (confirm),
+`ENTER` again to start.
+
+## Cross-compilation and releases
+
+Static binaries with `CGO_ENABLED=0` (config: `.github/.goreleaser.yaml`).
+One command builds all release binaries into `dist/`:
+
+```sh
+goreleaser release --clean
+# dry run without publishing:
+goreleaser build --snapshot
+```
+
+Result:
 
 ```
 dist/
@@ -225,75 +316,78 @@ dist/
 └── go-rehlds-downloader_darwin_arm64
 ```
 
-Или по платформам:
+Or build a single platform manually (`{app}_{GOOS}_{GOARCH}`, `.exe` for
+Windows):
 
-```bash
-make build-linux     # Linux amd64
-make build-windows   # Windows amd64 + 386
-make build-darwin    # macOS Intel + Apple Silicon
-```
-
-Или вручную (имя файла по конвенции `{app}_{GOOS}_{GOARCH}`, для Windows — с `.exe`):
-
-```bash
+```sh
+# Linux amd64
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o dist/go-rehlds-downloader_linux_amd64 ./cmd/downloader/
+
+# Windows amd64 / 386
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o dist/go-rehlds-downloader_windows_amd64.exe ./cmd/downloader/
+GOOS=windows GOARCH=386 CGO_ENABLED=0 go build -o dist/go-rehlds-downloader_windows_386.exe ./cmd/downloader/
+
+# macOS Intel / Apple Silicon
+GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -o dist/go-rehlds-downloader_darwin_amd64 ./cmd/downloader/
+GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -o dist/go-rehlds-downloader_darwin_arm64 ./cmd/downloader/
 ```
 
-CI-сборка и прикрепление артефактов к GitHub Release происходит автоматически при создании git-тега (`v*`) — см. `.github/workflows/release.yml`.
+Pushing a git tag `v*` triggers CI (`.github/workflows/release.yml`) which runs
+tests, builds with GoReleaser and attaches the artifacts to a GitHub Release.
+The CI matrix (`.github/workflows/ci.yml`) also builds and uploads binaries for
+Linux, Windows and macOS on every push and pull request.
 
-## Архитектура
+## Make targets
+
+| Command | Description |
+|---------|-------------|
+| `make build` | Build `./bin/go-rehlds-downloader` for the current OS |
+| `make run` | Build and run the TUI |
+| `make tui` | Same as `make run` |
+| `make cli` | Build and download everything (`--all`) |
+| `make test` | Run unit tests |
+| `make clean` | Remove `bin/`, `dist/`, logs, `rehlds_output/` and the cache |
+
+> Note: release builds are handled by GoReleaser (`.github/.goreleaser.yaml`),
+> not by the Makefile.
+
+## Architecture
 
 ```
-cmd/downloader/          — точка входа
+cmd/downloader/          — entry point; switches between TUI (no args) and CLI
 internal/
-  domain/                — сущности и порты (чистый слой)
-  usecase/               — CQS: commands + queries
-  infrastructure/        — GitHub API, filesystem, config
+  app/                   — dependency wiring (composition root)
+  domain/                — entities and ports (pure layer)
+  usecase/               — CQS: download command + release/catalog queries
+  infrastructure/        — GitHub API client, filesystem, cache, config, logging
   presentation/
-    cli/                 — консольный режим
-    tui/                 — bubbletea интерфейс
-configs/components.json  — список компонентов (источник правды)
+    cli/                 — flag parsing and console mode
+    tui/                 — bubbletea interface
+configs/components.json  — component catalog (source of truth)
 ```
 
-Список компонентов встроен в бинарник через `go:embed` из `internal/infrastructure/config/components.json`.
-При изменении списка — обновите оба файла: `configs/components.json` и embedded-копию, затем пересоберите.
+Dependencies point inward: `domain` has no imports, `usecase` depends only on
+`domain`, `infrastructure` implements the ports, and `presentation`/`app` wire
+everything together.
 
-## Troubleshooting
+### TUI: The Elm Architecture
 
-**`GitHub API returned 403` / rate limit**
+The TUI is built with [bubbletea](https://github.com/charmbracelet/bubbletea),
+which follows **The Elm Architecture** (Model–Update–View, an MVU pattern
+conceptually similar to MVI):
 
-```bash
-export GITHUB_TOKEN=your_token_here
-```
+- **Model** — the UI state; each screen is its own `tea.Model`;
+- **Update** — every interaction arrives as a `tea.Msg`, and the model returns
+  a new state plus a command;
+- **View** — the state is rendered as a string, recomputed on every update.
 
-**TUI не отображается корректно**
+The root model in `internal/presentation/tui/tui.go` acts as a **router**: it
+owns the shared chrome (title, step bar) and routes typed transition messages
+to the active screen. Screens never know about the router or each other — they
+only emit messages like `ContinueMsg`, `SelectionConfirmedMsg`,
+`DownloadRequestedMsg` or `BackMsg` (defined in `shared/msg.go`), which keeps
+every screen testable in isolation.
 
-Убедитесь, что терминал поддерживает UTF-8 и true color. Запускайте в полноразмерном окне терминала.
+## License
 
-**Не работают клики/прокрутка мышью**
-
-Мышь работает только в терминалах с mouse reporting (iTerm2, kitty, WezTerm, Alacritty, Windows Terminal, Cursor/VSCode). Стандартный `Terminal.app` на macOS не передаёт события колеса — используйте iTerm2 или клавиатуру (`↑/↓`, `Space`).
-
-**Прерванная загрузка (Ctrl+C)**
-
-Незавершённые файлы с суффиксом `.part` удаляются автоматически при получении сигнала прерывания.
-
-**`unknown component "..."`**
-
-Посмотрите допустимые id: `./bin/go-rehlds-downloader --list`
-
-## Make-цели
-
-| Команда | Описание |
-|---------|----------|
-| `make build` | Собрать `./bin/go-rehlds-downloader` для текущей ОС |
-| `make run` | Собрать и запустить TUI |
-| `make tui` | То же, что `make run` |
-| `make cli` | Собрать и скачать все (`--all`) |
-| `make test` | Запустить unit-тесты |
-| `make release` | Собрать все 5 релизных бинарников в `dist/` |
-| `make clean` | Удалить `bin/`, `dist/`, бинарник `downloader`, логи, `rehlds_output/` и кэш |
-
-## Лицензия
-
-MIT (или укажите свою лицензию при публикации репозитория).
+MIT.

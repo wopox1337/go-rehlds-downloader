@@ -10,11 +10,11 @@ The codebase follows **Clean Architecture** with **CQS** (command/query separati
 
 ## Commands
 
-- Build: `go build -o downloader ./cmd/downloader/` or `make build`
+- Build (current OS): `make build` → `bin/go-rehlds-downloader` (or `go build -o bin/go-rehlds-downloader ./cmd/downloader/`)
 - Run tests: `make test` / `go test ./...`
 - Vet: `go vet ./...`
-- Cross-compile: `make build-linux`, `make build-windows`, `make build-darwin`
-- Clean artifacts: `make clean` (removes `./downloader`, `./rehlds_output/`, `downloader.log`, `.releases-cache.json`)
+- Release (all platforms): `goreleaser release --clean` (config: `.github/.goreleaser.yaml`); dry run without publishing: `goreleaser build --snapshot`; validate config: `goreleaser check`
+- Clean artifacts: `make clean` (removes `bin/`, `dist/`, `downloader`, `*.log`, `rehlds_output/`, `.releases-cache.json`)
 
 Always run `go build ./... && go vet ./... && go test ./...` after making changes.
 
@@ -53,6 +53,6 @@ configs/components.json      — component catalog source of truth
 
 ## Gotchas
 
-- The compiled binary is git-ignored (`/downloader`); never commit build artifacts.
+- Build artifacts are git-ignored (`/bin/`, `/dist/`, old `/downloader`); never commit them.
 - Interrupted downloads leave `*.part` files, which are cleaned up on SIGINT/SIGTERM (`CleanupPartFiles` in `internal/infrastructure/filesystem/storage.go`).
 - CLI mode is triggered by *any* argument, not just flags: `len(os.Args) > 1` in `cmd/downloader/main.go`.

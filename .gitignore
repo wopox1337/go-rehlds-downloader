@@ -1,4 +1,6 @@
-# Binaries
+# Build artifacts
+/bin/
+/dist/
 /downloader
 *.exe
 *.exe~
@@ -6,12 +8,12 @@
 *.so
 *.dylib
 
-# Output
+# Logs
+*.log
+
+# Downloads
 /rehlds_output/
 *.part
-
-# Logs
-downloader.log
 
 # Runtime cache
 .releases-cache.json
@@ -21,7 +23,7 @@ downloader.log
 go.work
 go.work.sum
 
-# IDE
+# IDE / OS
 .idea/
 .vscode/
 *.swp

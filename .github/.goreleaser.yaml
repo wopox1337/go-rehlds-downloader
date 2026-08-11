@@ -1,0 +1,52 @@
+version: 2
+
+project_name: go-rehlds-downloader
+
+builds:
+  - env:
+      - CGO_ENABLED=0
+    main: ./cmd/downloader
+    ldflags:
+      - -s -w
+    goos:
+      - linux
+      - windows
+      - darwin
+    goarch:
+      - amd64
+      - 386
+    ignore:
+      - goos: linux
+        goarch: 386
+      - goos: darwin
+        goarch: 386
+
+changelog:
+  use: git
+  abbrev: -1
+  format: '{{ if contains .Message ":" }}{{ trim (index (split .Message ":") 1) }}{{ else }}{{ .Message }}{{ end }}'
+  filters:
+    exclude:
+      - '^docs:'
+      - '^test:'
+      - '^chore:'
+      - '^ci:'
+      - '^build:'
+      - '^Merge'
+  groups:
+    - title: Features
+      regexp: '^.*?feat(\([^)]+\))?!?:.+$'
+      order: 0
+    - title: Bug fixes
+      regexp: '^.*?fix(\([^)]+\))?!?:.+$'
+      order: 1
+    - title: Refactoring
+      regexp: '^.*?refactor(\([^)]+\))?!?:.+$'
+      order: 2
+    - title: Other changes
+      order: 999
+
+release:
+  github:
+    owner: wopox1337
+    name: go-rehlds-downloader

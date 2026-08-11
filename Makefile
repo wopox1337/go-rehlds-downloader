@@ -1,10 +1,17 @@
+APP     := go-rehlds-downloader
+CMD     := ./cmd/downloader
+GOFLAGS := -trimpath -ldflags="-s -w"
+
+BIN_DIR := bin
+BINARY  := $(BIN_DIR)/$(APP)
+
+DIST_DIR := dist
+
 .PHONY: build run cli tui test clean
 
-BINARY := downloader
-CMD    := ./cmd/downloader
-
 build:
-	CGO_ENABLED=0 go build -ldflags="-s -w" -o $(BINARY) $(CMD)
+	@mkdir -p $(BIN_DIR)
+	CGO_ENABLED=0 go build $(GOFLAGS) -o $(BINARY) $(CMD)
 
 run: build
 	./$(BINARY)
@@ -18,18 +25,7 @@ tui: build
 test:
 	go test ./...
 
+# Release builds are handled by GoReleaser (.github/.goreleaser.yaml), not Make.
 clean:
-	rm -f $(BINARY)
-	rm -rf rehlds_output/
-	rm -f downloader.log
-	rm -f .releases-cache.json
-
-# Cross-compilation
-build-linux:
-	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o $(BINARY)-linux-amd64 $(CMD)
-
-build-windows:
-	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o $(BINARY)-windows-amd64.exe $(CMD)
-
-build-darwin:
-	GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -ldflags="-s -w" -o $(BINARY)-darwin-arm64 $(CMD)
+	rm -rf $(BIN_DIR) $(DIST_DIR) rehlds_output
+	rm -f downloader *.log .releases-cache.json

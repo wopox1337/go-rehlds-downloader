@@ -23,13 +23,13 @@ cd golang-rehlds-downloader
 # Скачать зависимости
 go mod download
 
-# Собрать бинарник
+# Собрать бинарник для текущей ОС
 make build
 # или
-go build -o downloader ./cmd/downloader/
+go build -o bin/go-rehlds-downloader ./cmd/downloader/
 ```
 
-После сборки в корне проекта появится файл `downloader`.
+После сборки появится бинарник `bin/go-rehlds-downloader`.
 
 ## Запуск
 
@@ -37,13 +37,13 @@ go build -o downloader ./cmd/downloader/
 
 | Режим | Как запустить | Описание |
 |-------|---------------|----------|
-| **TUI** | `./downloader` | Интерактивный интерфейс (по умолчанию) |
-| **CLI** | `./downloader --all` | Консольный режим, любые аргументы/флаги |
+| **TUI** | `./bin/go-rehlds-downloader` | Интерактивный интерфейс (по умолчанию) |
+| **CLI** | `./bin/go-rehlds-downloader --all` | Консольный режим, любые аргументы/флаги |
 
 ### TUI-режим (интерактивный)
 
 ```bash
-./downloader
+./bin/go-rehlds-downloader
 # или
 make tui
 ```
@@ -74,22 +74,22 @@ make tui
 
 ```bash
 # Справка
-./downloader --help
+./bin/go-rehlds-downloader --help
 
 # Список доступных компонентов
-./downloader --list
+./bin/go-rehlds-downloader --list
 
 # Скачать все компоненты
-./downloader --all
+./bin/go-rehlds-downloader --all
 
 # Скачать выбранные (id через запятую)
-./downloader --component rehlds,reapi,metamod_r
+./bin/go-rehlds-downloader --component rehlds,reapi,metamod_r
 
 # Указать каталог для сохранения
-./downloader --all --output ./my_server
+./bin/go-rehlds-downloader --all --output ./my_server
 
 # Скачать один компонент (быстрый smoke-test)
-./downloader --component reapi --output ./rehlds_output
+./bin/go-rehlds-downloader --component reapi --output ./rehlds_output
 ```
 
 **ID компонентов** (для флага `--component`):
@@ -110,7 +110,7 @@ make tui
 # Опционально: токен GitHub (Settings → Developer settings → Personal access tokens)
 export GITHUB_TOKEN=ghp_xxxxxxxxxxxx
 
-./downloader --all
+./bin/go-rehlds-downloader --all
 ```
 
 ## Логирование
@@ -121,8 +121,8 @@ export GITHUB_TOKEN=ghp_xxxxxxxxxxxx
 
 ```bash
 # Уровни: debug, info (по умолчанию), warn, error
-./downloader --log-level=debug
-LOG_LEVEL=debug ./downloader
+./bin/go-rehlds-downloader --log-level=debug
+LOG_LEVEL=debug ./bin/go-rehlds-downloader
 ```
 
 - `debug` — максимально подробный вывод (запросы к API, прогресс по каждому байту, переходы экранов TUI)
@@ -155,10 +155,10 @@ go test -v ./...
 make build
 
 # 2. Список компонентов (без сети к CDN, только инициализация)
-./downloader --list
+./bin/go-rehlds-downloader --list
 
 # 3. Загрузка одного небольшого компонента (~400 KB)
-./downloader --component reapi --output ./rehlds_output
+./bin/go-rehlds-downloader --component reapi --output ./rehlds_output
 
 # 4. Проверить результат
 ls -lh ./rehlds_output/
@@ -168,7 +168,7 @@ ls -lh ./rehlds_output/
 Полная проверка параллельной загрузки:
 
 ```bash
-./downloader --all --output ./rehlds_output
+./bin/go-rehlds-downloader --all --output ./rehlds_output
 ls -lh ./rehlds_output/
 ```
 
@@ -183,7 +183,7 @@ make clean
 TUI требует интерактивный терминал — запускайте напрямую в iTerm/Terminal/Cursor terminal:
 
 ```bash
-./downloader
+./bin/go-rehlds-downloader
 ```
 
 Выберите 1–2 компонента пробелом, нажмите `Enter` (переход к подтверждению), снова `Enter` — загрузка начнётся.
@@ -204,21 +204,42 @@ rehlds_output/
 └── reapi-bin-5.29.0.358.zip
 ```
 
-## Кросс-компиляция
+## Кросс-компиляция и релиз
 
-Статические бинарники без CGO:
+Статические бинарники без CGO (`CGO_ENABLED=0`).
+
+Одной командой собираются все 5 релизных файлов в `dist/`:
 
 ```bash
-make build-darwin    # macOS Apple Silicon
+make release
+```
+
+Результат:
+
+```
+dist/
+├── go-rehlds-downloader_linux_amd64
+├── go-rehlds-downloader_windows_amd64.exe
+├── go-rehlds-downloader_windows_386.exe
+├── go-rehlds-downloader_darwin_amd64
+└── go-rehlds-downloader_darwin_arm64
+```
+
+Или по платформам:
+
+```bash
 make build-linux     # Linux amd64
-make build-windows   # Windows amd64
+make build-windows   # Windows amd64 + 386
+make build-darwin    # macOS Intel + Apple Silicon
 ```
 
-Или вручную:
+Или вручную (имя файла по конвенции `{app}_{GOOS}_{GOARCH}`, для Windows — с `.exe`):
 
 ```bash
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o downloader-linux ./cmd/downloader/
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o dist/go-rehlds-downloader_linux_amd64 ./cmd/downloader/
 ```
+
+CI-сборка и прикрепление артефактов к GitHub Release происходит автоматически при создании git-тега (`v*`) — см. `.github/workflows/release.yml`.
 
 ## Архитектура
 
@@ -259,18 +280,19 @@ export GITHUB_TOKEN=your_token_here
 
 **`unknown component "..."`**
 
-Посмотрите допустимые id: `./downloader --list`
+Посмотрите допустимые id: `./bin/go-rehlds-downloader --list`
 
 ## Make-цели
 
 | Команда | Описание |
 |---------|----------|
-| `make build` | Собрать `./downloader` |
+| `make build` | Собрать `./bin/go-rehlds-downloader` для текущей ОС |
 | `make run` | Собрать и запустить TUI |
 | `make tui` | То же, что `make run` |
 | `make cli` | Собрать и скачать все (`--all`) |
 | `make test` | Запустить unit-тесты |
-| `make clean` | Удалить бинарник, `rehlds_output/` и `downloader.log` |
+| `make release` | Собрать все 5 релизных бинарников в `dist/` |
+| `make clean` | Удалить `bin/`, `dist/`, бинарник `downloader`, логи, `rehlds_output/` и кэш |
 
 ## Лицензия
 

@@ -54,6 +54,22 @@ func TestContinueSwitchesToSelection(t *testing.T) {
 	}
 }
 
+// TestSwitchToAppliesWindowSize verifies a screen created by a transition
+// lays out for the current window size immediately, instead of keeping the
+// oversized default widget dimensions until the next WindowSizeMsg.
+func TestSwitchToAppliesWindowSize(t *testing.T) {
+	m := newTestModel(t)
+	mm, _ := m.Update(tea.WindowSizeMsg{Width: 84, Height: 24})
+	m = mm.(model)
+	mm, _ = m.Update(shared.ContinueMsg{})
+	m = mm.(model)
+
+	lines := strings.Split(m.View(), "\n")
+	if len(lines) > m.height {
+		t.Errorf("view after switch = %d lines, terminal height %d; top would be clipped", len(lines), m.height)
+	}
+}
+
 func TestBackReturnsToSelectionWithSelection(t *testing.T) {
 	m := newTestModel(t)
 	selected := map[int]bool{0: true}
@@ -173,7 +189,7 @@ func TestClampTerminalSize(t *testing.T) {
 		wantW, wantH  int
 		tooSmall      bool
 	}{
-		{80, 20, 80, 20, false},
+		{80, 20, 80, 20, true},
 		{60, 20, 60, 20, true},
 		{80, 15, 80, 15, true},
 		{200, 100, 130, 50, false},

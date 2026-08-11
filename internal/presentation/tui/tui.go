@@ -22,8 +22,8 @@ import (
 const (
 	title = "ReHLDS Downloader"
 
-	minTerminalWidth  = 80
-	minTerminalHeight = 20
+	minTerminalWidth  = 84
+	minTerminalHeight = 24
 	maxTerminalWidth  = 130
 	maxTerminalHeight = 50
 )
@@ -144,9 +144,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // switchTo replaces the active screen and records the new step for the chrome.
+// The current window size is forwarded to the new screen right away so it lays
+// out its widgets immediately instead of waiting for the next WindowSizeMsg.
 func (m model) switchTo(id screenID, s tea.Model) model {
 	m.cur = id
 	m.screen = s
+	if m.width > 0 && m.height > 0 {
+		nm, _ := s.Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
+		m.screen = nm
+	}
 	return m
 }
 

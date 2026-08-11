@@ -80,3 +80,4 @@ The TUI is the biggest layer; follow these rules when touching it.
 - Interrupted downloads leave `*.part` files, which are cleaned up on SIGINT/SIGTERM (`CleanupPartFiles` in `internal/infrastructure/filesystem/storage.go`).
 - Do not add `make release`/`make build-<os>` targets to the Makefile: release builds are intentionally handled by GoReleaser only.
 - `--log-level`, `--cache-ttl`, `--refresh`, and `--rate-limit` are applied during startup (in `cmd/downloader/main.go`); the CLI parser registers them as accepted-but-already-handled flags, so `--help` output stays truthful.
+- The CI workflow (`.github/workflows/ci.yml`) skips runs for docs-only changes (`**/*.md`, `docs/**`, `LICENSE` via `paths-ignore`); do not wait for CI to pass on such commits.

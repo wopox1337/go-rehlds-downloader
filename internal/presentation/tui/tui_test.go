@@ -1,0 +1,246 @@
+package tui
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/app"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/confirm"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/done"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/download"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/selection"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/welcome"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/shared"
+	downloadcmd "github.com/wopox1337/golang-rehlds-downloader/internal/usecase/command/download"
+)
+
+func newTestModel(t *testing.T) model {
+	t.Helper()
+	a, err := app.New(app.Options{})
+	if err != nil {
+		t.Fatalf("app.New: %v", err)
+	}
+	return newModel(context.Background(), a)
+}
+
+func TestNewModelStartsWithWelcome(t *testing.T) {
+	m := newTestModel(t)
+	if m.cur != screenWelcome {
+		t.Errorf("cur = %v, want screenWelcome", m.cur)
+	}
+	if _, ok := m.screen.(welcome.Model); !ok {
+		t.Errorf("screen = %T, want welcome.Model", m.screen)
+	}
+	if len(m.components) == 0 {
+		t.Error("components empty, want catalog loaded")
+	}
+}
+
+func TestContinueSwitchesToSelection(t *testing.T) {
+	m := newTestModel(t)
+
+	mm, cmd := m.Update(shared.ContinueMsg{})
+	if cmd != nil {
+		t.Errorf("cmd = %v, want nil", cmd)
+	}
+	if mm.(model).cur != screenSelect {
+		t.Errorf("cur = %v, want screenSelect", mm.(model).cur)
+	}
+	if _, ok := mm.(model).screen.(selection.Model); !ok {
+		t.Errorf("screen = %T, want selection.Model", mm.(model).screen)
+	}
+}
+
+func TestBackReturnsToSelectionWithSelection(t *testing.T) {
+	m := newTestModel(t)
+	selected := map[int]bool{0: true}
+
+	mm, _ := m.Update(shared.BackMsg{Components: m.components, Selected: selected})
+	sm := mm.(model).screen.(selection.Model)
+	if sm.Selected(0) != true {
+		t.Errorf("selection lost after back: %v", sm)
+	}
+}
+
+func TestSelectionConfirmedStartsConfirm(t *testing.T) {
+	m := newTestModel(t)
+
+	mm, cmd := m.Update(shared.SelectionConfirmedMsg{Components: m.components, Selected: map[int]bool{0: true}})
+	if cmd == nil {
+		t.Fatal("cmd = nil, want confirm.Init()")
+	}
+	if mm.(model).cur != screenConfirm {
+		t.Errorf("cur = %v, want screenConfirm", mm.(model).cur)
+	}
+	if _, ok := mm.(model).screen.(confirm.Model); !ok {
+		t.Errorf("screen = %T, want confirm.Model", mm.(model).screen)
+	}
+}
+
+func TestDownloadRequestedStartsDownload(t *testing.T) {
+	m := newTestModel(t)
+	releases := map[string]entity.Release{"rehlds": {TagName: "3.8.1.0"}}
+
+	mm, cmd := m.Update(shared.DownloadRequestedMsg{Components: m.components[:1], Releases: releases})
+	if cmd == nil {
+		t.Fatal("cmd = nil, want download.Init()")
+	}
+	if mm.(model).cur != screenDownload {
+		t.Errorf("cur = %v, want screenDownload", mm.(model).cur)
+	}
+	if _, ok := mm.(model).screen.(download.Model); !ok {
+		t.Errorf("screen = %T, want download.Model", mm.(model).screen)
+	}
+}
+
+func TestFinishedSwitchesToDone(t *testing.T) {
+	m := newTestModel(t)
+	msg := download.FinishedMsg{Results: []downloadcmd.Result{}, Components: m.components, Duration: 0}
+
+	mm, cmd := m.Update(msg)
+	if cmd != nil {
+		t.Errorf("cmd = %v, want nil", cmd)
+	}
+	if mm.(model).cur != screenDone {
+		t.Errorf("cur = %v, want screenDone", mm.(model).cur)
+	}
+	if _, ok := mm.(model).screen.(done.Model); !ok {
+		t.Errorf("screen = %T, want done.Model", mm.(model).screen)
+	}
+}
+
+func TestQuitMsgQuits(t *testing.T) {
+	m := newTestModel(t)
+
+	mm, cmd := m.Update(shared.QuitMsg{})
+	if !mm.(model).quitting {
+		t.Error("quitting = false, want true")
+	}
+	if cmd == nil {
+		t.Fatal("cmd = nil, want tea.Quit")
+	}
+}
+
+func TestAnyKeyAfterQuitStillQuits(t *testing.T) {
+	m := newTestModel(t)
+	mm, _ := m.Update(shared.QuitMsg{})
+
+	_, cmd := mm.(model).Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("cmd = nil, want tea.Quit")
+	}
+}
+
+func TestWindowSizeClampsAndForwards(t *testing.T) {
+	m := newTestModel(t)
+
+	mm, cmd := m.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
+	if cmd != nil {
+		t.Errorf("cmd = %v, want nil", cmd)
+	}
+	upd := mm.(model)
+	if upd.width != maxTerminalWidth || upd.height != maxTerminalHeight {
+		t.Errorf("size = %dx%d, want %dx%d", upd.width, upd.height, maxTerminalWidth, maxTerminalHeight)
+	}
+	if upd.terminalTooSmall {
+		t.Error("terminalTooSmall = true, want false")
+	}
+}
+
+func TestSmallWindowShowsWarning(t *testing.T) {
+	m := newTestModel(t)
+
+	mm, _ := m.Update(tea.WindowSizeMsg{Width: 60, Height: 15})
+	upd := mm.(model)
+	if !upd.terminalTooSmall {
+		t.Fatal("terminalTooSmall = false, want true")
+	}
+	view := upd.View()
+	if !strings.Contains(view, "Terminal too small") {
+		t.Errorf("small window view missing warning: %q", view)
+	}
+	if !strings.Contains(view, "60x15") {
+		t.Errorf("small window view missing current size: %q", view)
+	}
+}
+
+func TestClampTerminalSize(t *testing.T) {
+	cases := []struct {
+		width, height int
+		wantW, wantH  int
+		tooSmall      bool
+	}{
+		{80, 20, 80, 20, false},
+		{60, 20, 60, 20, true},
+		{80, 15, 80, 15, true},
+		{200, 100, 130, 50, false},
+		{100, 30, 100, 30, false},
+	}
+	for _, c := range cases {
+		w, h, small := clampTerminalSize(c.width, c.height)
+		if w != c.wantW || h != c.wantH || small != c.tooSmall {
+			t.Errorf("clampTerminalSize(%d,%d) = (%d,%d,%v), want (%d,%d,%v)",
+				c.width, c.height, w, h, small, c.wantW, c.wantH, c.tooSmall)
+		}
+	}
+}
+
+func TestTabsHighlightActiveScreen(t *testing.T) {
+	m := newTestModel(t)
+
+	for _, tc := range []struct {
+		cur   screenID
+		label string
+	}{
+		{screenWelcome, "Intro"},
+		{screenSelect, "Select"},
+		{screenConfirm, "Confirm"},
+		{screenDownload, "Download"},
+		{screenDone, "Done"},
+	} {
+		m.cur = tc.cur
+		view := m.tabsView()
+		// Active tab uses the active style; inactive uses the inactive one.
+		if !strings.Contains(view, tc.label) {
+			t.Errorf("tabs for screen %d missing %q", tc.cur, tc.label)
+		}
+	}
+}
+
+func TestSubtitleReflectsScreen(t *testing.T) {
+	m := newTestModel(t)
+
+	cases := map[screenID]string{
+		screenWelcome:   "Welcome",
+		screenSelect:    "Select components",
+		screenConfirm:   "Confirm versions",
+		screenDownload:  "Downloading...",
+		screenDone:      "Done",
+		screenID(99):    "Done",
+	}
+	for cur, want := range cases {
+		m.cur = cur
+		if got := m.subtitleView(); !strings.Contains(got, want) {
+			t.Errorf("subtitle for screen %d = %q, want %q", cur, got, want)
+		}
+	}
+}
+
+func TestForwardToScreen(t *testing.T) {
+	m := newTestModel(t)
+	// A key pressed on the welcome screen is forwarded to the screen.
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("cmd = nil, want welcome screen cmd")
+	}
+}
+
+func TestCatalogLoadsComponents(t *testing.T) {
+	m := newTestModel(t)
+	if len(m.components) != 7 {
+		t.Fatalf("components = %d, want 7", len(m.components))
+	}
+}

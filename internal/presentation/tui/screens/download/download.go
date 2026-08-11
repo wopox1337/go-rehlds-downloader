@@ -1,0 +1,350 @@
+package download
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/bubbles/key"
+	"github.com/charmbracelet/bubbles/progress"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/shared"
+	downloadcmd "github.com/wopox1337/golang-rehlds-downloader/internal/usecase/command/download"
+)
+
+const (
+	springFrequency = 8.0
+	springDamping   = 0.5
+)
+
+// Model is the download screen: it streams per-component progress reported by
+// the download use case and renders the aggregate overall bar.
+type Model struct {
+	ctx        context.Context
+	handler    *downloadcmd.Handler
+	components []entity.Component
+	releases   map[string]entity.Release
+
+	downloads     map[string]componentProgress
+	order         []string
+	overall       progress.Model
+	overallTarget float64
+
+	downloadCh chan tea.Msg
+	cancel     context.CancelFunc
+	cancelling bool
+
+	downloadStart time.Time
+
+	width  int
+	height int
+}
+
+func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, releases map[string]entity.Release, width int) Model {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithCancel(ctx)
+
+	downloads := make(map[string]componentProgress, len(components))
+	for _, c := range components {
+		downloads[c.ID] = componentProgress{progress: newProgressModel(shared.StatusBarWidth(width))}
+	}
+
+	return Model{
+		ctx:           ctx,
+		handler:       handler,
+		components:    components,
+		releases:      releases,
+		downloads:     downloads,
+		order:         shared.ComponentIDs(components),
+		overall:       newProgressModel(shared.ProgressBarWidth(width)),
+		downloadCh:    make(chan tea.Msg, len(components)*16+1),
+		cancel:        cancel,
+		downloadStart: time.Now(),
+		width:         width,
+	}
+}
+
+// Init starts the download goroutine as a command; the goroutine drives the
+// parallel download with a progress reporter that streams messages.
+func (m Model) Init() tea.Cmd {
+	return startDownloadCmd(m.ctx, m.handler, m.components, m.downloadCh, m.downloadStart)
+}
+
+func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		m.overall.Width = shared.ProgressBarWidth(m.width)
+		for id, cp := range m.downloads {
+			cp.progress.Width = shared.StatusBarWidth(m.width)
+			m.downloads[id] = cp
+		}
+	case tea.KeyMsg:
+		if key.Matches(msg, shared.Keys.Quit) {
+			slog.Info("user requested download cancellation")
+			if m.cancel != nil {
+				m.cancel()
+			}
+			m.cancelling = true
+		}
+	case progressMsg:
+		return m.updateProgress(msg)
+	case progress.FrameMsg:
+		return m.updateProgressFrame(msg)
+	}
+	return m, nil
+}
+
+func (m Model) View() string {
+	var b strings.Builder
+
+	doneCount := m.downloadsDoneCount()
+	totalCount := len(m.downloads)
+	b.WriteString(fmt.Sprintf("%d/%d complete", doneCount, totalCount))
+	b.WriteString("\n")
+	b.WriteString(m.overall.View())
+	b.WriteString("\n\n")
+
+	b.WriteString(shared.ComponentTable(m.width, m.componentRows()))
+	b.WriteString("\n\n")
+
+	if m.cancelling {
+		b.WriteString(shared.MutedStyle.Render("Cancelling downloads..."))
+	} else {
+		b.WriteString(shared.MutedStyle.Render("Press q/ctrl+c to cancel"))
+	}
+
+	return b.String()
+}
+
+// progressMsg carries a single reporter update for a component download.
+type progressMsg struct {
+	componentID string
+	percent     float64
+	downloaded  int64
+	total       int64
+	status      string
+}
+
+// FinishedMsg signals the end of the whole download run; the router turns it
+// into the done screen.
+type FinishedMsg struct {
+	Results    []downloadcmd.Result
+	Err        error
+	Components []entity.Component
+	Duration   time.Duration
+}
+
+// componentProgress tracks the live state of a single component download.
+type componentProgress struct {
+	progress   progress.Model
+	downloaded int64
+	total      int64
+	speed      float64
+	lastAt     time.Time
+	lastBytes  int64
+	status     string
+}
+
+func newProgressModel(width int) progress.Model {
+	if width < 10 {
+		width = 10
+	}
+	return progress.New(
+		progress.WithScaledGradient(shared.AccentLight, shared.SecondaryHex),
+		progress.WithWidth(width),
+		progress.WithSpringOptions(springFrequency, springDamping),
+	)
+}
+
+// startDownloadCmd launches the download in a goroutine and returns the first
+// message from the progress channel; every progress update re-arms
+// drainDownloadCmd so the channel keeps being drained.
+func startDownloadCmd(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, ch chan tea.Msg, start time.Time) tea.Cmd {
+	return func() tea.Msg {
+		go func() {
+			reporter := func(id string, downloaded, total int64, status string) {
+				select {
+				case ch <- progressMsg{
+					componentID: id,
+					percent:     shared.PercentOf(downloaded, total),
+					downloaded:  downloaded,
+					total:       total,
+					status:      status,
+				}:
+				case <-ctx.Done():
+				}
+			}
+
+			results, err := handler.Handle(ctx, downloadcmd.Command{
+				Components: components,
+				Reporter:   reporter,
+			})
+
+			// Always deliver the completion message, even after cancellation, so
+			// the TUI never gets stuck on the "Cancelling downloads..." screen.
+			slog.Debug("download goroutine finished", "err", err, "results", len(results))
+			ch <- FinishedMsg{Results: results, Err: err, Components: components, Duration: time.Since(start)}
+		}()
+
+		msg, ok := <-ch
+		if !ok {
+			return nil
+		}
+		return msg
+	}
+}
+
+// drainDownloadCmd reads the next message from the download channel. It is a
+// one-shot cmd, so it must be re-armed on every message or the channel fills
+// up, the reporter blocks, and downloads (and completion) stall forever.
+func drainDownloadCmd(ch <-chan tea.Msg) tea.Cmd {
+	return func() tea.Msg {
+		msg, ok := <-ch
+		if !ok {
+			return nil
+		}
+		return msg
+	}
+}
+
+// updateProgress applies a reporter update and re-targets the spring animation.
+func (m Model) updateProgress(msg progressMsg) (tea.Model, tea.Cmd) {
+	cp, ok := m.downloads[msg.componentID]
+	if !ok {
+		return m, drainDownloadCmd(m.downloadCh)
+	}
+
+	now := time.Now()
+	if !cp.lastAt.IsZero() {
+		if dt := now.Sub(cp.lastAt).Seconds(); dt > 0 {
+			cp.speed = float64(msg.downloaded-cp.lastBytes) / dt
+		}
+	}
+	cp.lastAt = now
+	cp.lastBytes = msg.downloaded
+	cp.downloaded = msg.downloaded
+	cp.total = msg.total
+	cp.status = msg.status
+
+	slog.Debug("progress update",
+		"component", msg.componentID,
+		"percent", msg.percent,
+		"downloaded", msg.downloaded,
+		"total", msg.total,
+	)
+
+	cmd := cp.progress.SetPercent(msg.percent)
+
+	m = m.copyDownloads()
+	m.downloads[msg.componentID] = cp
+
+	cmds := []tea.Cmd{cmd}
+	if target := m.overallPercent(); target != m.overallTarget {
+		m.overallTarget = target
+		cmds = append(cmds, m.overall.SetPercent(target))
+	}
+	cmds = append(cmds, drainDownloadCmd(m.downloadCh))
+	return m, tea.Batch(cmds...)
+}
+
+// updateProgressFrame advances every spring-driven progress bar one frame.
+func (m Model) updateProgressFrame(msg progress.FrameMsg) (tea.Model, tea.Cmd) {
+	var cmds []tea.Cmd
+
+	m = m.copyDownloads()
+	for id, cp := range m.downloads {
+		np, cmd := cp.progress.Update(msg)
+		cp.progress = np.(progress.Model)
+		m.downloads[id] = cp
+		if cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	}
+
+	np, cmd := m.overall.Update(msg)
+	m.overall = np.(progress.Model)
+	if cmd != nil {
+		cmds = append(cmds, cmd)
+	}
+
+	return m, tea.Batch(cmds...)
+}
+
+// copyDownloads returns a copy of m with a fresh downloads map so updates keep
+// the value semantics of The Elm Architecture (no shared mutable state between
+// successive model snapshots).
+func (m Model) copyDownloads() Model {
+	nd := make(map[string]componentProgress, len(m.downloads))
+	for id, cp := range m.downloads {
+		nd[id] = cp
+	}
+	m.downloads = nd
+	return m
+}
+
+// overallPercent returns the aggregate target percentage across components.
+func (m Model) overallPercent() float64 {
+	if len(m.downloads) == 0 {
+		return 0
+	}
+	var sum float64
+	for _, cp := range m.downloads {
+		sum += cp.progress.Percent()
+	}
+	return sum / float64(len(m.downloads))
+}
+
+func (m Model) downloadsDoneCount() int {
+	var n int
+	for _, cp := range m.downloads {
+		if cp.total > 0 && cp.downloaded >= cp.total {
+			n++
+		}
+	}
+	return n
+}
+
+func (m Model) componentRows() [][]string {
+	rows := make([][]string, 0, len(m.order))
+	for _, id := range m.order {
+		cp, ok := m.downloads[id]
+		if !ok {
+			continue
+		}
+		rows = append(rows, []string{m.componentName(id), m.releaseTag(id), m.downloadStatus(cp)})
+	}
+	return rows
+}
+
+func (m Model) componentName(id string) string {
+	for _, c := range m.components {
+		if c.ID == id {
+			return c.Name
+		}
+	}
+	return id
+}
+
+func (m Model) releaseTag(id string) string {
+	if rel, ok := m.releases[id]; ok {
+		return rel.TagName
+	}
+	return "-"
+}
+
+func (m Model) downloadStatus(cp componentProgress) string {
+	if cp.status != "" {
+		return cp.status
+	}
+	status := cp.progress.View()
+	if cp.speed > 0 {
+		status += fmt.Sprintf(" · %s/s", shared.FormatBytes(int64(cp.speed)))
+	}
+	return status
+}

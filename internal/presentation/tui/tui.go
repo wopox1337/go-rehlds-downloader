@@ -1,0 +1,262 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/app"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/confirm"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/done"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/download"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/selection"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/welcome"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/shared"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/listcomponents"
+)
+
+const (
+	title = "ReHLDS Downloader"
+
+	minTerminalWidth  = 80
+	minTerminalHeight = 20
+	maxTerminalWidth  = 130
+	maxTerminalHeight = 50
+)
+
+// screenID identifies the active screen for the shared chrome (step bar).
+type screenID int
+
+const (
+	screenWelcome screenID = iota
+	screenSelect
+	screenConfirm
+	screenDownload
+	screenDone
+)
+
+// deps groups the dependencies the router needs to build screens. The router
+// is the composition point: screens receive only the pieces they need.
+type deps struct {
+	ctx         context.Context
+	application *app.Application
+}
+
+// model is the root TEA model: it owns the shared chrome and routes messages
+// to the active screen. Each screen is its own tea.Model with its own
+// Init/Update/View; screens communicate with the router through typed
+// transition messages (see the shared package).
+type model struct {
+	deps       deps
+	components []entity.Component
+	outputPath string
+
+	screen tea.Model
+	cur    screenID
+
+	width  int
+	height int
+
+	terminalTooSmall bool
+	quitting         bool
+}
+
+// Run starts the interactive TUI in the alternate screen buffer with mouse
+// support and spring-animated progress.
+func Run(ctx context.Context, application *app.Application) error {
+	m := newModel(ctx, application)
+	p := tea.NewProgram(m,
+		tea.WithContext(ctx),
+		tea.WithAltScreen(),
+		tea.WithMouseAllMotion(),
+	)
+	_, err := p.Run()
+	return err
+}
+
+func newModel(ctx context.Context, application *app.Application) model {
+	components := application.Catalog.Handle(listcomponents.Query{})
+	slog.Info("TUI started", "screen", "welcome", "components", len(components))
+	return model{
+		deps:       deps{ctx: ctx, application: application},
+		components: components,
+		outputPath: application.DefaultOutPath,
+		screen:     welcome.New(),
+		cur:        screenWelcome,
+	}
+}
+
+func (m model) Init() tea.Cmd {
+	return nil
+}
+
+func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.quitting {
+		return m, tea.Quit
+	}
+
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height, m.terminalTooSmall = clampTerminalSize(msg.Width, msg.Height)
+		if m.terminalTooSmall {
+			return m, nil
+		}
+		// Screens keep their own size and resize their widgets.
+		nm, cmd := m.screen.Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
+		m.screen = nm
+		return m, cmd
+
+	case shared.ContinueMsg:
+		return m.switchTo(screenSelect, selection.New(m.components, nil, m.outputPath)), nil
+
+	case shared.BackMsg:
+		return m.switchTo(screenSelect, selection.New(msg.Components, msg.Selected, m.outputPath)), nil
+
+	case shared.SelectionConfirmedMsg:
+		c := confirm.New(m.deps.ctx, m.deps.application.GetRelease, msg.Components, msg.Selected, m.outputPath)
+		return m.switchTo(screenConfirm, c), c.Init()
+
+	case shared.DownloadRequestedMsg:
+		d := download.New(m.deps.ctx, m.deps.application.Download, msg.Components, msg.Releases, m.width)
+		return m.switchTo(screenDownload, d), d.Init()
+
+	case download.FinishedMsg:
+		if msg.Err != nil {
+			slog.Error("download run finished with error", "error", msg.Err)
+		} else {
+			slog.Info("download run finished", "results", len(msg.Results))
+		}
+		return m.switchTo(screenDone, done.New(msg.Results, msg.Err, msg.Components, msg.Duration)), nil
+
+	case shared.QuitMsg:
+		m.quitting = true
+		return m, tea.Quit
+
+	default:
+		nm, cmd := m.screen.Update(msg)
+		m.screen = nm
+		return m, cmd
+	}
+}
+
+// switchTo replaces the active screen and records the new step for the chrome.
+func (m model) switchTo(id screenID, s tea.Model) model {
+	m.cur = id
+	m.screen = s
+	return m
+}
+
+func (m model) View() string {
+	if m.quitting {
+		return ""
+	}
+
+	if m.terminalTooSmall {
+		return m.sizeWarningView()
+	}
+
+	body := ""
+	if m.screen != nil {
+		body = m.screen.View()
+	}
+	return m.framed(m.headerView() + "\n\n" + body)
+}
+
+// framed wraps a screen body in the shared rounded border so every step of the
+// flow looks like one application.
+func (m model) framed(body string) string {
+	return shared.FrameStyle.Render(body)
+}
+
+func (m model) sizeWarningView() string {
+	var body strings.Builder
+	body.WriteString(shared.TitleStyle.Render("Terminal too small"))
+	body.WriteString("\n\n")
+	body.WriteString(shared.MutedStyle.Render("This interface is optimized for a larger terminal."))
+	body.WriteString("\n\n")
+	body.WriteString(shared.AccentBoxStyle.Render(fmt.Sprintf("Please resize your terminal to at least %dx%d", minTerminalWidth, minTerminalHeight)))
+	body.WriteString("\n")
+	body.WriteString(shared.MutedStyle.Render(fmt.Sprintf("Current size: %dx%d", m.width, m.height)))
+	body.WriteString("\n\n")
+	body.WriteString(shared.MutedStyle.Render("Increase the window and the app will continue automatically."))
+	return m.framed(body.String())
+}
+
+// headerView renders the shared chrome: title, step bar and subtitle.
+func (m model) headerView() string {
+	return lipgloss.JoinVertical(lipgloss.Left, m.titleBarView(), m.subtitleView())
+}
+
+// titleBarView stacks the title and the step bar to form the app chrome.
+func (m model) titleBarView() string {
+	return lipgloss.JoinVertical(lipgloss.Left, m.titleView(), m.tabsView())
+}
+
+func (m model) titleView() string {
+	return shared.TitleStyle.Render(title)
+}
+
+func (m model) subtitleView() string {
+	switch m.cur {
+	case screenWelcome:
+		return shared.SubtitleStyle.Render("Welcome")
+	case screenSelect:
+		return shared.SubtitleStyle.Render("Select components")
+	case screenConfirm:
+		return shared.SubtitleStyle.Render("Confirm versions")
+	case screenDownload:
+		return shared.SubtitleStyle.Render("Downloading...")
+	default:
+		return shared.SubtitleStyle.Render("Done")
+	}
+}
+
+// tabsView renders the step bar; the current step is highlighted.
+func (m model) tabsView() string {
+	steps := []struct {
+		num    string
+		label  string
+		active bool
+	}{
+		{"0", "Intro", m.cur == screenWelcome},
+		{"1", "Select", m.cur == screenSelect},
+		{"2", "Confirm", m.cur == screenConfirm},
+		{"3", "Download", m.cur == screenDownload},
+		{"4", "Done", m.cur == screenDone},
+	}
+
+	cells := make([]string, 0, len(steps))
+	for i, s := range steps {
+		style := shared.TabInactiveStyle
+		if s.active {
+			style = shared.TabActiveStyle
+		}
+		// Use spaces around the label so the tabs look like breadcrumbs
+		// with breathing room: " 2 · Confirm ".
+		label := fmt.Sprintf(" %s · %s ", s.num, s.label)
+		// Append triangle only for non-final steps so the last "Done"
+		// item doesn't render a trailing glyph.
+		if i < len(steps)-1 {
+			arrow := "❯"
+			cells = append(cells, style.Render(label+arrow))
+		} else {
+			cells = append(cells, style.Render(label))
+		}
+	}
+	return lipgloss.JoinHorizontal(lipgloss.Top, cells...)
+}
+
+func clampTerminalSize(width, height int) (int, int, bool) {
+	tooSmall := width < minTerminalWidth || height < minTerminalHeight
+	if width > maxTerminalWidth {
+		width = maxTerminalWidth
+	}
+	if height > maxTerminalHeight {
+		height = maxTerminalHeight
+	}
+	return width, height, tooSmall
+}

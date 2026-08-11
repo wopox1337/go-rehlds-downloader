@@ -1,0 +1,286 @@
+package selection
+
+import (
+	"fmt"
+	"log/slog"
+	"strings"
+
+	"github.com/charmbracelet/bubbles/help"
+	"github.com/charmbracelet/bubbles/key"
+	"github.com/charmbracelet/bubbles/table"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/shared"
+)
+
+const (
+	// Use compact Unicode circle markers for clearer visibility in terminals.
+	// Filled circle for selected, hollow circle for unselected.
+	checkedMark   = "●"
+	uncheckedMark = "○"
+
+	// Height budget of the root chrome above the selection table: the frame's
+	// top border, title bar (title + tabs), subtitle and one blank line.
+	titleBarHeight = 2
+	subtitleHeight = 1
+)
+
+// Model is the component selection screen: a table of every catalog component
+// with a toggleable selection marker.
+type Model struct {
+	components []entity.Component
+	selected   map[int]bool
+	outputPath string
+
+	table    table.Model
+	help     help.Model
+	showHelp bool
+
+	width  int
+	height int
+}
+
+func New(components []entity.Component, selected map[int]bool, outputPath string) Model {
+	if selected == nil {
+		selected = make(map[int]bool, len(components))
+	}
+	m := Model{
+		components: components,
+		selected:   selected,
+		outputPath: outputPath,
+		table:      newSelectionTable(components, selected),
+		help:       help.New(),
+	}
+	return m
+}
+
+func (m Model) Init() tea.Cmd { return nil }
+
+func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		m.help.Width = m.width
+		m.table.SetWidth(shared.TableWidth(m.width))
+		m.table.SetHeight(m.selectionTableHeight())
+	case tea.MouseEvent:
+		return m.updateMouse(msg)
+	case tea.KeyMsg:
+		switch {
+		case key.Matches(msg, shared.Keys.Quit):
+			return m, shared.Quit()
+		case key.Matches(msg, shared.Keys.Up):
+			m.table.MoveUp(1)
+		case key.Matches(msg, shared.Keys.Down):
+			m.table.MoveDown(1)
+		case key.Matches(msg, shared.Keys.Toggle):
+			return m.toggleAt(m.table.Cursor()), nil
+		case key.Matches(msg, shared.Keys.Help):
+			return m.toggleHelp(), nil
+		case key.Matches(msg, shared.Keys.Start):
+			if m.selectedCount() > 0 {
+				slog.Info("selection confirmed", "selected", m.selectedCount())
+				return m, func() tea.Msg {
+					return shared.SelectionConfirmedMsg{Components: m.components, Selected: m.selected}
+				}
+			}
+		}
+	}
+	return m, nil
+}
+
+func (m Model) View() string {
+	var b strings.Builder
+
+	b.WriteString(m.table.View())
+	b.WriteString("\n")
+	if hint := m.scrollHint(); hint != "" {
+		b.WriteString(hint)
+		b.WriteString("\n")
+	}
+	b.WriteString("\n")
+	b.WriteString(m.statusBarView())
+	b.WriteString("\n\n")
+	b.WriteString(m.helpView())
+
+	return b.String()
+}
+
+func (m Model) helpView() string {
+	return m.help.View(shared.Keys)
+}
+
+func newSelectionTable(components []entity.Component, selected map[int]bool) table.Model {
+	cols := []table.Column{
+		{Title: "Sel", Width: 6},
+		{Title: "Component", Width: 26},
+	}
+
+	t := table.New(
+		table.WithColumns(cols),
+		table.WithStyles(shared.SelectionTableStyles()),
+	)
+	t.SetRows(selectionRows(components, selected))
+	t.SetWidth(shared.TableWidth(0))
+	return t
+}
+
+func selectionRows(components []entity.Component, selected map[int]bool) []table.Row {
+	rows := make([]table.Row, 0, len(components))
+	for i, c := range components {
+		mark := uncheckedMark
+		if selected[i] {
+			mark = checkedMark
+		}
+		rows = append(rows, table.Row{mark, c.Name})
+	}
+	return rows
+}
+
+func (m Model) toggleAt(i int) Model {
+	m.selected[i] = !m.selected[i]
+	return m.refreshSelectionRows()
+}
+
+// Selected reports whether the component at index i is currently selected.
+func (m Model) Selected(i int) bool {
+	return m.selected[i]
+}
+
+// refreshSelectionRows rebuilds the table rows so the selection markers stay
+// in sync with the current selection state.
+func (m Model) refreshSelectionRows() Model {
+	m.table.SetRows(selectionRows(m.components, m.selected))
+	return m
+}
+
+func (m Model) toggleHelp() Model {
+	m.showHelp = !m.showHelp
+	m.help.ShowAll = m.showHelp
+	return m
+}
+
+func (m Model) statusBarView() string {
+	return shared.StatusBarStyle.Render(fmt.Sprintf(
+		" %d/%d selected",
+		m.selectedCount(),
+		len(m.components),
+	))
+}
+
+func (m Model) selectedCount() int {
+	n := 0
+	for i := range m.components {
+		if m.selected[i] {
+			n++
+		}
+	}
+	return n
+}
+
+// selectedComponents returns the selected components with the output path set.
+func (m Model) selectedComponents() []entity.Component {
+	out := make([]entity.Component, 0, len(m.components))
+	for i, c := range m.components {
+		if m.selected[i] {
+			comp := c
+			comp.DownloadPath = m.outputPath
+			out = append(out, comp)
+		}
+	}
+	return out
+}
+
+// selectionTableTop returns the terminal Y of the table header line, assuming
+// the app renders from the top of the alternate screen. The header block is
+// the frame border, title bar, subtitle, and one blank line, then the table.
+func (m Model) selectionTableTop() int {
+	// Reserve an extra top line to account for the frame's rounded border
+	// which may occupy a visual row in some terminals; this prevents the
+	// top border from being clipped on small (20-line) terminals.
+	return 2 + titleBarHeight + subtitleHeight + 1
+}
+
+// selectionVisibleRows computes how many component rows the table can display
+// for the current window size, independent of the table widget itself. One
+// line below the table is always reserved for the scroll hint.
+func (m Model) selectionVisibleRows() int {
+	above := m.selectionTableTop()
+	below := 2 + // blank + status bar border
+		lipgloss.Height(m.statusBarView()) +
+		1 + // blank
+		lipgloss.Height(m.helpView()) +
+		1 // scroll hint line
+	h := m.height - above - below
+	if h < 3 {
+		h = 3
+	}
+	return h - 2 // minus the two header lines (title + bottom border)
+}
+
+// selectionTableHeight returns the number of lines the selection table may
+// occupy so that it scrolls instead of overflowing on small windows.
+func (m Model) selectionTableHeight() int {
+	return m.selectionVisibleRows() + 2
+}
+
+// selectionScrollable reports whether the component list is longer than the
+// table can show at once.
+func (m Model) selectionScrollable() bool {
+	return len(m.components) > m.selectionVisibleRows()
+}
+
+// rowAt converts a terminal Y coordinate into a table row index. The table
+// header renders as two lines (title + bottom border), so the first data row
+// sits two lines below the header line.
+func (m Model) rowAt(y int) int {
+	return y - m.selectionTableTop() - 2
+}
+
+// updateMouse routes mouse events; the cursor follows the pointer and a left
+// click toggles the hovered row.
+func (m Model) updateMouse(msg tea.MouseEvent) (tea.Model, tea.Cmd) {
+	switch msg.Type {
+	case tea.MouseWheelUp:
+		m.table.MoveUp(1)
+	case tea.MouseWheelDown:
+		m.table.MoveDown(1)
+	case tea.MouseMotion:
+		if row := m.rowAt(msg.Y); row >= 0 && row < len(m.components) {
+			m.table.SetCursor(row)
+		}
+	case tea.MouseLeft:
+		if msg.Action == tea.MouseActionPress {
+			if row := m.rowAt(msg.Y); row >= 0 && row < len(m.components) {
+				m.table.SetCursor(row)
+				return m.toggleAt(row), nil
+			}
+		}
+	}
+	return m, nil
+}
+
+// scrollHint returns a hint that the component list overflows the visible
+// area and can be scrolled, with an arrow pointing at the hidden rows.
+func (m Model) scrollHint() string {
+	if !m.selectionScrollable() {
+		return ""
+	}
+	total := len(m.components)
+	cursor := m.table.Cursor()
+	above := cursor
+	below := total - 1 - cursor
+
+	var parts []string
+	if above > 0 {
+		parts = append(parts, fmt.Sprintf("▲ %d above", above))
+	}
+	if below > 0 {
+		parts = append(parts, fmt.Sprintf("▼ %d below", below))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return shared.MutedStyle.Render(strings.Join(parts, "  ·  "))
+}

@@ -24,7 +24,6 @@ const (
 
 	minTerminalWidth  = 84
 	minTerminalHeight = 24
-	maxTerminalWidth  = 130
 	maxTerminalHeight = 50
 )
 
@@ -256,10 +255,13 @@ func (m model) tabsView() string {
 	return lipgloss.JoinHorizontal(lipgloss.Top, cells...)
 }
 
+// clampTerminalSize caps the size handed to screens. The app renders a fixed
+// minTerminalWidth-column layout, so wider terminals are clamped to that width
+// to keep every screen's frame the same size.
 func clampTerminalSize(width, height int) (int, int, bool) {
 	tooSmall := width < minTerminalWidth || height < minTerminalHeight
-	if width > maxTerminalWidth {
-		width = maxTerminalWidth
+	if width > minTerminalWidth {
+		width = minTerminalWidth
 	}
 	if height > maxTerminalHeight {
 		height = maxTerminalHeight

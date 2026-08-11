@@ -16,13 +16,17 @@ const (
 	// StatusColWidth is the fixed width of the Status column of the done
 	// screen results table.
 	StatusColWidth = 6
+
+	// FrameChromeWidth is the horizontal space the frame style reserves around
+	// its content: rounded border (1+1), padding (1+1) and margin (2+2).
+	FrameChromeWidth = 8
 )
 
 // TableWidth returns the usable table width for a terminal of the given width,
-// leaving room for the surrounding frame.
+// leaving room for the surrounding frame (border, padding and margin).
 func TableWidth(width int) int {
-	if width > 4 {
-		return width - 4
+	if width > FrameChromeWidth {
+		return width - FrameChromeWidth
 	}
 	return 100
 }

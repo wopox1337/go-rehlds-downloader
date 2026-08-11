@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/app"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/confirm"
@@ -158,8 +159,8 @@ func TestWindowSizeClampsAndForwards(t *testing.T) {
 		t.Errorf("cmd = %v, want nil", cmd)
 	}
 	upd := mm.(model)
-	if upd.width != maxTerminalWidth || upd.height != maxTerminalHeight {
-		t.Errorf("size = %dx%d, want %dx%d", upd.width, upd.height, maxTerminalWidth, maxTerminalHeight)
+	if upd.width != minTerminalWidth || upd.height != maxTerminalHeight {
+		t.Errorf("size = %dx%d, want %dx%d", upd.width, upd.height, minTerminalWidth, maxTerminalHeight)
 	}
 	if upd.terminalTooSmall {
 		t.Error("terminalTooSmall = true, want false")
@@ -192,8 +193,9 @@ func TestClampTerminalSize(t *testing.T) {
 		{80, 20, 80, 20, true},
 		{60, 20, 60, 20, true},
 		{80, 15, 80, 15, true},
-		{200, 100, 130, 50, false},
-		{100, 30, 100, 30, false},
+		{200, 100, 84, 50, false},
+		{100, 30, 84, 30, false},
+		{84, 24, 84, 24, false},
 	}
 	for _, c := range cases {
 		w, h, small := clampTerminalSize(c.width, c.height)
@@ -258,5 +260,54 @@ func TestCatalogLoadsComponents(t *testing.T) {
 	m := newTestModel(t)
 	if len(m.components) != 7 {
 		t.Fatalf("components = %d, want 7", len(m.components))
+	}
+}
+
+// maxLineWidth returns the display width of the widest line in s.
+func maxLineWidth(s string) int {
+	maxW := 0
+	for _, line := range strings.Split(s, "\n") {
+		if w := lipgloss.Width(line); w > maxW {
+			maxW = w
+		}
+	}
+	return maxW
+}
+
+// renderScreenFramed applies the root's current window size to a screen and
+// wraps it in the same frame the root model uses.
+func renderScreenFramed(t *testing.T, root model, s tea.Model) string {
+	t.Helper()
+	nm, _ := s.Update(tea.WindowSizeMsg{Width: root.width, Height: root.height})
+	s = nm
+	return shared.FrameStyle.Render(root.headerView() + "\n\n" + s.View())
+}
+
+// TestScreensStayWithinFrame verifies that every screen renders no wider than
+// the fixed minTerminalWidth-column layout when wrapped in the shared frame,
+// even when the terminal is wider than that.
+func TestScreensStayWithinFrame(t *testing.T) {
+	root := newTestModel(t)
+	mm, _ := root.Update(tea.WindowSizeMsg{Width: 130, Height: 30})
+	root = mm.(model)
+
+	selected := map[int]bool{0: true}
+	releases := map[string]entity.Release{"rehlds": {TagName: "3.8.1.0"}}
+
+	screens := []struct {
+		name string
+		view string
+	}{
+		{"welcome", renderScreenFramed(t, root, welcome.New())},
+		{"select", renderScreenFramed(t, root, selection.New(root.components, selected, root.outputPath))},
+		{"confirm", renderScreenFramed(t, root, confirm.New(root.deps.ctx, root.deps.application.GetRelease, root.components, selected, root.outputPath))},
+		{"download", renderScreenFramed(t, root, download.New(root.deps.ctx, root.deps.application.Download, root.components, releases, root.width))},
+		{"done", renderScreenFramed(t, root, done.New(nil, nil, root.components, 0))},
+	}
+
+	for _, s := range screens {
+		if w := maxLineWidth(s.view); w > minTerminalWidth {
+			t.Errorf("%s screen renders %d columns wide, want <= %d", s.name, w, minTerminalWidth)
+		}
 	}
 }

@@ -78,11 +78,12 @@ func NewReleaseCacheAt(inner port.ReleaseRepository, path string, ttl time.Durat
 // GetLatestRelease returns a cached release when it is fresh, otherwise
 // resolves it from the wrapped repository and persists the result. On an API
 // error an expired entry is served as a best-effort fallback.
-func (c *ReleaseCache) GetLatestRelease(ctx context.Context, component entity.Component) (entity.Release, error) {
+func (c *ReleaseCache) GetLatestRelease(ctx context.Context, component entity.Component, source entity.ComponentSource) (entity.Release, error) {
+	key := cacheKey(component, source)
 	c.mu.Lock()
 	c.loadOnceLocked()
 	if !c.forceRefresh {
-		if e, ok := c.entries[component.ID]; ok && time.Since(e.FetchedAt) < c.ttl {
+		if e, ok := c.entries[key]; ok && time.Since(e.FetchedAt) < c.ttl {
 			c.mu.Unlock()
 			slog.Debug("release cache hit", "component", component.ID, "tag", e.TagName)
 			return e.toRelease(), nil
@@ -90,9 +91,9 @@ func (c *ReleaseCache) GetLatestRelease(ctx context.Context, component entity.Co
 	}
 	c.mu.Unlock()
 
-	release, err := c.inner.GetLatestRelease(ctx, component)
+	release, err := c.inner.GetLatestRelease(ctx, component, source)
 	if err != nil {
-		if stale, ok := c.stale(component.ID); ok {
+		if stale, ok := c.stale(key); ok {
 			slog.Warn("using stale cached release after api error", "component", component.ID, "error", err)
 			return stale, nil
 		}
@@ -100,13 +101,22 @@ func (c *ReleaseCache) GetLatestRelease(ctx context.Context, component entity.Co
 	}
 
 	c.mu.Lock()
-	c.entries[component.ID] = newEntry(release)
+	c.entries[key] = newEntry(release)
 	if err := c.persistLocked(); err != nil {
 		slog.Warn("failed to persist release cache", "component", component.ID, "error", err)
 	}
 	c.mu.Unlock()
 	slog.Debug("release cache updated", "component", component.ID, "tag", release.TagName)
 	return release, nil
+}
+
+// cacheKey derives a stable cache key for a component+source pair so
+// multi-source components (e.g. linux vs windows builds) do not collide.
+func cacheKey(component entity.Component, source entity.ComponentSource) string {
+	if source.URL != "" {
+		return component.ID + "|" + source.URL
+	}
+	return component.ID
 }
 
 // loadOnceLocked reads the cache file into memory on first use. Corrupt or

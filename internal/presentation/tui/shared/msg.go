@@ -16,11 +16,13 @@ type SelectionConfirmedMsg struct {
 	Selected   map[int]bool
 }
 
-// DownloadRequestedMsg carries the confirmed components and their resolved
-// releases when the user starts the download on the confirm screen.
+// DownloadRequestedMsg carries the confirmed components, their resolved
+// releases (keyed by SourceKey) and the target OS when the user starts the
+// download on the confirm screen.
 type DownloadRequestedMsg struct {
 	Components []entity.Component
 	Releases   map[string]entity.Release
+	TargetOS   entity.OS
 }
 
 // BackMsg returns to the selection screen carrying the current selection so

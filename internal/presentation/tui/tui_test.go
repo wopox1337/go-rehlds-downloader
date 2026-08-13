@@ -232,12 +232,12 @@ func TestSubtitleReflectsScreen(t *testing.T) {
 	m := newTestModel(t)
 
 	cases := map[screenID]string{
-		screenWelcome:   "Welcome",
-		screenSelect:    "Select components",
-		screenConfirm:   "Confirm versions",
-		screenDownload:  "Downloading...",
-		screenDone:      "Done",
-		screenID(99):    "Done",
+		screenWelcome:  "Welcome",
+		screenSelect:   "Select components",
+		screenConfirm:  "Confirm versions",
+		screenDownload: "Downloading...",
+		screenDone:     "Done",
+		screenID(99):   "Done",
 	}
 	for cur, want := range cases {
 		m.cur = cur
@@ -258,8 +258,8 @@ func TestForwardToScreen(t *testing.T) {
 
 func TestCatalogLoadsComponents(t *testing.T) {
 	m := newTestModel(t)
-	if len(m.components) != 7 {
-		t.Fatalf("components = %d, want 7", len(m.components))
+	if len(m.components) != 8 {
+		t.Fatalf("components = %d, want 8", len(m.components))
 	}
 }
 
@@ -301,7 +301,7 @@ func TestScreensStayWithinFrame(t *testing.T) {
 		{"welcome", renderScreenFramed(t, root, welcome.New())},
 		{"select", renderScreenFramed(t, root, selection.New(root.components, selected, root.outputPath))},
 		{"confirm", renderScreenFramed(t, root, confirm.New(root.deps.ctx, root.deps.application.GetRelease, root.components, selected, root.outputPath))},
-		{"download", renderScreenFramed(t, root, download.New(root.deps.ctx, root.deps.application.Download, root.components, releases, root.width))},
+		{"download", renderScreenFramed(t, root, download.New(root.deps.ctx, root.deps.application.Download, root.components, releases, shared.EffectiveTargetOS(), root.width))},
 		{"done", renderScreenFramed(t, root, done.New(nil, nil, root.components, 0))},
 	}
 

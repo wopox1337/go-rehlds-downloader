@@ -34,7 +34,7 @@ internal/
     tui/                     — bubbletea router model + screens (The Elm Architecture)
       screens/               — one package per screen: welcome, selection, confirm, download, done
       shared/                — styles, keys, geometry, tables, and typed transition messages (msg.go)
-configs/components.json      — component catalog source of truth
+internal/infrastructure/config/components.yaml      — component catalog source of truth
 ```
 
 ## Layer rules
@@ -65,11 +65,13 @@ The TUI is the biggest layer; follow these rules when touching it.
 - English identifier and doc-comment style already used in the codebase; keep comments concise and only where they add value.
 - Errors are wrapped with `%w` (`fmt.Errorf("...: %w", err)`).
 - Logging uses `log/slog` (stdlib) via the process-wide default logger. All logs go to `downloader.log`, truncated on each run. Level is set by `--log-level` flag or `LOG_LEVEL` env var (debug|info|warn|error). Log meaningful events in infrastructure/usecase/presentation layers (startup, release resolution, download progress/finish, screen transitions, errors). `logging.Setup` lives in `internal/infrastructure/logging`; do not import it from `domain`.
-- Component metadata is defined in **two places** that must stay in sync: `configs/components.json` and the embedded copy at `internal/infrastructure/config/components.json` (loaded via `go:embed`). Update both when changing the catalog, then rebuild.
-- Only the binary `.zip` asset per release is downloaded; debug builds (`.7z`) and signatures (`.asc`) are filtered out (asset names vary per component, e.g. `rehlds-bin-*.zip` vs `reunion-*.zip`).
-- `./rehlds_output/` is the default download directory (taken from the first catalog entry's `download_path` in `app.New`); CLI `--output` overrides it.
+- Component metadata is defined in a single embedded catalog at `internal/infrastructure/config/components.yaml` (loaded via `go:embed`).
+- A component exposes its download sources exclusively via `sources:` — a required list where each entry has `url` plus optional `os` and `variant` (in that field order; e.g. AMX Mod X ships `base`/`cstrike` variants per OS as one component). There is no single-URL `source` fallback. `entity.Component.ActiveSources(targetOS)` filters the list; `entity.Component.EffectiveOS` picks the download OS (runtime OS when supported, else the first supported). Each active source is resolved and downloaded as its own archive (`entity.SourceKeyFor` / `shared.SourceKey` identify a source as `componentID:label`; sources without an OS/variant label keep the bare component ID). `port.ReleaseRepository.GetLatestRelease` takes the concrete `entity.ComponentSource`; the multi-source dispatcher routes GitHub URLs to the GitHub API client and any other URL to the direct client.
+- Only the binary `.zip` asset per release is downloaded; debug builds (`.7z`) and signatures (`.asc`) are filtered out (asset names vary per component, e.g. `rehlds-bin-*.zip` vs `reunion-*.zip`). A multi-source component downloads one such asset per active source.
+- `port.ProgressReporter` and `port.FileStorage.DownloadAsset` carry a `sourceID` (the `componentID:label` key) instead of the bare component ID so multi-archive components can report progress per source.
+- `./rehlds_output/` is the default staging directory (taken from the first catalog entry's `download_path` in `app.New`); final install files are assembled under `./rehlds_output/dist/`. CLI `--output` overrides the staging directory root.
 - `GITHUB_TOKEN` env var is optional but recommended to raise GitHub API rate limits.
-- Resolved releases are cached in `.releases-cache.json` (next to the binary, falling back to the OS user cache dir) by `internal/infrastructure/cache` — a decorator over `port.ReleaseRepository` that leaves `usecase`/`domain` untouched. Freshness window defaults to `1h`, overridable via `CACHE_TTL` env or `--cache-ttl` flag; `--refresh` forces fresh resolution. On API/network errors an expired entry is served as a fallback so repeat runs make 0 GitHub API calls and stay usable under rate limits.
+- Resolved releases are cached in `.releases-cache.json` (next to the binary, falling back to the OS user cache dir) by `internal/infrastructure/cache` — a decorator over `port.ReleaseRepository` that leaves `usecase`/`domain` untouched. Cache keys include the source URL (`componentID|URL`) so per-OS/per-variant builds of the same component do not collide. Freshness window defaults to `1h`, overridable via `CACHE_TTL` env or `--cache-ttl` flag; `--refresh` forces fresh resolution. On API/network errors an expired entry is served as a fallback so repeat runs make 0 GitHub API calls and stay usable under rate limits.
 - Download speed can be throttled for testing via `--rate-limit` flag or `RATE_LIMIT` env (bytes/s, accepts `k`/`m` binary suffixes, e.g. `500k`); `0`/unset means unlimited. Throttling is applied per-component inside `filesystem.Storage.DownloadAsset` so the TUI/CLI progress reporters show real speeds.
 - CLI mode is triggered by *any* argument, not just flags: `len(os.Args) > 1` in `cmd/downloader/main.go`.
 - `README.md` documents the user-facing behavior (modes, flags, env vars, config, architecture). When behavior changes, update the README and AGENTS.md together.
@@ -79,5 +81,5 @@ The TUI is the biggest layer; follow these rules when touching it.
 - Build artifacts are git-ignored (`/bin/`, `/dist/`, old `/downloader`); never commit them.
 - Interrupted downloads leave `*.part` files, which are cleaned up on SIGINT/SIGTERM (`CleanupPartFiles` in `internal/infrastructure/filesystem/storage.go`).
 - Do not add `make release`/`make build-<os>` targets to the Makefile: release builds are intentionally handled by GoReleaser only.
-- `--log-level`, `--cache-ttl`, `--refresh`, and `--rate-limit` are applied during startup (in `cmd/downloader/main.go`); the CLI parser registers them as accepted-but-already-handled flags, so `--help` output stays truthful.
+- `--log-level`, `--cache-ttl`, `--refresh`, `--rate-limit`, and `--delete-archives` are applied during startup (in `cmd/downloader/main.go` and `internal/presentation/cli/app.go`); the CLI parser registers them as accepted flags so `--help` output stays truthful.
 - The CI workflow (`.github/workflows/ci.yml`) skips runs for docs-only changes (`**/*.md`, `docs/**`, `LICENSE` via `paths-ignore`); do not wait for CI to pass on such commits.

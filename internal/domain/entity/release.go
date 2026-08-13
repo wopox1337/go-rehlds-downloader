@@ -33,7 +33,9 @@ func isPrimaryBinaryAsset(name string) bool {
 		return true
 	}
 
-	// hlds-builds publishes the primary build as .tar.gz.
-	return strings.HasPrefix(name, "hlds") &&
-		strings.HasSuffix(name, ".tar.gz")
+	// Accept .tar.gz archives as primary binaries as well (AMX Mod X and others)
+	if strings.HasSuffix(name, ".tar.gz") {
+		return true
+	}
+	return false
 }

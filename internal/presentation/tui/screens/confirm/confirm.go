@@ -18,8 +18,8 @@ import (
 )
 
 // Model is the confirm screen: it resolves the latest release for every
-// selected component in parallel so the user can verify the exact versions
-// before the download starts.
+// selected component source in parallel so the user can verify the exact
+// versions before the download starts.
 type Model struct {
 	ctx        context.Context
 	getRelease *getrelease.Handler
@@ -27,6 +27,7 @@ type Model struct {
 	components []entity.Component
 	selected   map[int]bool
 	outputPath string
+	targetOS   entity.OS
 
 	resolving  bool
 	releases   map[string]entity.Release
@@ -54,6 +55,7 @@ func New(ctx context.Context, getRelease *getrelease.Handler, components []entit
 		components: components,
 		selected:   selected,
 		outputPath: outputPath,
+		targetOS:   shared.EffectiveTargetOS(),
 		resolving:  true,
 		spinner:    sp,
 		help:       help.New(),
@@ -61,7 +63,7 @@ func New(ctx context.Context, getRelease *getrelease.Handler, components []entit
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.spinner.Tick, m.resolveReleases(m.selectedComponents()))
+	return tea.Batch(m.spinner.Tick, m.resolveReleases(m.sourceRows()))
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -83,7 +85,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, shared.Keys.Start):
 			if m.canDownload() {
 				return m, func() tea.Msg {
-					return shared.DownloadRequestedMsg{Components: m.selectedComponents(), Releases: m.releases}
+					return shared.DownloadRequestedMsg{Components: m.selectedComponents(), Releases: m.releases, TargetOS: m.targetOS}
 				}
 			}
 		}
@@ -149,25 +151,26 @@ type releasesResolvedMsg struct {
 	err      error
 }
 
-// resolveReleases resolves the latest release for every component in parallel
-// so the confirm screen can show the exact versions before the download.
-func (m Model) resolveReleases(components []entity.Component) tea.Cmd {
+// resolveReleases resolves the latest release for every active source of the
+// selected components in parallel so the confirm screen can show the exact
+// versions before the download.
+func (m Model) resolveReleases(rows []shared.SourceRow) tea.Cmd {
 	return func() tea.Msg {
-		results := make([]entity.Release, len(components))
+		results := make([]entity.Release, len(rows))
 		g, ctx := errgroup.WithContext(m.ctx)
-		for i, c := range components {
-			i, c := i, c
+		for i, r := range rows {
+			i, r := i, r
 			g.Go(func() error {
-				rel, err := m.getRelease.Handle(ctx, getrelease.Query{Component: c})
+				rel, err := m.getRelease.Handle(ctx, getrelease.Query{Component: r.Component, Source: r.Source})
 				results[i] = rel
 				return err
 			})
 		}
 		err := g.Wait()
 
-		releases := make(map[string]entity.Release, len(components))
-		for i, c := range components {
-			releases[c.ID] = results[i]
+		releases := make(map[string]entity.Release, len(rows))
+		for i, r := range rows {
+			releases[r.Key()] = results[i]
 		}
 		return releasesResolvedMsg{releases: releases, err: err}
 	}
@@ -180,19 +183,41 @@ func (m Model) canDownload() bool {
 }
 
 func (m Model) componentRows() [][]string {
-	rows := make([][]string, 0, m.selectedCount())
-	for _, c := range m.selectedComponents() {
+	rows := make([][]string, 0, len(m.sourceRows()))
+	for _, r := range m.sourceRows() {
 		status := shared.MutedStyle.Render("Ready")
 		if m.resolving {
 			status = m.spinner.View() + " Resolving..."
+		} else {
+			status = m.actionStatus(r.Component)
 		}
-		rows = append(rows, []string{c.Name, m.releaseTag(c.ID), status})
+		rows = append(rows, []string{r.Label(), m.releaseTag(r.Key()), status})
 	}
 	return rows
 }
 
-func (m Model) releaseTag(id string) string {
-	if rel, ok := m.releases[id]; ok {
+// sourceRows returns the selected components expanded into per-source rows for
+// the target OS.
+func (m Model) sourceRows() []shared.SourceRow {
+	return shared.ActiveSourceRows(m.selectedComponents(), m.targetOS)
+}
+
+func (m Model) actionStatus(c entity.Component) string {
+	parts := make([]string, 0, 2)
+	if len(c.InstallMappings) > 0 {
+		parts = append(parts, "install")
+	}
+	if len(c.ConfigPatches) > 0 {
+		parts = append(parts, "patch")
+	}
+	if len(parts) == 0 {
+		return shared.MutedStyle.Render("Ready")
+	}
+	return shared.MutedStyle.Render(fmt.Sprintf("Ready (%s)", strings.Join(parts, "+")))
+}
+
+func (m Model) releaseTag(key string) string {
+	if rel, ok := m.releases[key]; ok {
 		return rel.TagName
 	}
 	return "-"

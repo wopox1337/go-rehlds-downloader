@@ -71,7 +71,8 @@ func (m Model) View() string {
 }
 
 // resultsRows builds the done-screen rows, coloring the status cell green for
-// OK and red for FAIL.
+// OK and red for FAIL. A component with multiple archives renders one row per
+// archive.
 func (m Model) resultsRows() [][]string {
 	byID := make(map[string]downloadcmd.Result, len(m.results))
 	for _, r := range m.results {
@@ -81,27 +82,35 @@ func (m Model) resultsRows() [][]string {
 	rows := make([][]string, 0, len(m.components))
 	for _, c := range m.components {
 		r, ok := byID[c.ID]
-		switch {
-		case ok && r.Err == nil:
-			rows = append(rows, []string{
-				shared.OkStyle.Render("✓ OK"),
-				c.Name,
-				r.Release.TagName,
-				filepath.Base(r.SavedPath),
-			})
-		case ok:
-			release := r.Release.TagName
+		if !ok || len(r.Archives) == 0 {
+			rows = append(rows, []string{shared.FailStyle.Render("✗ FAIL"), c.Name, "-", "-"})
+			continue
+		}
+		for _, ar := range r.Archives {
+			label := c.Name
+			if l := ar.Source.Label(); l != "" {
+				label = c.Name + " (" + l + ")"
+			}
+			release := ar.Release.TagName
 			if release == "" {
 				release = "-"
 			}
-			rows = append(rows, []string{
-				shared.FailStyle.Render("✗ FAIL"),
-				c.Name,
-				release,
-				r.Err.Error(),
-			})
-		default:
-			rows = append(rows, []string{shared.FailStyle.Render("✗ FAIL"), c.Name, "-", "-"})
+			switch {
+			case ar.Err != nil:
+				rows = append(rows, []string{
+					shared.FailStyle.Render("✗ FAIL"),
+					label,
+					release,
+					ar.Err.Error(),
+				})
+			default:
+				rows = append(rows, []string{
+					shared.OkStyle.Render("✓ OK"),
+					label,
+					release,
+					filepath.Base(ar.SavedPath),
+				})
+			}
 		}
 	}
 	return rows
@@ -110,8 +119,10 @@ func (m Model) resultsRows() [][]string {
 func totalDownloadedBytes(results []downloadcmd.Result) int64 {
 	var total int64
 	for _, r := range results {
-		if r.Err == nil {
-			total += r.Asset.Size
+		for _, ar := range r.Archives {
+			if ar.Err == nil {
+				total += ar.Asset.Size
+			}
 		}
 	}
 	return total

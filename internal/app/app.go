@@ -11,6 +11,9 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/config"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/filesystem"
 	githubclient "github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/github"
+	installer "github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/installer"
+	patcher "github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/patcher"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/source"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/command/download"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getrelease"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/listcomponents"
@@ -45,7 +48,11 @@ func New(opts Options) (*Application, error) {
 	} else {
 		slog.Debug("using GITHUB_TOKEN for GitHub API")
 	}
-	var releaseRepo port.ReleaseRepository = githubclient.NewClient(token)
+	// create a GitHub API client and wrap it in a multi-backend resolver that
+	// understands both GitHub repositories and direct source URLs.
+	ghClient := githubclient.NewClient(token)
+	var releaseRepo port.ReleaseRepository = source.NewMultiRepo(ghClient)
+	// apply cache decorator
 	ttl := opts.CacheTTL
 	if ttl <= 0 {
 		ttl = cache.DefaultTTL
@@ -57,7 +64,9 @@ func New(opts Options) (*Application, error) {
 	}
 
 	getReleaseHandler := getrelease.NewHandler(releaseRepo)
-	downloadHandler := download.NewHandler(getReleaseHandler, storage)
+	installerAdapter := installer.NewAdapter()
+	patcherAdapter := patcher.NewAdapter()
+	downloadHandler := download.NewHandler(getReleaseHandler, storage, installerAdapter, patcherAdapter)
 
 	components := catalog.List()
 	defaultOut := "./rehlds_output"

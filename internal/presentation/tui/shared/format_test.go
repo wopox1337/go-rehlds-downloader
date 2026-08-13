@@ -141,5 +141,3 @@ func TestKeysBindingList(t *testing.T) {
 		t.Fatal("Keys.ShortHelp() is empty")
 	}
 }
-
-

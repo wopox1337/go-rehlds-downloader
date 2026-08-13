@@ -22,7 +22,7 @@ type fakeRepo struct {
 	callDelay time.Duration
 }
 
-func (f *fakeRepo) GetLatestRelease(_ context.Context, _ entity.Component) (entity.Release, error) {
+func (f *fakeRepo) GetLatestRelease(_ context.Context, _ entity.Component, _ entity.ComponentSource) (entity.Release, error) {
 	f.mu.Lock()
 	f.calls++
 	delay := f.callDelay
@@ -43,7 +43,7 @@ func (f *fakeRepo) callCount() int {
 }
 
 var (
-	testComponent = entity.Component{ID: "rehlds", Name: "ReHLDS", GitHubRepo: "rehlds/ReHLDS"}
+	testComponent = entity.Component{ID: "rehlds", Name: "ReHLDS", Sources: []entity.ComponentSource{{URL: "https://github.com/rehlds/ReHLDS"}}}
 	testRelease   = entity.Release{
 		TagName: "3.13.0.782",
 		Assets: []entity.Asset{
@@ -65,7 +65,7 @@ func TestGetLatestReleaseMissThenHit(t *testing.T) {
 	dir := t.TempDir()
 	c := NewReleaseCacheAt(inner, filepath.Join(dir, "cache.json"), time.Hour, false)
 
-	first, err := c.GetLatestRelease(context.Background(), testComponent)
+	first, err := c.GetLatestRelease(context.Background(), testComponent, testComponent.Sources[0])
 	if err != nil {
 		t.Fatalf("first GetLatestRelease: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestGetLatestReleaseMissThenHit(t *testing.T) {
 		t.Errorf("inner calls after miss = %d, want 1", inner.callCount())
 	}
 
-	second, err := c.GetLatestRelease(context.Background(), testComponent)
+	second, err := c.GetLatestRelease(context.Background(), testComponent, testComponent.Sources[0])
 	if err != nil {
 		t.Fatalf("second GetLatestRelease: %v", err)
 	}
@@ -92,13 +92,13 @@ func TestGetLatestReleasePersistsAcrossInstances(t *testing.T) {
 	inner := &fakeRepo{release: newFakeRelease()}
 	path := filepath.Join(t.TempDir(), "cache.json")
 	c1 := NewReleaseCacheAt(inner, path, time.Hour, false)
-	if _, err := c1.GetLatestRelease(context.Background(), testComponent); err != nil {
+	if _, err := c1.GetLatestRelease(context.Background(), testComponent, testComponent.Sources[0]); err != nil {
 		t.Fatalf("c1 GetLatestRelease: %v", err)
 	}
 
 	inner2 := &fakeRepo{release: newFakeRelease()}
 	c2 := NewReleaseCacheAt(inner2, path, time.Hour, false)
-	got, err := c2.GetLatestRelease(context.Background(), testComponent)
+	got, err := c2.GetLatestRelease(context.Background(), testComponent, testComponent.Sources[0])
 	if err != nil {
 		t.Fatalf("c2 GetLatestRelease: %v", err)
 	}
@@ -115,11 +115,11 @@ func TestGetLatestReleaseExpiryRefetches(t *testing.T) {
 	inner := &fakeRepo{release: newFakeRelease()}
 	c := NewReleaseCacheAt(inner, filepath.Join(t.TempDir(), "cache.json"), time.Millisecond, false)
 
-	if _, err := c.GetLatestRelease(context.Background(), testComponent); err != nil {
+	if _, err := c.GetLatestRelease(context.Background(), testComponent, testComponent.Sources[0]); err != nil {
 		t.Fatalf("first GetLatestRelease: %v", err)
 	}
 	time.Sleep(2 * time.Millisecond)
-	if _, err := c.GetLatestRelease(context.Background(), testComponent); err != nil {
+	if _, err := c.GetLatestRelease(context.Background(), testComponent, testComponent.Sources[0]); err != nil {
 		t.Fatalf("second GetLatestRelease: %v", err)
 	}
 	if inner.callCount() != 2 {
@@ -132,7 +132,7 @@ func TestGetLatestReleaseStaleOnError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cache.json")
 	c := NewReleaseCacheAt(inner, path, 0, false)
 
-	if _, err := c.GetLatestRelease(context.Background(), testComponent); err != nil {
+	if _, err := c.GetLatestRelease(context.Background(), testComponent, testComponent.Sources[0]); err != nil {
 		t.Fatalf("seed GetLatestRelease: %v", err)
 	}
 
@@ -140,7 +140,7 @@ func TestGetLatestReleaseStaleOnError(t *testing.T) {
 	time.Sleep(time.Millisecond)
 	inner.err = testErr
 	c2 := NewReleaseCacheAt(inner, path, 0, false)
-	got, err := c2.GetLatestRelease(context.Background(), testComponent)
+	got, err := c2.GetLatestRelease(context.Background(), testComponent, testComponent.Sources[0])
 	if err != nil {
 		t.Fatalf("stale GetLatestRelease returned error: %v", err)
 	}
@@ -152,7 +152,7 @@ func TestGetLatestReleaseStaleOnError(t *testing.T) {
 func TestGetLatestReleaseErrorWithoutCache(t *testing.T) {
 	inner := &fakeRepo{err: testErr}
 	c := NewReleaseCacheAt(inner, filepath.Join(t.TempDir(), "cache.json"), time.Hour, false)
-	if _, err := c.GetLatestRelease(context.Background(), testComponent); !errors.Is(err, testErr) {
+	if _, err := c.GetLatestRelease(context.Background(), testComponent, testComponent.Sources[0]); !errors.Is(err, testErr) {
 		t.Fatalf("GetLatestRelease err = %v, want %v", err, testErr)
 	}
 }
@@ -162,7 +162,7 @@ func TestGetLatestReleaseForceRefresh(t *testing.T) {
 	c := NewReleaseCacheAt(inner, filepath.Join(t.TempDir(), "cache.json"), time.Hour, true)
 
 	for i := 0; i < 2; i++ {
-		if _, err := c.GetLatestRelease(context.Background(), testComponent); err != nil {
+		if _, err := c.GetLatestRelease(context.Background(), testComponent, testComponent.Sources[0]); err != nil {
 			t.Fatalf("GetLatestRelease #%d: %v", i+1, err)
 		}
 	}
@@ -178,7 +178,7 @@ func TestGetLatestReleaseIgnoresCorruptFile(t *testing.T) {
 	}
 	inner := &fakeRepo{release: newFakeRelease()}
 	c := NewReleaseCacheAt(inner, path, time.Hour, false)
-	if _, err := c.GetLatestRelease(context.Background(), testComponent); err != nil {
+	if _, err := c.GetLatestRelease(context.Background(), testComponent, testComponent.Sources[0]); err != nil {
 		t.Fatalf("GetLatestRelease with corrupt file: %v", err)
 	}
 	if inner.callCount() != 1 {
@@ -193,7 +193,7 @@ func TestGetLatestReleaseIgnoresVersionMismatch(t *testing.T) {
 	}
 	inner := &fakeRepo{release: newFakeRelease()}
 	c := NewReleaseCacheAt(inner, path, time.Hour, false)
-	if _, err := c.GetLatestRelease(context.Background(), testComponent); err != nil {
+	if _, err := c.GetLatestRelease(context.Background(), testComponent, testComponent.Sources[0]); err != nil {
 		t.Fatalf("GetLatestRelease with version mismatch: %v", err)
 	}
 	if inner.callCount() != 1 {
@@ -212,7 +212,7 @@ func TestGetLatestReleaseConcurrent(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			got, err := c.GetLatestRelease(context.Background(), testComponent)
+			got, err := c.GetLatestRelease(context.Background(), testComponent, testComponent.Sources[0])
 			if err != nil {
 				errs <- err
 				return

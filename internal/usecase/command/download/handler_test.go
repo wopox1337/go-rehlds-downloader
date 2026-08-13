@@ -1,0 +1,267 @@
+package download
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
+	getrelease "github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getrelease"
+)
+
+// fakeReleaseRepo implements port.ReleaseRepository for tests.
+type fakeReleaseRepo struct {
+	release entity.Release
+	err     error
+}
+
+func (f *fakeReleaseRepo) GetLatestRelease(ctx context.Context, component entity.Component, source entity.ComponentSource) (entity.Release, error) {
+	return f.release, f.err
+}
+
+// fakeStorage implements port.FileStorage for tests.
+type fakeStorage struct {
+	savedPath string
+	called    bool
+	sourceID  string
+	err       error
+}
+
+func (f *fakeStorage) DownloadAsset(ctx context.Context, component entity.Component, asset entity.Asset, sourceID string, reporter port.ProgressReporter) (string, error) {
+	f.called = true
+	f.sourceID = sourceID
+	if f.err != nil {
+		return "", f.err
+	}
+	return f.savedPath, nil
+}
+
+// fakeInstaller records calls.
+type fakeInstaller struct {
+	called bool
+	calls  int
+	bc     entity.BuildContext
+	err    error
+}
+
+func (f *fakeInstaller) ApplyInstallMappings(ctx context.Context, bc entity.BuildContext, comp entity.Component, archivePath string) error {
+	f.called = true
+	f.calls++
+	f.bc = bc
+	return f.err
+}
+
+// fakePatcher records calls.
+type fakePatcher struct {
+	called bool
+	calls  int
+	err    error
+}
+
+func (f *fakePatcher) ApplyPatches(bc entity.BuildContext, comp entity.Component) error {
+	f.called = true
+	f.calls++
+	return f.err
+}
+
+func TestHandler_Handle_Success(t *testing.T) {
+	rel := entity.Release{TagName: "v1.0.0", Assets: []entity.Asset{{Name: "comp-1.0.zip", Size: 123, BrowserDownloadURL: "http://example.com/comp-1.0.zip"}}}
+	repo := &fakeReleaseRepo{release: rel}
+	getRelHandler := getrelease.NewHandler(repo)
+	storage := &fakeStorage{savedPath: "./tmp/comp-1.0.zip"}
+	ins := &fakeInstaller{}
+	pat := &fakePatcher{}
+
+	h := NewHandler(getRelHandler, storage, ins, pat)
+
+	comp := entity.Component{ID: "comp", Name: "Comp", Sources: []entity.ComponentSource{{URL: "https://example.com/comp"}}, DownloadPath: "./out", Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"}}
+	cmd := Command{Components: []entity.Component{comp}}
+
+	results, err := h.Handle(context.Background(), cmd)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(results) != 1 {
+		t.Fatalf("expected 1 result, got %d", len(results))
+	}
+	res := results[0]
+	if len(res.Archives) != 1 {
+		t.Fatalf("expected 1 archive result, got %d", len(res.Archives))
+	}
+	if res.Archives[0].SavedPath != storage.savedPath {
+		t.Fatalf("saved path mismatch: want %s got %s", storage.savedPath, res.Archives[0].SavedPath)
+	}
+	if res.Err != nil {
+		t.Fatalf("unexpected result error: %v", res.Err)
+	}
+	if !storage.called {
+		t.Fatalf("storage was not called")
+	}
+	if !ins.called {
+		t.Fatalf("installer was not called")
+	}
+	if !pat.called {
+		t.Fatalf("patcher was not called")
+	}
+}
+
+func TestHandler_Handle_InstallerErrorRecorded(t *testing.T) {
+	rel := entity.Release{TagName: "v1.0.0", Assets: []entity.Asset{{Name: "comp-1.0.zip", Size: 123, BrowserDownloadURL: "http://example.com/comp-1.0.zip"}}}
+	repo := &fakeReleaseRepo{release: rel}
+	getRelHandler := getrelease.NewHandler(repo)
+	storage := &fakeStorage{savedPath: "./tmp/comp-1.0.zip"}
+	ins := &fakeInstaller{err: errors.New("install failed")}
+	pat := &fakePatcher{}
+
+	h := NewHandler(getRelHandler, storage, ins, pat)
+
+	comp := entity.Component{ID: "comp", Name: "Comp", Sources: []entity.ComponentSource{{URL: "https://example.com/comp"}}, DownloadPath: "./out"}
+	cmd := Command{Components: []entity.Component{comp}}
+
+	results, err := h.Handle(context.Background(), cmd)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(results) != 1 {
+		t.Fatalf("expected 1 result, got %d", len(results))
+	}
+	res := results[0]
+	if res.Err == nil {
+		t.Fatalf("expected installer error recorded in result.Err")
+	}
+	if len(res.Archives) != 1 || res.Archives[0].Err == nil {
+		t.Fatalf("expected installer error recorded in archive result")
+	}
+	if res.Archives[0].Err.Error() != "install failed" {
+		t.Fatalf("unexpected error message: %v", res.Archives[0].Err)
+	}
+}
+
+func TestHandler_Handle_InstallsIntoDistSubdirectory(t *testing.T) {
+	rel := entity.Release{TagName: "v1.0.0", Assets: []entity.Asset{{Name: "comp-1.0.zip", Size: 123, BrowserDownloadURL: "http://example.com/comp-1.0.zip"}}}
+	repo := &fakeReleaseRepo{release: rel}
+	getRelHandler := getrelease.NewHandler(repo)
+	storage := &fakeStorage{savedPath: "./tmp/comp-1.0.zip"}
+	ins := &fakeInstaller{}
+	pat := &fakePatcher{}
+
+	h := NewHandler(getRelHandler, storage, ins, pat)
+
+	comp := entity.Component{ID: "comp", Name: "Comp", Sources: []entity.ComponentSource{{URL: "https://example.com/comp"}}, DownloadPath: "./out", Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"}}
+	cmd := Command{Components: []entity.Component{comp}}
+
+	_, err := h.Handle(context.Background(), cmd)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !ins.called {
+		t.Fatalf("installer was not called")
+	}
+	if ins.bc.TargetDir != filepath.Clean("./out/dist") {
+		t.Fatalf("expected install target %q, got %q", filepath.Clean("./out/dist"), ins.bc.TargetDir)
+	}
+}
+
+func TestHandler_Handle_MultiSourceDownloadsEverySource(t *testing.T) {
+	rel := entity.Release{TagName: "1.10.0", Assets: []entity.Asset{{Name: "amxmodx.zip", Size: 123, BrowserDownloadURL: "http://example.com/amxmodx.zip"}}}
+	repo := &fakeReleaseRepo{release: rel}
+	getRelHandler := getrelease.NewHandler(repo)
+	storage := &fakeStorage{savedPath: "./tmp/amxmodx.zip"}
+	ins := &fakeInstaller{}
+	pat := &fakePatcher{}
+
+	h := NewHandler(getRelHandler, storage, ins, pat)
+
+	comp := entity.Component{
+		ID:         "amxmodx",
+		Name:       "AMX Mod X",
+		DownloadPath: "./out",
+		Sources: []entity.ComponentSource{
+			{OS: entity.OSLinux, Variant: "base", URL: "https://example.com/base-linux"},
+			{OS: entity.OSLinux, Variant: "cstrike", URL: "https://example.com/cstrike-linux"},
+		},
+	}
+	cmd := Command{Components: []entity.Component{comp}, TargetOS: entity.OSLinux}
+
+	results, err := h.Handle(context.Background(), cmd)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(results) != 1 {
+		t.Fatalf("expected 1 result, got %d", len(results))
+	}
+	res := results[0]
+	if len(res.Archives) != 2 {
+		t.Fatalf("expected 2 archive results, got %d", len(res.Archives))
+	}
+	if res.Archives[0].Source.Label() != "linux:base" || res.Archives[1].Source.Label() != "linux:cstrike" {
+		t.Errorf("unexpected source order: %s, %s", res.Archives[0].Source.Label(), res.Archives[1].Source.Label())
+	}
+	if res.Archives[0].Err != nil || res.Archives[1].Err != nil {
+		t.Errorf("unexpected archive errors: %v, %v", res.Archives[0].Err, res.Archives[1].Err)
+	}
+	if res.Err != nil {
+		t.Errorf("unexpected result error: %v", res.Err)
+	}
+	if ins.calls != 2 || pat.calls != 2 {
+		t.Errorf("installer/patcher calls = %d/%d, want 2/2", ins.calls, pat.calls)
+	}
+}
+
+func TestHandler_Handle_NoActiveSourcesReportsError(t *testing.T) {
+	repo := &fakeReleaseRepo{}
+	getRelHandler := getrelease.NewHandler(repo)
+	storage := &fakeStorage{}
+	h := NewHandler(getRelHandler, storage, nil, nil)
+
+	comp := entity.Component{ID: "ghost", Name: "Ghost"}
+	cmd := Command{Components: []entity.Component{comp}, TargetOS: entity.OSLinux}
+
+	results, err := h.Handle(context.Background(), cmd)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(results) != 1 || results[0].Err == nil {
+		t.Fatalf("expected recorded error for component without sources, got %+v", results[0])
+	}
+	if len(results[0].Archives) != 0 {
+		t.Errorf("expected no archives for a source-less component, got %d", len(results[0].Archives))
+	}
+}
+
+func TestHandler_Handle_DeleteArchivesRemovesDownloadedFile(t *testing.T) {
+	dir := t.TempDir()
+	archivePath := filepath.Join(dir, "comp-1.0.zip")
+	if err := os.WriteFile(archivePath, []byte("archive"), 0o644); err != nil {
+		t.Fatalf("failed to create archive file: %v", err)
+	}
+
+	rel := entity.Release{TagName: "v1.0.0", Assets: []entity.Asset{{Name: "comp-1.0.zip", Size: 123, BrowserDownloadURL: "http://example.com/comp-1.0.zip"}}}
+	repo := &fakeReleaseRepo{release: rel}
+	getRelHandler := getrelease.NewHandler(repo)
+	storage := &fakeStorage{savedPath: archivePath}
+	ins := &fakeInstaller{}
+	pat := &fakePatcher{}
+
+	h := NewHandler(getRelHandler, storage, ins, pat)
+
+	comp := entity.Component{ID: "comp", Name: "Comp", Sources: []entity.ComponentSource{{URL: "https://example.com/comp"}}, DownloadPath: dir, Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"}}
+	cmd := Command{Components: []entity.Component{comp}, DeleteArchives: true}
+
+	results, err := h.Handle(context.Background(), cmd)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(results) != 1 || results[0].Err != nil {
+		t.Fatalf("unexpected result error: %v", results[0].Err)
+	}
+	if _, err := os.Stat(archivePath); !os.IsNotExist(err) {
+		if err != nil {
+			t.Fatalf("failed to stat archive file: %v", err)
+		}
+		t.Fatalf("expected archive file to be removed")
+	}
+}

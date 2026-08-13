@@ -54,11 +54,11 @@ func TestHandler_SelectsSourceByTargetOS(t *testing.T) {
 		Name: "AMX Mod X",
 		Sources: []entity.ComponentSource{
 			{OS: entity.OSLinux, Variant: "base", URL: "https://example.com/base-linux"},
-			{OS: entity.OSWindows, Variant: "base", URL: "https://example.com/base-win"},
+			{OS: entity.OSWin32, Variant: "base", URL: "https://example.com/base-win"},
 		},
 	}
 
-	rel, err := h.Handle(context.Background(), Query{Component: comp, TargetOS: entity.OSWindows})
+	rel, err := h.Handle(context.Background(), Query{Component: comp, TargetOS: entity.OSWin32})
 	if err != nil {
 		t.Fatalf("Handle: %v", err)
 	}

@@ -26,13 +26,13 @@ components:
         [
           {
             os: "linux",
-            from: "bin/linux32/cstrike/dlls/cs.so",
-            to: "{{ .GameDir }}/dlls/cs.so",
+            from: "bin/linux32/cstrike/*",
+            to: "{{ .GameDir }}/",
           },
           {
             os: "win32",
-            from: "bin/win32/cstrike/dlls/mp.dll",
-            to: "{{ .GameDir }}/dlls/mp.dll",
+            from: "bin/win32/cstrike/*",
+            to: "{{ .GameDir }}/",
           },
         ],
     },

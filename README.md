@@ -28,21 +28,28 @@ application core.
 
 ## What you can download
 
-By default the tool knows about these 7 components (the list lives in
-`configs/components.json`):
+By default the tool knows about these 8 components (the list lives in
+`internal/infrastructure/config/components.yaml` and supports YAML comments with `#`):
 
-| Component  | GitHub repository    |
-|------------|----------------------|
-| ReHLDS     | rehlds/ReHLDS        |
-| ReGameDLL  | rehlds/ReGameDLL_CS  |
-| Metamod-R  | rehlds/Metamod-R     |
-| ReAPI      | rehlds/ReAPI         |
-| ReSemiclip | rehlds/ReSemiclip    |
-| ReUnion    | rehlds/ReUnion       |
-| ReChecker  | rehlds/ReChecker     |
+| Component  | Source              |
+|------------|---------------------|
+| ReHLDS     | rehlds/ReHLDS       |
+| ReGameDLL  | rehlds/ReGameDLL_CS |
+| Metamod-R  | rehlds/Metamod-R    |
+| ReAPI      | rehlds/ReAPI        |
+| ReSemiclip | rehlds/ReSemiclip   |
+| ReUnion    | rehlds/ReUnion      |
+| ReChecker  | rehlds/ReChecker    |
+| AMX Mod X  | amxmodx.org (direct downloads) |
 
 Only the **binary** zip archives (`*-bin-*.zip`) are downloaded; debug builds
 (`.7z`) and signatures (`.asc`) are filtered out.
+
+Components may expose **multiple sources** (per OS and/or gamemod). AMX Mod X,
+for example, is a single component whose `sources:` list carries `base` and
+`cstrike` variants for both Linux and Windows; on each run the tool downloads
+**every active source** for the current OS (so on Linux you get the base and
+the cstrike archives).
 
 ## Features
 
@@ -119,9 +126,10 @@ If the list overflows the window height, a hint appears under the table
 (`▲ N above · ▼ N below`) and the list scrolls with `↑/↓`, `j/k` or the mouse
 wheel.
 
-Progress bars for every component are shown while downloading. The download
-folder is fixed per the component configuration (`./rehlds_output/` by default)
-and cannot be changed inside the TUI.
+Progress bars for every component are shown while downloading. Components with
+multiple sources (like AMX Mod X) expand into one row per source, each with its
+own progress bar. The download folder is fixed per the component configuration
+(`./rehlds_output/` by default) and cannot be changed inside the TUI.
 
 ### CLI mode
 
@@ -138,8 +146,8 @@ and cannot be changed inside the TUI.
 # Download selected components (comma-separated ids)
 ./bin/go-rehlds-downloader --component rehlds,reapi,metamod_r
 
-# Choose a destination folder
-./bin/go-rehlds-downloader --all --output ./my_server
+# Choose a destination folder and clean up archives after install
+./bin/go-rehlds-downloader --all --output ./my_server --delete-archives
 
 # Quick smoke test with one small component
 ./bin/go-rehlds-downloader --component reapi --output ./rehlds_output
@@ -156,14 +164,17 @@ and cannot be changed inside the TUI.
 | `resemiclip` | ReSemiclip |
 | `reunion` | ReUnion |
 | `rechecker` | ReChecker |
+| `amxmodx` | AMX Mod X (base + cstrike for the current OS) |
 
 ## Where files are saved
 
 - Archives are saved **flat** (no subfolders) into the folder from the
   component configuration (default `./rehlds_output/`).
+- Final extracted files are assembled under a `dist/` subdirectory inside that
+  folder, e.g. `./rehlds_output/dist/`.
 - File names come from the release asset, e.g. `rehlds-bin-3.15.0.896.zip`.
 - In CLI mode the destination can be overridden with `--output` — it applies to
-  all selected components.
+  all selected components, and final files appear under `<output>/dist/`.
 - Only binary `.zip` archives are downloaded; debug (`.7z`) and signatures
   (`.asc`) are ignored.
 
@@ -171,15 +182,16 @@ Example result:
 
 ```
 rehlds_output/
-├── rehlds-bin-3.15.0.896.zip
-├── regamedll-bin-5.28.0.756.zip
-├── metamod-r-bin-1.3.0.149.zip
-└── reapi-bin-5.29.0.358.zip
+└── dist/
+    ├── cstrike/
+    ├── addons/
+    └── ...
 ```
 
 ## Configuration
 
-The component catalog is defined in `configs/components.json`:
+The component catalog is embedded into the binary via `go:embed` and is
+loaded from `internal/infrastructure/config/components.yaml`.
 
 ```json
 {
@@ -187,7 +199,7 @@ The component catalog is defined in `configs/components.json`:
     {
       "id": "rehlds",
       "name": "ReHLDS",
-      "github_repo": "rehlds/ReHLDS",
+      "sources": [{ "url": "https://github.com/rehlds/ReHLDS" }],
       "download_path": "./rehlds_output"
     }
   ]
@@ -197,14 +209,46 @@ The component catalog is defined in `configs/components.json`:
 Fields:
 
 - `id` — internal identifier (`rehlds`, `regamedll`, `metamod_r`, `reapi`,
-  `resemiclip`, `reunion`, `rechecker`);
+  `resemiclip`, `reunion`, `rechecker`, `amxmodx`);
 - `name` — the name shown in the menu;
-- `github_repo` — `owner/repo` on GitHub;
-- `download_path` — folder where the archive is saved.
+- `sources` — the download sources of the component, a **required** list; each
+  entry has `url` (required) plus optional `os` and `variant` (e.g.
+  `base`/`cstrike`). On every run all sources matching the current OS are
+  resolved and downloaded, so the right build is picked automatically on Linux
+  and Windows. Sources pointing at `github.com` are resolved via the GitHub
+  Releases API; any other URL is treated as a direct archive download;
+- `asset_pattern` — optional glob used to pick the asset from a GitHub
+  release (overridable per source);
+- `download_path` — folder where the archive is saved;
+- `supported_os` — which OSes the component supports;
+- `games` — target game dirs (e.g. `cstrike`);
+- `install_mappings` / `config_patches` — how the archive is assembled into
+  `<download_path>/dist/` and which config files are patched after install.
 
-The catalog is embedded into the binary via `go:embed`, so the copy at
-`internal/infrastructure/config/components.json` must stay in sync with
-`configs/components.json` — update both, then rebuild.
+Example of a multi-source component:
+
+```yaml
+{
+  id: "amxmodx",
+  name: "AMX Mod X",
+  download_path: "./rehlds_output",
+  supported_os: ["linux", "windows"],
+  sources:
+    [
+      { os: "linux", variant: "base", url: "<latest amxmodx base linux archive URL>" },
+      { os: "linux", variant: "cstrike", url: "<latest amxmodx cstrike linux archive URL>" },
+      { os: "windows", variant: "base", url: "<latest amxmodx base windows archive URL>" },
+      { os: "windows", variant: "cstrike", url: "<latest amxmodx cstrike windows archive URL>" },
+    ],
+  install_mappings: [{ from: "addons/amxmodx/*", to: "{{ .GameDir }}/addons/amxmodx/" }],
+  config_patches:
+    [
+      { os: "linux", file: "{{ .GameDir }}/addons/metamod/plugins.ini", action: "append_unique", value: "linux addons/amxmodx/dlls/amxmodx_mm_i386.so" },
+      { os: "windows", file: "{{ .GameDir }}/addons/metamod/plugins.ini", action: "append_unique", value: "win32 addons/amxmodx/dlls/amxmodx_mm.dll" },
+    ],
+}
+```
+
 
 ## CLI reference
 
@@ -218,6 +262,7 @@ The catalog is embedded into the binary via `go:embed`, so the copy at
 | `--cache-ttl duration` | Release cache freshness window (e.g. `1h`, `30m`) |
 | `--refresh` | Force fresh GitHub resolution, ignoring the cache |
 | `--rate-limit rate` | Throttle downloads to bytes/s (e.g. `500k`, `2m`) |
+| `--delete-archives` | Remove downloaded archive files after install |
 | `--help` | Show help |
 
 ### Environment variables
@@ -363,7 +408,7 @@ internal/
   presentation/
     cli/                 — flag parsing and console mode
     tui/                 — bubbletea interface
-configs/components.json  — component catalog (source of truth)
+internal/infrastructure/config/components.yaml  — component catalog (source of truth)
 ```
 
 Dependencies point inward: `domain` has no imports, `usecase` depends only on

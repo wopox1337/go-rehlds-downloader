@@ -1,0 +1,229 @@
+components:
+  [
+    {
+      id: "rehlds",
+      name: "ReHLDS",
+      sources: [{ url: "https://github.com/rehlds/ReHLDS" }],
+      asset_pattern: "*bin*.zip",
+      download_path: "./rehlds_output",
+      supported_os: ["linux", "windows"],
+      games: ["cstrike"],
+      install_mappings:
+        [
+          { os: "linux", from: "bin/linux32/*", to: "./" },
+          { os: "windows", from: "bin/win32/*", to: "./" },
+        ],
+    },
+    {
+      id: "regamedll",
+      name: "ReGameDLL",
+      sources: [{ url: "https://github.com/rehlds/ReGameDLL_CS" }],
+      asset_pattern: "*bin*.zip",
+      download_path: "./rehlds_output",
+      supported_os: ["linux", "windows"],
+      games: ["cstrike"],
+      install_mappings:
+        [
+          {
+            os: "linux",
+            from: "bin/linux32/cstrike/dlls/cs.so",
+            to: "{{ .GameDir }}/dlls/cs.so",
+          },
+          {
+            os: "windows",
+            from: "bin/win32/cstrike/dlls/mp.dll",
+            to: "{{ .GameDir }}/dlls/mp.dll",
+          },
+        ],
+    },
+    {
+      id: "metamod_r",
+      name: "Metamod-R",
+      sources: [{ url: "https://github.com/rehlds/Metamod-R" }],
+      asset_pattern: "*{{ .OS }}*.zip",
+      download_path: "./rehlds_output",
+      supported_os: ["linux", "windows"],
+      games: ["cstrike", "czero"],
+      install_mappings:
+        [{ from: "addons/metamod/*", to: "{{ .GameDir }}/addons/metamod/" }],
+      config_patches:
+        [
+          {
+            os: "linux",
+            file: "{{ .GameDir }}/liblist.gam",
+            action: "replace_or_add",
+            key: "gamedll",
+            value: "addons/metamod/metamod.dll",
+          },
+          {
+            os: "windows",
+            file: "{{ .GameDir }}/liblist.gam",
+            action: "replace_or_add",
+            key: "gamedll_linux",
+            value: "addons/metamod/metamod_i386.so",
+          },
+        ],
+    },
+    {
+      id: "reunion",
+      name: "ReUnion",
+      sources: [{ url: "https://github.com/rehlds/ReUnion" }],
+      asset_pattern: "*{{ .OS }}*.zip",
+      download_path: "./rehlds_output",
+      supported_os: ["linux", "windows"],
+      games: ["cstrike"],
+      install_mappings:
+        [
+          {
+            os: "linux",
+            from: "bin/Linux/reunion_mm_i386.so",
+            to: "{{ .GameDir }}/addons/reunion/reunion_mm_i386.so",
+          },
+          {
+            os: "windows",
+            from: "bin/Windows/reunion_mm.dll",
+            to: "{{ .GameDir }}/addons/reunion/reunion_mm.dll",
+          },
+          { from: "reunion.cfg", to: "{{ .GameDir }}/reunion.cfg" },
+          {
+            from: "amxx/*.sma",
+            to: "{{ .GameDir }}/addons/amxmodx/scripting/",
+          },
+          {
+            from: "amxx/updatehint.txt",
+            to: "{{ .GameDir }}/addons/amxmodx/data/lang/",
+          },
+        ],
+      config_patches:
+        [
+          {
+            os: "linux",
+            file: "{{ .GameDir }}/addons/metamod/plugins.ini",
+            action: "append_unique",
+            value: "linux addons/reunion/reunion_mm_i386.so",
+          },
+          {
+            os: "windows",
+            file: "{{ .GameDir }}/addons/metamod/plugins.ini",
+            action: "append_unique",
+            value: "win32 addons/reunion/reunion_mm.dll",
+          },
+        ],
+    },
+    {
+      id: "amxmodx",
+      name: "AMX Mod X",
+      download_path: "./rehlds_output",
+      supported_os: ["linux", "windows"],
+      games: ["cstrike", "valve"],
+      sources:
+        [
+          {
+            os: "linux",
+            variant: "base",
+            url: "https://www.amxmodx.org/amxxdrop/1.10/amxmodx-latest-base-linux.tar.gz",
+          },
+          {
+            os: "linux",
+            variant: "cstrike",
+            url: "https://www.amxmodx.org/amxxdrop/1.10/amxmodx-latest-cstrike-linux.tar.gz",
+          },
+          {
+            os: "windows",
+            variant: "base",
+            url: "https://www.amxmodx.org/amxxdrop/1.10/amxmodx-latest-base-windows.zip",
+          },
+          {
+            os: "windows",
+            variant: "cstrike",
+            url: "https://www.amxmodx.org/amxxdrop/1.10/amxmodx-latest-cstrike-windows.zip",
+          },
+        ],
+      install_mappings:
+        [{ from: "addons/amxmodx/*", to: "{{ .GameDir }}/addons/amxmodx/" }],
+      config_patches:
+        [
+          {
+            os: "linux",
+            file: "{{ .GameDir }}/addons/metamod/plugins.ini",
+            action: "append_unique",
+            value: "linux addons/amxmodx/dlls/amxmodx_mm_i386.so",
+          },
+          {
+            os: "windows",
+            file: "{{ .GameDir }}/addons/metamod/plugins.ini",
+            action: "append_unique",
+            value: "win32 addons/amxmodx/dlls/amxmodx_mm.dll",
+          },
+        ],
+    },
+    {
+      id: "resemiclip",
+      name: "ReSemiclip",
+      sources: [{ url: "https://github.com/rehlds/ReSemiclip" }],
+      asset_pattern: "*{{ .OS }}*.zip",
+      download_path: "./rehlds_output",
+      supported_os: ["linux", "windows"],
+      games: ["cstrike"],
+      install_mappings:
+        [
+          {
+            from: "addons/resemiclip/*",
+            to: "{{ .GameDir }}/addons/resemiclip/",
+          },
+        ],
+      config_patches:
+        [
+          {
+            os: "linux",
+            file: "{{ .GameDir }}/addons/metamod/plugins.ini",
+            action: "append_unique",
+            value: "linux addons/resemiclip/resemiclip_mm_i386.so",
+          },
+          {
+            os: "windows",
+            file: "{{ .GameDir }}/addons/metamod/plugins.ini",
+            action: "append_unique",
+            value: "win32 addons/resemiclip/resemiclip_mm.dll",
+          },
+        ],
+    },
+    {
+      id: "rechecker",
+      name: "ReChecker",
+      sources: [{ url: "https://github.com/rehlds/ReChecker" }],
+      asset_pattern: "*{{ .OS }}*.zip",
+      download_path: "./rehlds_output",
+      supported_os: ["linux", "windows"],
+      games: ["cstrike"],
+      install_mappings:
+        [{ from: "rechecker/*", to: "{{ .GameDir }}/addons/rechecker/" }],
+      config_patches:
+        [
+          {
+            os: "linux",
+            file: "{{ .GameDir }}/addons/metamod/plugins.ini",
+            action: "append_unique",
+            value: "linux addons/rechecker/rechecker_mm.so",
+          },
+          {
+            os: "windows",
+            file: "{{ .GameDir }}/addons/metamod/plugins.ini",
+            action: "append_unique",
+            value: "win32 addons/rechecker/rechecker_mm.dll",
+          },
+        ],
+    },
+    {
+      id: "reapi",
+      name: "ReAPI",
+      sources: [{ url: "https://github.com/rehlds/ReAPI" }],
+      asset_pattern: "*{{ .OS }}*.zip",
+      download_path: "./rehlds_output",
+      supported_os: ["linux", "windows"],
+      games: ["cstrike"],
+      install_mappings:
+        [{ from: "addons/amxmodx/*", to: "{{ .GameDir }}/addons/amxmodx/" }],
+      config_patches: [],
+    },
+  ]

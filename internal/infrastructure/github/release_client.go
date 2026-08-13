@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -43,10 +44,15 @@ type assetResponse struct {
 	BrowserDownloadURL string `json:"browser_download_url"`
 }
 
-// GetLatestRelease fetches the latest non-draft release for a component repository.
-func (c *Client) GetLatestRelease(ctx context.Context, component entity.Component) (entity.Release, error) {
-	url := fmt.Sprintf("%s/repos/%s/releases/latest", c.baseURL, component.GitHubRepo)
-	slog.Debug("fetching latest release", "component", component.ID, "repo", component.GitHubRepo)
+// GetLatestRelease fetches the latest non-draft release for a component
+// repository inferred from the source URL (e.g. https://github.com/owner/repo).
+func (c *Client) GetLatestRelease(ctx context.Context, component entity.Component, source entity.ComponentSource) (entity.Release, error) {
+	repo, ok := RepoFromURL(source.URL)
+	if !ok {
+		return entity.Release{}, fmt.Errorf("source %s is not a GitHub repository URL", source.URL)
+	}
+	url := fmt.Sprintf("%s/repos/%s/releases/latest", c.baseURL, repo)
+	slog.Debug("fetching latest release", "component", component.ID, "repo", repo)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -115,6 +121,32 @@ func rateLimitError(resp *http.Response) error {
 	}
 	msg += ": set GITHUB_TOKEN for a higher limit or retry later"
 	return fmt.Errorf("%s", msg)
+}
+
+// RepoFromURL extracts the owner/repo pair from a GitHub repository URL.
+// It returns false when the URL does not point at github.com (or a
+// github.com subdomain, e.g. a GitHub Enterprise host).
+func RepoFromURL(rawURL string) (string, bool) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "", false
+	}
+	h := strings.ToLower(u.Host)
+	if h = strings.TrimSuffix(h, ":"); h != "github.com" && !strings.HasSuffix(h, ".github.com") {
+		return "", false
+	}
+	p := strings.Trim(u.Path, "/")
+	parts := strings.Split(p, "/")
+	if len(parts) < 2 {
+		return "", false
+	}
+	return parts[0] + "/" + parts[1], true
+}
+
+// IsGitHubURL reports whether the URL points at a GitHub repository.
+func IsGitHubURL(rawURL string) bool {
+	_, ok := RepoFromURL(rawURL)
+	return ok
 }
 
 var _ port.ReleaseRepository = (*Client)(nil)

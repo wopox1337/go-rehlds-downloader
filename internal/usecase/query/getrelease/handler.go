@@ -20,9 +20,29 @@ func NewHandler(releases port.ReleaseRepository) *Handler {
 }
 
 // Handle executes the query.
+// When the query carries an explicit Source it is resolved as-is; otherwise
+// the source matching TargetOS (or the component's first supported OS) is
+// selected. The chosen source is passed to the ReleaseRepository together with
+// the component.
 func (h *Handler) Handle(ctx context.Context, q Query) (entity.Release, error) {
-	slog.Debug("resolving latest release", "component", q.Component.ID)
-	release, err := h.releases.GetLatestRelease(ctx, q.Component)
+	slog.Debug("resolving latest release", "component", q.Component.ID, "target_os", q.TargetOS)
+
+	source := q.Source
+	if source.URL == "" {
+		targetOS := q.TargetOS
+		if targetOS == "" {
+			targetOS = q.Component.EffectiveOS(entity.OSLinux)
+		}
+		sources := q.Component.ActiveSources(targetOS)
+		if len(sources) == 0 {
+			err := fmt.Errorf("no active sources for %s (%s)", q.Component.ID, targetOS)
+			slog.Error("failed to resolve release", "component", q.Component.ID, "error", err)
+			return entity.Release{}, err
+		}
+		source = sources[0]
+	}
+
+	release, err := h.releases.GetLatestRelease(ctx, q.Component, source)
 	if err != nil {
 		slog.Error("failed to resolve release", "component", q.Component.ID, "error", err)
 		return entity.Release{}, fmt.Errorf("get latest release for %s: %w", q.Component.Name, err)

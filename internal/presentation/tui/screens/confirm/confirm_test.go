@@ -251,6 +251,21 @@ func TestComponentTableRows(t *testing.T) {
 	}
 }
 
+func TestComponentRowsShowsInstallAndPatchActions(t *testing.T) {
+	m := newTestModel(t)
+	m.resolving = false
+	m.selected = map[int]bool{0: true}
+	m.components = []entity.Component{{ID: "rehlds", Name: "ReHLDS", Sources: []entity.ComponentSource{{URL: "https://example.com/rehlds"}}, InstallMappings: []entity.InstallMapping{{From: "*.zip", To: "bin"}}, ConfigPatches: []entity.ConfigPatch{{File: "liblist.gam", Action: "append_unique", Value: "mod"}}}}
+
+	rows := m.componentRows()
+	if len(rows) != 1 {
+		t.Fatalf("expected 1 row, got %d", len(rows))
+	}
+	if !strings.Contains(rows[0][2], "install") || !strings.Contains(rows[0][2], "patch") {
+		t.Fatalf("expected action status mention install and patch, got %q", rows[0][2])
+	}
+}
+
 // TestDebugRenderConfirm20 renders the Confirm screen at 80x20 and logs
 // the top lines to diagnose vertical clipping.
 func TestDebugRenderConfirm20(t *testing.T) {

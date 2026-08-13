@@ -29,7 +29,7 @@ func TestResultsTableRows(t *testing.T) {
 	m := newTestModel(t)
 	m.components = m.components[:2]
 	m.results = []downloadcmd.Result{
-		{Component: m.components[0], Release: entity.Release{TagName: "1.2.3"}, SavedPath: "./rehlds_output/a.zip"},
+		{Component: m.components[0], Archives: []downloadcmd.ArchiveResult{{Release: entity.Release{TagName: "1.2.3"}, SavedPath: "./rehlds_output/a.zip"}}},
 	}
 
 	view := m.View()
@@ -51,8 +51,8 @@ func TestResultsTablePerComponentErrors(t *testing.T) {
 	m := newTestModel(t)
 	m.components = m.components[:3]
 	m.results = []downloadcmd.Result{
-		{Component: m.components[0], Release: entity.Release{TagName: "1.2.3"}, SavedPath: "./rehlds_output/a.zip"},
-		{Component: m.components[1], Err: errorString("ReAPI: context canceled")},
+		{Component: m.components[0], Archives: []downloadcmd.ArchiveResult{{Release: entity.Release{TagName: "1.2.3"}, SavedPath: "./rehlds_output/a.zip"}}},
+		{Component: m.components[1], Archives: []downloadcmd.ArchiveResult{{Err: errorString("ReAPI: context canceled")}}},
 	}
 
 	view := m.View()
@@ -73,8 +73,8 @@ func TestResultsTableInterrupted(t *testing.T) {
 	m := newTestModel(t)
 	m.components = m.components[:3]
 	m.results = []downloadcmd.Result{
-		{Component: m.components[0], Release: entity.Release{TagName: "1.2.3"}, SavedPath: "./rehlds_output/a.zip"},
-		{Component: m.components[1], Err: errorString("ReGameDLL: context canceled")},
+		{Component: m.components[0], Archives: []downloadcmd.ArchiveResult{{Release: entity.Release{TagName: "1.2.3"}, SavedPath: "./rehlds_output/a.zip"}}},
+		{Component: m.components[1], Archives: []downloadcmd.ArchiveResult{{Err: errorString("ReGameDLL: context canceled")}}},
 	}
 
 	view := m.View()
@@ -98,8 +98,9 @@ func TestResultsTableFitsNarrowWidth(t *testing.T) {
 	m.results = []downloadcmd.Result{
 		{
 			Component: entity.Component{ID: "rechecker", Name: "ReChecker"},
-			Release:   entity.Release{TagName: "3.8.1.0"},
-			SavedPath: "./rehlds_output/rechecker_3.8.1.0.zip",
+			Archives: []downloadcmd.ArchiveResult{
+				{Release: entity.Release{TagName: "3.8.1.0"}, SavedPath: "./rehlds_output/rechecker_3.8.1.0.zip"},
+			},
 		},
 	}
 

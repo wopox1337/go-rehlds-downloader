@@ -20,13 +20,16 @@ const (
 	springDamping   = 0.5
 )
 
-// Model is the download screen: it streams per-component progress reported by
-// the download use case and renders the aggregate overall bar.
+// Model is the download screen: it streams per-source progress reported by
+// the download use case (one row per component source, so multi-archive
+// components expand into several rows) and renders the aggregate overall bar.
 type Model struct {
 	ctx        context.Context
 	handler    *downloadcmd.Handler
 	components []entity.Component
 	releases   map[string]entity.Release
+	targetOS   entity.OS
+	rows       []shared.SourceRow
 
 	downloads     map[string]componentProgress
 	order         []string
@@ -43,15 +46,19 @@ type Model struct {
 	height int
 }
 
-func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, releases map[string]entity.Release, width int) Model {
+func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, releases map[string]entity.Release, targetOS entity.OS, width int) Model {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	ctx, cancel := context.WithCancel(ctx)
 
-	downloads := make(map[string]componentProgress, len(components))
-	for _, c := range components {
-		downloads[c.ID] = componentProgress{progress: newProgressModel(shared.StatusBarWidth(width))}
+	rows := shared.ActiveSourceRows(components, targetOS)
+	order := make([]string, 0, len(rows))
+	downloads := make(map[string]componentProgress, len(rows))
+	for _, r := range rows {
+		key := r.Key()
+		order = append(order, key)
+		downloads[key] = componentProgress{progress: newProgressModel(shared.StatusBarWidth(width))}
 	}
 
 	return Model{
@@ -59,10 +66,12 @@ func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.
 		handler:       handler,
 		components:    components,
 		releases:      releases,
+		targetOS:      targetOS,
+		rows:          rows,
 		downloads:     downloads,
-		order:         shared.ComponentIDs(components),
+		order:         order,
 		overall:       newProgressModel(shared.ProgressBarWidth(width)),
-		downloadCh:    make(chan tea.Msg, len(components)*16+1),
+		downloadCh:    make(chan tea.Msg, len(rows)*16+1),
 		cancel:        cancel,
 		downloadStart: time.Now(),
 		width:         width,
@@ -72,7 +81,7 @@ func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.
 // Init starts the download goroutine as a command; the goroutine drives the
 // parallel download with a progress reporter that streams messages.
 func (m Model) Init() tea.Cmd {
-	return startDownloadCmd(m.ctx, m.handler, m.components, m.downloadCh, m.downloadStart)
+	return startDownloadCmd(m.ctx, m.handler, m.components, m.targetOS, m.downloadCh, m.downloadStart)
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -122,7 +131,7 @@ func (m Model) View() string {
 	return b.String()
 }
 
-// progressMsg carries a single reporter update for a component download.
+// progressMsg carries a single reporter update for a component source download.
 type progressMsg struct {
 	componentID string
 	percent     float64
@@ -140,7 +149,7 @@ type FinishedMsg struct {
 	Duration   time.Duration
 }
 
-// componentProgress tracks the live state of a single component download.
+// componentProgress tracks the live state of a single component source download.
 type componentProgress struct {
 	progress   progress.Model
 	downloaded int64
@@ -165,13 +174,13 @@ func newProgressModel(width int) progress.Model {
 // startDownloadCmd launches the download in a goroutine and returns the first
 // message from the progress channel; every progress update re-arms
 // drainDownloadCmd so the channel keeps being drained.
-func startDownloadCmd(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, ch chan tea.Msg, start time.Time) tea.Cmd {
+func startDownloadCmd(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, targetOS entity.OS, ch chan tea.Msg, start time.Time) tea.Cmd {
 	return func() tea.Msg {
 		go func() {
-			reporter := func(id string, downloaded, total int64, status string) {
+			reporter := func(sourceID string, downloaded, total int64, status string) {
 				select {
 				case ch <- progressMsg{
-					componentID: id,
+					componentID: sourceID,
 					percent:     shared.PercentOf(downloaded, total),
 					downloaded:  downloaded,
 					total:       total,
@@ -183,6 +192,7 @@ func startDownloadCmd(ctx context.Context, handler *downloadcmd.Handler, compone
 
 			results, err := handler.Handle(ctx, downloadcmd.Command{
 				Components: components,
+				TargetOS:   targetOS,
 				Reporter:   reporter,
 			})
 
@@ -233,7 +243,7 @@ func (m Model) updateProgress(msg progressMsg) (tea.Model, tea.Cmd) {
 	cp.status = msg.status
 
 	slog.Debug("progress update",
-		"component", msg.componentID,
+		"source", msg.componentID,
 		"percent", msg.percent,
 		"downloaded", msg.downloaded,
 		"total", msg.total,
@@ -288,7 +298,7 @@ func (m Model) copyDownloads() Model {
 	return m
 }
 
-// overallPercent returns the aggregate target percentage across components.
+// overallPercent returns the aggregate target percentage across sources.
 func (m Model) overallPercent() float64 {
 	if len(m.downloads) == 0 {
 		return 0
@@ -312,27 +322,27 @@ func (m Model) downloadsDoneCount() int {
 
 func (m Model) componentRows() [][]string {
 	rows := make([][]string, 0, len(m.order))
-	for _, id := range m.order {
-		cp, ok := m.downloads[id]
+	for _, key := range m.order {
+		cp, ok := m.downloads[key]
 		if !ok {
 			continue
 		}
-		rows = append(rows, []string{m.componentName(id), m.releaseTag(id), m.downloadStatus(cp)})
+		rows = append(rows, []string{m.sourceLabel(key), m.releaseTag(key), m.downloadStatus(cp)})
 	}
 	return rows
 }
 
-func (m Model) componentName(id string) string {
-	for _, c := range m.components {
-		if c.ID == id {
-			return c.Name
+func (m Model) sourceLabel(key string) string {
+	for _, r := range m.rows {
+		if r.Key() == key {
+			return r.Label()
 		}
 	}
-	return id
+	return key
 }
 
-func (m Model) releaseTag(id string) string {
-	if rel, ok := m.releases[id]; ok {
+func (m Model) releaseTag(key string) string {
+	if rel, ok := m.releases[key]; ok {
 		return rel.TagName
 	}
 	return "-"

@@ -12,6 +12,7 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/confirm"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/done"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/download"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/ostarget"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/selection"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/welcome"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/shared"
@@ -40,15 +41,34 @@ func TestNewModelStartsWithWelcome(t *testing.T) {
 	}
 }
 
-func TestContinueSwitchesToSelection(t *testing.T) {
+func TestContinueSwitchesToOSSelection(t *testing.T) {
 	m := newTestModel(t)
 
 	mm, cmd := m.Update(shared.ContinueMsg{})
 	if cmd != nil {
 		t.Errorf("cmd = %v, want nil", cmd)
 	}
+	if mm.(model).cur != screenOS {
+		t.Errorf("cur = %v, want screenOS", mm.(model).cur)
+	}
+	if _, ok := mm.(model).screen.(ostarget.Model); !ok {
+		t.Errorf("screen = %T, want ostarget.Model", mm.(model).screen)
+	}
+}
+
+func TestOSConfirmedSwitchesToSelection(t *testing.T) {
+	m := newTestModel(t)
+	m.targetOS = entity.OSLinux
+
+	mm, cmd := m.Update(shared.OSConfirmedMsg{TargetOS: entity.OSWin32})
+	if cmd != nil {
+		t.Errorf("cmd = %v, want nil", cmd)
+	}
 	if mm.(model).cur != screenSelect {
 		t.Errorf("cur = %v, want screenSelect", mm.(model).cur)
+	}
+	if mm.(model).targetOS != entity.OSWin32 {
+		t.Errorf("targetOS = %q, want win32", mm.(model).targetOS)
 	}
 	if _, ok := mm.(model).screen.(selection.Model); !ok {
 		t.Errorf("screen = %T, want selection.Model", mm.(model).screen)
@@ -214,6 +234,7 @@ func TestTabsHighlightActiveScreen(t *testing.T) {
 		label string
 	}{
 		{screenWelcome, "Intro"},
+		{screenOS, "OS"},
 		{screenSelect, "Select"},
 		{screenConfirm, "Confirm"},
 		{screenDownload, "Download"},
@@ -233,6 +254,7 @@ func TestSubtitleReflectsScreen(t *testing.T) {
 
 	cases := map[screenID]string{
 		screenWelcome:  "Welcome",
+		screenOS:       "Select target OS",
 		screenSelect:   "Select components",
 		screenConfirm:  "Confirm versions",
 		screenDownload: "Downloading...",
@@ -299,8 +321,9 @@ func TestScreensStayWithinFrame(t *testing.T) {
 		view string
 	}{
 		{"welcome", renderScreenFramed(t, root, welcome.New())},
+		{"ostarget", renderScreenFramed(t, root, ostarget.New())},
 		{"select", renderScreenFramed(t, root, selection.New(root.components, selected, root.outputPath))},
-		{"confirm", renderScreenFramed(t, root, confirm.New(root.deps.ctx, root.deps.application.GetRelease, root.components, selected, root.outputPath))},
+		{"confirm", renderScreenFramed(t, root, confirm.New(root.deps.ctx, root.deps.application.GetRelease, root.components, selected, root.outputPath, shared.EffectiveTargetOS()))},
 		{"download", renderScreenFramed(t, root, download.New(root.deps.ctx, root.deps.application.Download, root.components, releases, shared.EffectiveTargetOS(), root.width))},
 		{"done", renderScreenFramed(t, root, done.New(nil, nil, root.components, 0))},
 	}

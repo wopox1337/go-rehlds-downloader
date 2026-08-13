@@ -13,6 +13,7 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/confirm"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/done"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/download"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/ostarget"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/selection"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/welcome"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/shared"
@@ -32,6 +33,7 @@ type screenID int
 
 const (
 	screenWelcome screenID = iota
+	screenOS
 	screenSelect
 	screenConfirm
 	screenDownload
@@ -53,6 +55,7 @@ type model struct {
 	deps       deps
 	components []entity.Component
 	outputPath string
+	targetOS   entity.OS
 
 	screen tea.Model
 	cur    screenID
@@ -110,13 +113,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case shared.ContinueMsg:
+		return m.switchTo(screenOS, ostarget.New()), nil
+
+	case shared.OSConfirmedMsg:
+		m.targetOS = msg.TargetOS
+		slog.Info("target OS set", "os", string(m.targetOS))
 		return m.switchTo(screenSelect, selection.New(m.components, nil, m.outputPath)), nil
 
 	case shared.BackMsg:
 		return m.switchTo(screenSelect, selection.New(msg.Components, msg.Selected, m.outputPath)), nil
 
 	case shared.SelectionConfirmedMsg:
-		c := confirm.New(m.deps.ctx, m.deps.application.GetRelease, msg.Components, msg.Selected, m.outputPath)
+		c := confirm.New(m.deps.ctx, m.deps.application.GetRelease, msg.Components, msg.Selected, m.outputPath, m.targetOS)
 		return m.switchTo(screenConfirm, c), c.Init()
 
 	case shared.DownloadRequestedMsg:
@@ -209,6 +217,8 @@ func (m model) subtitleView() string {
 	switch m.cur {
 	case screenWelcome:
 		return shared.SubtitleStyle.Render("Welcome")
+	case screenOS:
+		return shared.SubtitleStyle.Render("Select target OS")
 	case screenSelect:
 		return shared.SubtitleStyle.Render("Select components")
 	case screenConfirm:
@@ -228,10 +238,11 @@ func (m model) tabsView() string {
 		active bool
 	}{
 		{"0", "Intro", m.cur == screenWelcome},
-		{"1", "Select", m.cur == screenSelect},
-		{"2", "Confirm", m.cur == screenConfirm},
-		{"3", "Download", m.cur == screenDownload},
-		{"4", "Done", m.cur == screenDone},
+		{"1", "OS", m.cur == screenOS},
+		{"2", "Select", m.cur == screenSelect},
+		{"3", "Confirm", m.cur == screenConfirm},
+		{"4", "Download", m.cur == screenDownload},
+		{"5", "Done", m.cur == screenDone},
 	}
 
 	cells := make([]string, 0, len(steps))
@@ -240,9 +251,10 @@ func (m model) tabsView() string {
 		if s.active {
 			style = shared.TabActiveStyle
 		}
-		// Use spaces around the label so the tabs look like breadcrumbs
-		// with breathing room: " 2 · Confirm ".
-		label := fmt.Sprintf(" %s · %s ", s.num, s.label)
+		// The tab cells carry their own horizontal padding via the tab
+		// styles, so the label itself stays compact to keep all six steps
+		// within the fixed minTerminalWidth-column layout.
+		label := fmt.Sprintf("%s · %s", s.num, s.label)
 		// Append triangle only for non-final steps so the last "Done"
 		// item doesn't render a trailing glyph.
 		if i < len(steps)-1 {

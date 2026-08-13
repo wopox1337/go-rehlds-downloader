@@ -1,0 +1,142 @@
+package ostarget
+
+import (
+	"fmt"
+	"log/slog"
+	"strings"
+
+	"github.com/charmbracelet/bubbles/help"
+	"github.com/charmbracelet/bubbles/key"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/shared"
+)
+
+const (
+	checkedMark   = "●"
+	uncheckedMark = "○"
+)
+
+// option pairs a human-readable label with the target OS it selects. An empty
+// OS stands for "all" (every OS, no filtering).
+type option struct {
+	label    string
+	targetOS entity.OS
+}
+
+// Model is the target OS selection screen: the user picks one OS to restrict
+// downloads to, or All to fetch every OS source without filtering.
+type Model struct {
+	options []option
+	cursor  int
+
+	help     help.Model
+	showHelp bool
+
+	width  int
+	height int
+}
+
+// New creates the OS selection screen with "All" preselected.
+func New() Model {
+	return Model{
+		options: []option{
+			{label: "All — every supported OS", targetOS: ""},
+			{label: "Linux", targetOS: entity.OSLinux},
+			{label: "Win32", targetOS: entity.OSWin32},
+		},
+		help: help.New(),
+	}
+}
+
+func (m Model) Init() tea.Cmd { return nil }
+
+func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		m.help.Width = m.width
+	case tea.KeyMsg:
+		switch {
+		case key.Matches(msg, shared.Keys.Quit):
+			return m, shared.Quit()
+		case key.Matches(msg, shared.Keys.Up):
+			if m.cursor > 0 {
+				m.cursor--
+			}
+		case key.Matches(msg, shared.Keys.Down):
+			if m.cursor < len(m.options)-1 {
+				m.cursor++
+			}
+		case key.Matches(msg, shared.Keys.Toggle):
+			return m.toggleAt(m.cursor)
+		case key.Matches(msg, shared.Keys.Start):
+			return m.toggleAt(m.cursor)
+		case key.Matches(msg, shared.Keys.Help):
+			return m.toggleHelp(), nil
+		}
+	}
+	return m, nil
+}
+
+func (m Model) View() string {
+	var b strings.Builder
+
+	b.WriteString(shared.TitleStyle.Render("  Choose the target OS"))
+	b.WriteString("\n")
+	b.WriteString(shared.MutedStyle.Render("Pick one OS to download only its archives, or All to fetch every OS."))
+	b.WriteString("\n\n")
+
+	for i, o := range m.options {
+		mark := uncheckedMark
+		if i == m.cursor {
+			mark = checkedMark
+		}
+		line := fmt.Sprintf(" %s %s", mark, o.label)
+		if i == m.cursor {
+			b.WriteString(shared.SelectedStyle.Render(line))
+		} else {
+			b.WriteString(line)
+		}
+		b.WriteString("\n")
+	}
+
+	b.WriteString("\n")
+	b.WriteString(m.statusBarView())
+	b.WriteString("\n\n")
+	b.WriteString(m.helpView())
+
+	return b.String()
+}
+
+// toggleAt emits the OSConfirmedMsg for the highlighted option so the router
+// can remember the target OS and move on to component selection.
+func (m Model) toggleAt(i int) (tea.Model, tea.Cmd) {
+	os := m.options[i].targetOS
+	slog.Info("target OS selected", "os", string(os))
+	return m, func() tea.Msg {
+		return shared.OSConfirmedMsg{TargetOS: os}
+	}
+}
+
+// TargetOS returns the OS of the currently highlighted option.
+func (m Model) TargetOS() entity.OS {
+	return m.options[m.cursor].targetOS
+}
+
+func (m Model) toggleHelp() Model {
+	m.showHelp = !m.showHelp
+	m.help.ShowAll = m.showHelp
+	return m
+}
+
+func (m Model) statusBarView() string {
+	return shared.StatusBarStyle.Render(fmt.Sprintf(
+		" Target: %s",
+		m.options[m.cursor].label,
+	))
+}
+
+func (m Model) helpView() string {
+	return m.help.View(shared.Keys)
+}

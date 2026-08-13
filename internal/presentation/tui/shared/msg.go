@@ -5,9 +5,15 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 )
 
-// ContinueMsg asks the router to move from the welcome screen to the
-// component selection screen.
+// ContinueMsg asks the router to move from the welcome screen to the target
+// OS selection screen.
 type ContinueMsg struct{}
+
+// OSConfirmedMsg carries the chosen target OS (empty = every OS) when the
+// user confirms the selection on the OS screen.
+type OSConfirmedMsg struct {
+	TargetOS entity.OS
+}
 
 // SelectionConfirmedMsg carries the selection state when the user confirms
 // the chosen components on the selection screen.

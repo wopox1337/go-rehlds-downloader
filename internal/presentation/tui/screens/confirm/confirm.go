@@ -41,7 +41,7 @@ type Model struct {
 	height int
 }
 
-func New(ctx context.Context, getRelease *getrelease.Handler, components []entity.Component, selected map[int]bool, outputPath string) Model {
+func New(ctx context.Context, getRelease *getrelease.Handler, components []entity.Component, selected map[int]bool, outputPath string, targetOS entity.OS) Model {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -55,7 +55,7 @@ func New(ctx context.Context, getRelease *getrelease.Handler, components []entit
 		components: components,
 		selected:   selected,
 		outputPath: outputPath,
-		targetOS:   shared.EffectiveTargetOS(),
+		targetOS:   targetOS,
 		resolving:  true,
 		spinner:    sp,
 		help:       help.New(),

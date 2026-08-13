@@ -22,7 +22,7 @@ func TestStorageDownloadUnthrottled(t *testing.T) {
 	defer srv.Close()
 
 	storage := NewStorage(0)
-	path, err := storage.DownloadAsset(context.Background(), testComponent(t), testAsset(srv.URL), nil)
+	path, err := storage.DownloadAsset(context.Background(), testComponent(t), testAsset(srv.URL), "test", nil)
 	if err != nil {
 		t.Fatalf("DownloadAsset: %v", err)
 	}
@@ -41,7 +41,7 @@ func TestStorageDownloadThrottled(t *testing.T) {
 	// 24 B/s over a 48 B payload must take >= 2s.
 	storage := NewStorage(24)
 	start := time.Now()
-	_, err := storage.DownloadAsset(context.Background(), testComponent(t), testAsset(srv.URL), nil)
+	_, err := storage.DownloadAsset(context.Background(), testComponent(t), testAsset(srv.URL), "test", nil)
 	if err != nil {
 		t.Fatalf("DownloadAsset: %v", err)
 	}
@@ -68,7 +68,7 @@ func TestStorageSkipsAlreadyDownloadedFile(t *testing.T) {
 	defer srv.Close()
 
 	storage := NewStorage(0)
-	savedPath, err := storage.DownloadAsset(context.Background(), component, testAsset(srv.URL), nil)
+	savedPath, err := storage.DownloadAsset(context.Background(), component, testAsset(srv.URL), "test", nil)
 	if err != nil {
 		t.Fatalf("DownloadAsset: %v", err)
 	}
@@ -85,7 +85,7 @@ func testComponent(t *testing.T) entity.Component {
 	return entity.Component{
 		ID:           "test",
 		Name:         "Test",
-		GitHubRepo:   "owner/repo",
+		Sources:      []entity.ComponentSource{{URL: "https://github.com/owner/repo"}},
 		DownloadPath: t.TempDir(),
 	}
 }

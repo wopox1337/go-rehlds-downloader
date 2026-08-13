@@ -38,6 +38,7 @@ func (s *Storage) DownloadAsset(
 	ctx context.Context,
 	component entity.Component,
 	asset entity.Asset,
+	sourceID string,
 	reporter port.ProgressReporter,
 ) (string, error) {
 	dir := component.DownloadPath
@@ -56,7 +57,7 @@ func (s *Storage) DownloadAsset(
 	}
 	if skipped {
 		if reporter != nil {
-			reporter(component.ID, asset.Size, asset.Size, "Skipped (cached)")
+			reporter(sourceID, asset.Size, asset.Size, "Skipped (cached)")
 		}
 		slog.Info("asset already exists, skipping download", "component", component.ID, "asset", asset.Name, "path", finalPath)
 		return finalPath, nil
@@ -71,7 +72,7 @@ func (s *Storage) DownloadAsset(
 		"size", asset.Size,
 		"to", finalPath,
 	)
-	if err := s.downloadToFile(ctx, asset, partPath, component.ID, reporter); err != nil {
+	if err := s.downloadToFile(ctx, asset, partPath, sourceID, reporter); err != nil {
 		slog.Error("asset download failed", "component", component.ID, "asset", asset.Name, "error", err)
 		_ = os.Remove(partPath)
 		return "", err
@@ -91,7 +92,7 @@ func (s *Storage) downloadToFile(
 	ctx context.Context,
 	asset entity.Asset,
 	destPath string,
-	componentID string,
+	sourceID string,
 	reporter port.ProgressReporter,
 ) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, asset.BrowserDownloadURL, nil)
@@ -100,7 +101,7 @@ func (s *Storage) downloadToFile(
 	}
 	req.Header.Set("User-Agent", "rehlds-downloader")
 
-	slog.Debug("starting http download", "component", componentID, "url", asset.BrowserDownloadURL)
+	slog.Debug("starting http download", "source", sourceID, "url", asset.BrowserDownloadURL)
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("download %s: %w", asset.Name, err)
@@ -151,7 +152,7 @@ func (s *Storage) downloadToFile(
 			}
 
 			if reporter != nil && (downloaded == total || time.Since(lastReport) > 100*time.Millisecond) {
-				reporter(componentID, downloaded, total, "")
+				reporter(sourceID, downloaded, total, "")
 				lastReport = time.Now()
 			}
 		}
@@ -165,7 +166,7 @@ func (s *Storage) downloadToFile(
 	}
 
 	if reporter != nil {
-		reporter(componentID, downloaded, total, "")
+		reporter(sourceID, downloaded, total, "")
 	}
 
 	return nil

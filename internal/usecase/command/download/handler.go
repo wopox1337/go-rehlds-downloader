@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
@@ -29,16 +28,13 @@ func NewHandler(getRelease *getrelease.Handler, storage port.FileStorage, instal
 
 // Handle downloads all components concurrently and returns per-component
 // results. Each component resolves and downloads every active source for the
-// effective target OS; failures are tracked per archive so a partial run still
-// yields useful per-component status.
+// given target OS; an empty TargetOS downloads every source of every OS (the
+// default "download everything" mode). Failures are tracked per archive so a
+// partial run still yields useful per-component status.
 func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 	if len(cmd.Components) == 0 {
 		slog.Warn("download command received no components")
 		return nil, fmt.Errorf("no components selected")
-	}
-
-	if cmd.TargetOS == "" {
-		cmd.TargetOS = entity.OS(runtime.GOOS)
 	}
 
 	results := make([]Result, len(cmd.Components))
@@ -50,10 +46,10 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 		component := comp
 		results[i].Component = component
 		g.Go(func() error {
-			sources := component.ActiveSources(component.EffectiveOS(cmd.TargetOS))
+			sources := component.ActiveSources(cmd.TargetOS)
 			if len(sources) == 0 {
-				err := fmt.Errorf("no active sources for %s (%s)", component.ID, component.EffectiveOS(cmd.TargetOS))
-				slog.Error("component has no active sources", "component", component.ID, "error", err)
+				err := fmt.Errorf("no active sources for %s (%s)", component.ID, displayOS(cmd.TargetOS))
+				slog.Error("component has no active sources", "component", component.ID, "target_os", displayOS(cmd.TargetOS), "error", err)
 				results[i].Err = err
 				return nil
 			}
@@ -119,7 +115,7 @@ func (h *Handler) downloadSource(ctx context.Context, component entity.Component
 	}
 	ar.SavedPath = savedPath
 
-	if err := h.postInstall(ctx, component, asset, savedPath, sourceID, cmd); err != nil {
+	if err := h.postInstall(ctx, component, src, asset, savedPath, sourceID, cmd); err != nil {
 		ar.Err = err
 		return ar
 	}
@@ -136,10 +132,13 @@ func (h *Handler) downloadSource(ctx context.Context, component entity.Component
 
 // postInstall applies install mappings and config patches for a downloaded
 // archive and reports the progress states along the way.
-func (h *Handler) postInstall(ctx context.Context, component entity.Component, asset entity.Asset, savedPath, sourceID string, cmd Command) error {
+func (h *Handler) postInstall(ctx context.Context, component entity.Component, src entity.ComponentSource, asset entity.Asset, savedPath, sourceID string, cmd Command) error {
 	// After download, attempt to apply install mappings and config patches.
 	// TargetDir is the directory where files are installed. By default the
-	// tool assembles the final output inside <download_path>/dist/.
+	// tool assembles the final output inside <download_path>/dist/. The
+	// target OS is taken from the source itself when it is OS-specific (so a
+	// multi-OS run installs each archive with its own mappings/patches),
+	// otherwise it falls back to the effective OS of the whole run.
 	installPath := component.DownloadPath
 	if installPath == "" {
 		installPath = filepath.Dir(savedPath)
@@ -147,10 +146,14 @@ func (h *Handler) postInstall(ctx context.Context, component entity.Component, a
 	if filepath.Base(installPath) != "dist" {
 		installPath = filepath.Join(installPath, "dist")
 	}
+	sourceOS := cmd.TargetOS
+	if src.OS != "" {
+		sourceOS = src.OS
+	}
 	bc := entity.BuildContext{
 		TargetDir:  installPath,
 		TargetGame: "",
-		TargetOS:   component.EffectiveOS(cmd.TargetOS),
+		TargetOS:   component.EffectiveOS(sourceOS),
 	}
 	if len(component.Games) > 0 {
 		bc.TargetGame = component.Games[0]
@@ -192,4 +195,13 @@ func (h *Handler) postInstall(ctx context.Context, component entity.Component, a
 		}
 	}
 	return nil
+}
+
+// displayOS renders a target OS for logs and errors; an empty value (the
+// "download everything" mode) is shown as "all".
+func displayOS(os entity.OS) string {
+	if os == "" {
+		return "all"
+	}
+	return string(os)
 }

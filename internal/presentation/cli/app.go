@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -24,6 +25,7 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 	all := fs.Bool("all", false, "download all components")
 	componentsFlag := fs.String("component", "", "comma-separated component ids (e.g. rehlds,reapi)")
 	output := fs.String("output", "", "override download directory")
+	deleteArchives := fs.Bool("delete-archives", false, "remove downloaded archive files after installing into dist/")
 	list := fs.Bool("list", false, "list available components")
 	help := fs.Bool("help", false, "show help")
 	logLevel := fs.String("log-level", "", "log level (debug, info, warn, error); already applied at startup")
@@ -68,22 +70,22 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 	}
 	slog.Info("starting download run", "components", strings.Join(ids, ","))
 
-	reporter := func(id string, downloaded, total int64, status string) {
+	reporter := func(sourceID string, downloaded, total int64, status string) {
 		// Print ephemeral progress on stderr using a carriage return so the
 		// line is overwritten. When a download finishes, explicitly clear
 		// the line to avoid leftover characters from concurrent progress
 		// writers mixing with stdout output.
 		if status != "" {
-			fmt.Fprintf(os.Stderr, "\r[%s] %s\n", id, status)
+			fmt.Fprintf(os.Stderr, "\r[%s] %s\n", sourceID, status)
 			return
 		}
 		if total <= 0 {
-			fmt.Fprintf(os.Stderr, "\r[%s] downloading... %s", id, formatBytes(downloaded))
+			fmt.Fprintf(os.Stderr, "\r[%s] downloading... %s", sourceID, formatBytes(downloaded))
 			return
 		}
 		pct := float64(downloaded) / float64(total) * 100
 		if downloaded < total {
-			fmt.Fprintf(os.Stderr, "\r[%s] %5.1f%% (%s / %s)", id, pct, formatBytes(downloaded), formatBytes(total))
+			fmt.Fprintf(os.Stderr, "\r[%s] %5.1f%% (%s / %s)", sourceID, pct, formatBytes(downloaded), formatBytes(total))
 			return
 		}
 		// Completed: clear the progress line (ANSI ESC to clear to end of line)
@@ -92,8 +94,10 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 
 	start := time.Now()
 	results, err := application.Download.Handle(ctx, download.Command{
-		Components: selected,
-		Reporter:   reporter,
+		Components:     selected,
+		TargetOS:       entity.OS(runtime.GOOS),
+		Reporter:       reporter,
+		DeleteArchives: *deleteArchives,
 	})
 	fmt.Fprintln(os.Stderr)
 	elapsed := time.Since(start)
@@ -103,32 +107,55 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 	}
 
 	for _, r := range results {
-		if r.Err != nil {
+		if len(r.Archives) == 0 {
 			slog.Error("component download failed", "component", r.Component.ID, "error", r.Err)
 			fmt.Printf("%s %s: %v\n", colorize("✗ FAIL", ansiRed), r.Component.Name, r.Err)
 			continue
 		}
-		slog.Info("component downloaded",
-			"component", r.Component.ID,
-			"release", r.Release.TagName,
-			"saved_to", r.SavedPath,
-		)
-		fmt.Printf("%s %s %s → %s\n", colorize("✓ OK", ansiGreen), r.Component.Name, r.Release.TagName, r.SavedPath)
+		for _, ar := range r.Archives {
+			label := r.Component.Name
+			if l := ar.Source.Label(); l != "" {
+				label = r.Component.Name + " (" + l + ")"
+			}
+			if ar.Err != nil {
+				slog.Error("source download failed", "component", r.Component.ID, "source", ar.Source.Label(), "error", ar.Err)
+				fmt.Printf("%s %s: %v\n", colorize("✗ FAIL", ansiRed), label, ar.Err)
+				continue
+			}
+			slog.Info("component downloaded",
+				"component", r.Component.ID,
+				"source", ar.Source.Label(),
+				"release", ar.Release.TagName,
+				"saved_to", ar.SavedPath,
+			)
+			fmt.Printf("%s %s %s → %s\n", colorize("✓ OK", ansiGreen), label, ar.Release.TagName, ar.SavedPath)
+		}
 	}
 
 	var totalDownloaded int64
 	for _, r := range results {
-		if r.Err == nil {
-			totalDownloaded += r.Asset.Size
+		for _, ar := range r.Archives {
+			if ar.Err == nil {
+				totalDownloaded += ar.Asset.Size
+			}
 		}
 	}
 	fmt.Printf("Total downloaded: %s in %s\n", formatBytes(totalDownloaded), formatDuration(elapsed))
 
-	if err != nil {
+	if err != nil || anyFailed(results) {
 		return 1
 	}
 
 	return 0
+}
+
+func anyFailed(results []download.Result) bool {
+	for _, r := range results {
+		if r.Err != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func resolveComponents(application *app.Application, all bool, componentsFlag string) ([]entity.Component, error) {
@@ -201,6 +228,7 @@ func printHelp(w io.Writer) {
 	fmt.Fprintln(w, "  --cache-ttl duration   Release cache freshness window (e.g. 1h, 30m)")
 	fmt.Fprintln(w, "  --refresh              Force fresh GitHub resolution, ignoring the cache")
 	fmt.Fprintln(w, "  --rate-limit rate      Throttle downloads to bytes/s (e.g. 500k, 2m)")
+	fmt.Fprintln(w, "  --delete-archives      Remove downloaded archive files after install")
 	fmt.Fprintln(w, "  --help                 Show this help")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Environment:")
@@ -217,7 +245,11 @@ func printHelp(w io.Writer) {
 
 func printComponents(w io.Writer, components []entity.Component) {
 	for _, c := range components {
-		fmt.Fprintf(w, "%-12s %-14s %s\n", c.ID, c.Name, c.GitHubRepo)
+		source := ""
+		if len(c.Sources) > 0 {
+			source = c.Sources[0].URL
+		}
+		fmt.Fprintf(w, "%-12s %-14s %s\n", c.ID, c.Name, source)
 	}
 }
 

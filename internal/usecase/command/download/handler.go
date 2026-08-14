@@ -100,8 +100,8 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 				results[i].Err = err
 				continue
 			}
-			if cmd.DeleteArchives {
-				if err := os.Remove(ar.SavedPath); err != nil {
+			if !cmd.PreserveArchives {
+				if err := os.Remove(ar.SavedPath); err != nil && !os.IsNotExist(err) {
 					slog.Error("failed to remove downloaded archive", "component", results[i].Component.ID, "source", sourceID, "path", ar.SavedPath, "error", err)
 					ar.Err = fmt.Errorf("delete downloaded archive %s: %w", ar.SavedPath, err)
 					results[i].Err = ar.Err

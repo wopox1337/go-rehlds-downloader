@@ -183,8 +183,8 @@ func TestHandler_Handle_MultiSourceDownloadsEverySource(t *testing.T) {
 	h := NewHandler(getRelHandler, storage, ins, pat)
 
 	comp := entity.Component{
-		ID:         "amxmodx",
-		Name:       "AMX Mod X",
+		ID:           "amxmodx",
+		Name:         "AMX Mod X",
 		DownloadPath: "./out",
 		Sources: []entity.ComponentSource{
 			{OS: entity.OSLinux, Variant: "base", URL: "https://example.com/base-linux"},
@@ -383,7 +383,7 @@ func TestHandler_Handle_NoActiveSourcesReportsError(t *testing.T) {
 	}
 }
 
-func TestHandler_Handle_DeleteArchivesRemovesDownloadedFile(t *testing.T) {
+func TestHandler_Handle_RemovesDownloadedFileByDefault(t *testing.T) {
 	dir := t.TempDir()
 	archivePath := filepath.Join(dir, "comp-1.0.zip")
 	if err := os.WriteFile(archivePath, []byte("archive"), 0o644); err != nil {
@@ -400,7 +400,7 @@ func TestHandler_Handle_DeleteArchivesRemovesDownloadedFile(t *testing.T) {
 	h := NewHandler(getRelHandler, storage, ins, pat)
 
 	comp := entity.Component{ID: "comp", Name: "Comp", Sources: []entity.ComponentSource{{URL: "https://example.com/comp"}}, DownloadPath: dir, Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"}}
-	cmd := Command{Components: []entity.Component{comp}, DeleteArchives: true}
+	cmd := Command{Components: []entity.Component{comp}}
 
 	results, err := h.Handle(context.Background(), cmd)
 	if err != nil {
@@ -414,6 +414,29 @@ func TestHandler_Handle_DeleteArchivesRemovesDownloadedFile(t *testing.T) {
 			t.Fatalf("failed to stat archive file: %v", err)
 		}
 		t.Fatalf("expected archive file to be removed")
+	}
+}
+
+func TestHandler_Handle_PreserveArchivesKeepsDownloadedFile(t *testing.T) {
+	dir := t.TempDir()
+	archivePath := filepath.Join(dir, "comp-1.0.zip")
+	if err := os.WriteFile(archivePath, []byte("archive"), 0o644); err != nil {
+		t.Fatalf("failed to create archive file: %v", err)
+	}
+
+	rel := entity.Release{TagName: "v1.0.0", Assets: []entity.Asset{{Name: "comp-1.0.zip", Size: 123, BrowserDownloadURL: "http://example.com/comp-1.0.zip"}}}
+	h := NewHandler(getrelease.NewHandler(&fakeReleaseRepo{release: rel}), &fakeStorage{savedPath: archivePath}, &fakeInstaller{}, &fakePatcher{})
+	comp := entity.Component{ID: "comp", Name: "Comp", Sources: []entity.ComponentSource{{URL: "https://example.com/comp"}}, DownloadPath: dir, Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"}}
+
+	results, err := h.Handle(context.Background(), Command{Components: []entity.Component{comp}, PreserveArchives: true})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(results) != 1 || results[0].Err != nil {
+		t.Fatalf("unexpected result error: %v", results[0].Err)
+	}
+	if _, err := os.Stat(archivePath); err != nil {
+		t.Fatalf("expected archive file to be preserved: %v", err)
 	}
 }
 

@@ -11,7 +11,8 @@ you — no hunting through GitHub Releases pages by hand.
 
 Pick what you need from an interactive menu (or pass a list on the command
 line), confirm, and the tool downloads the latest `.zip` archives of all
-selected components **in parallel** into the folder you choose.
+selected components **in parallel**, installs their contents into `dist/`, and
+removes the temporary archives.
 
 ## Motivation
 
@@ -156,8 +157,8 @@ and cannot be changed inside the TUI.
 # Download selected components (comma-separated ids)
 ./bin/go-rehlds-downloader --component rehlds,reapi,metamod_r
 
-# Choose a destination folder and clean up archives after install
-./bin/go-rehlds-downloader --all --output ./my_server --delete-archives
+# Choose a destination folder and keep archives after install
+./bin/go-rehlds-downloader --all --output ./my_server --preserve-archives
 
 # Quick smoke test with one small component
 ./bin/go-rehlds-downloader --component reapi --output ./rehlds_output
@@ -184,7 +185,9 @@ resolved and downloaded; components that only ship for one OS are unaffected.
 ## Where files are saved
 
 - Archives are saved **flat** (no subfolders) into the folder from the
-  component configuration (default `./rehlds_output/`).
+  component configuration (default `./rehlds_output/`) while installation is
+  in progress, then removed by default.
+- Use `--preserve-archives` to keep downloaded archives for reuse.
 - Final extracted files are assembled under a `dist/` subdirectory inside that
   folder, e.g. `./rehlds_output/dist/`.
 - File names come from the release asset, e.g. `rehlds-bin-3.15.0.896.zip`.
@@ -302,7 +305,7 @@ Example of a multi-source component:
 | `--cache-ttl duration` | Release cache freshness window (e.g. `1h`, `30m`) |
 | `--refresh` | Force fresh GitHub resolution, ignoring the cache |
 | `--rate-limit rate` | Throttle downloads to bytes/s (e.g. `500k`, `2m`) |
-| `--delete-archives` | Remove downloaded archive files after install |
+| `--preserve-archives`, `-p` | Keep downloaded archive files after install |
 | `-?`, `--help` | Show help |
 | `-v`, `--version` | Show version |
 

@@ -62,7 +62,7 @@ Environment:
 	flags.StringP("output", "o", "", "override download directory")
 	flags.BoolP("list", "l", false, "list available components")
 	flags.Bool("export-components", false, "export embedded components.yaml next to the binary and exit")
-	flags.BoolP("delete-archives", "d", false, "remove downloaded archive files after installing into dist/")
+	flags.BoolP("preserve-archives", "p", false, "keep downloaded archive files after installing into dist/")
 	// The help flag is registered with "-?" as shorthand so cobra does not add
 	// its default "-h, --help" (which would look redundant next to "-?").
 	flags.BoolP("help", "?", false, "help for go-rehlds-downloader")
@@ -134,7 +134,7 @@ func Run(ctx context.Context, application *app.Application, cmd *cobra.Command) 
 	targetOSFlag, _ := cmd.Flags().GetString("os")
 	output, _ := cmd.Flags().GetString("output")
 	list, _ := cmd.Flags().GetBool("list")
-	deleteArchives, _ := cmd.Flags().GetBool("delete-archives")
+	preserveArchives, _ := cmd.Flags().GetBool("preserve-archives")
 	logLevel, _ := cmd.Flags().GetString("log-level")
 
 	if list {
@@ -198,10 +198,10 @@ func Run(ctx context.Context, application *app.Application, cmd *cobra.Command) 
 
 	start := time.Now()
 	results, err := application.Download.Handle(ctx, download.Command{
-		Components:     selected,
-		TargetOS:       targetOS,
-		Reporter:       reporter,
-		DeleteArchives: deleteArchives,
+		Components:       selected,
+		TargetOS:         targetOS,
+		Reporter:         reporter,
+		PreserveArchives: preserveArchives,
 	})
 	fmt.Fprintln(errOut)
 	elapsed := time.Since(start)

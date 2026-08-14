@@ -7,10 +7,10 @@ import (
 
 // Command triggers parallel download of selected components.
 type Command struct {
-	Components     []entity.Component
-	TargetOS       entity.OS
-	Reporter       port.ProgressReporter
-	DeleteArchives bool
+	Components       []entity.Component
+	TargetOS         entity.OS
+	Reporter         port.ProgressReporter
+	PreserveArchives bool
 }
 
 // Result holds the outcome of a component download: one ArchiveResult per

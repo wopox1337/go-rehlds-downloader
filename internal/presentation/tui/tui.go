@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/app"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/confirm"
@@ -172,20 +171,17 @@ func (m model) View() string {
 		return m.sizeWarningView()
 	}
 
+	layout := NewLayout(m.width, m.height)
 	body := ""
 	if m.screen != nil {
 		body = m.screen.View()
 	}
-	return m.framed(m.headerView() + "\n\n" + body)
-}
-
-// framed wraps a screen body in the shared rounded border so every step of the
-// flow looks like one application.
-func (m model) framed(body string) string {
-	return shared.FrameStyle.Render(body)
+	header := layout.Header(title, int(m.cur))
+	return layout.Frame(layout.Compose(header, body, ""))
 }
 
 func (m model) sizeWarningView() string {
+	layout := NewLayout(m.width, m.height)
 	var body strings.Builder
 	body.WriteString(shared.TitleStyle.Render("Terminal too small"))
 	body.WriteString("\n\n")
@@ -196,75 +192,7 @@ func (m model) sizeWarningView() string {
 	body.WriteString(shared.MutedStyle.Render(fmt.Sprintf("Current size: %dx%d", m.width, m.height)))
 	body.WriteString("\n\n")
 	body.WriteString(shared.MutedStyle.Render("Increase the window and the app will continue automatically."))
-	return m.framed(body.String())
-}
-
-// headerView renders the shared chrome: title, step bar and subtitle.
-func (m model) headerView() string {
-	return lipgloss.JoinVertical(lipgloss.Left, m.titleBarView(), m.subtitleView())
-}
-
-// titleBarView stacks the title and the step bar to form the app chrome.
-func (m model) titleBarView() string {
-	return lipgloss.JoinVertical(lipgloss.Left, m.titleView(), m.tabsView())
-}
-
-func (m model) titleView() string {
-	return shared.TitleStyle.Render(title)
-}
-
-func (m model) subtitleView() string {
-	switch m.cur {
-	case screenWelcome:
-		return shared.SubtitleStyle.Render("Welcome")
-	case screenOS:
-		return shared.SubtitleStyle.Render("Select target OS")
-	case screenSelect:
-		return shared.SubtitleStyle.Render("Select components")
-	case screenConfirm:
-		return shared.SubtitleStyle.Render("Confirm versions")
-	case screenDownload:
-		return shared.SubtitleStyle.Render("Downloading...")
-	default:
-		return shared.SubtitleStyle.Render("Done")
-	}
-}
-
-// tabsView renders the step bar; the current step is highlighted.
-func (m model) tabsView() string {
-	steps := []struct {
-		num    string
-		label  string
-		active bool
-	}{
-		{"0", "Intro", m.cur == screenWelcome},
-		{"1", "OS", m.cur == screenOS},
-		{"2", "Select", m.cur == screenSelect},
-		{"3", "Confirm", m.cur == screenConfirm},
-		{"4", "Download", m.cur == screenDownload},
-		{"5", "Done", m.cur == screenDone},
-	}
-
-	cells := make([]string, 0, len(steps))
-	for i, s := range steps {
-		style := shared.TabInactiveStyle
-		if s.active {
-			style = shared.TabActiveStyle
-		}
-		// The tab cells carry their own horizontal padding via the tab
-		// styles, so the label itself stays compact to keep all six steps
-		// within the fixed minTerminalWidth-column layout.
-		label := fmt.Sprintf("%s · %s", s.num, s.label)
-		// Append triangle only for non-final steps so the last "Done"
-		// item doesn't render a trailing glyph.
-		if i < len(steps)-1 {
-			arrow := "❯"
-			cells = append(cells, style.Render(label+arrow))
-		} else {
-			cells = append(cells, style.Render(label))
-		}
-	}
-	return lipgloss.JoinHorizontal(lipgloss.Top, cells...)
+	return layout.Frame(body.String())
 }
 
 // clampTerminalSize caps the size handed to screens. The app renders a fixed

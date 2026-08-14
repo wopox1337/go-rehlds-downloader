@@ -1,34 +1,70 @@
-# Build artifacts
-/bin/
-/dist/
-/downloader
+```
+# Compiled and build artifacts
+*.o
+*.obj
+*.out
 *.exe
-*.exe~
 *.dll
 *.so
-*.dylib
+*.a
+*.pyc
+*.class
+*.jar
+*.war
+*.zip
+*.tar.gz
+*.tar.xz
+*.tar.bz2
+*.gz
+*.bz2
+*.xz
+*.7z
+*.rar
+*.zst
+*.lz4
+*.lzh
+*.cab
+*.arj
+*.rpm
+*.deb
+*.Z
+*.lz
+*.lzo
 
-# Logs
+# Dependencies
+node_modules/
+venv/
+.venv/
+__pycache__/
+dist/
+build/
+target/
+.gradle/
+.mypy_cache/
+.pytest_cache/
+coverage/
+htmlcov/
+.julia/
+zig*/
+
+# Logs and temp files
 *.log
-
-# Downloads
-/rehlds_output/
-*.part
-
-# Runtime cache
-.releases-cache.json
-
-# Go
-/vendor/
-go.work
-go.work.sum
-
-# IDE / OS
-.idea/
-.vscode/
+*.tmp
 *.swp
 *.swo
+*.out
 .DS_Store
+Thumbs.db
 
-# Test
-coverage.out
+# Environment
+.env
+.env.local
+*.env.*
+
+# Editors
+.vscode/
+.idea/
+
+# Coverage
+.coverage
+```

@@ -28,6 +28,39 @@ func TestSourceKeyFor(t *testing.T) {
 	}
 }
 
+func TestComponentSource_RenderAssetPattern(t *testing.T) {
+	cases := []struct {
+		name     string
+		src      ComponentSource
+		targetOS OS
+		want     string
+	}{
+		{name: "no pattern", src: ComponentSource{URL: "https://example.com/x"}, targetOS: OSLinux, want: ""},
+		{name: "static pattern", src: ComponentSource{AssetPattern: "*bin*.zip"}, targetOS: OSLinux, want: "*bin*.zip"},
+		{name: "source OS wins", src: ComponentSource{OS: OSWin32, AssetPattern: "*{{ .OS }}*.zip"}, targetOS: OSLinux, want: "*win32*.zip"},
+		{name: "target OS fallback", src: ComponentSource{AssetPattern: "*{{ .OS }}*.zip"}, targetOS: OSLinux, want: "*linux*.zip"},
+		{name: "no OS renders empty", src: ComponentSource{AssetPattern: "*{{ .OS }}*.zip"}, want: "**.zip"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := tc.src.RenderAssetPattern(tc.targetOS)
+			if err != nil {
+				t.Fatalf("RenderAssetPattern: %v", err)
+			}
+			if got != tc.want {
+				t.Errorf("RenderAssetPattern() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestComponentSource_RenderAssetPattern_InvalidTemplate(t *testing.T) {
+	src := ComponentSource{AssetPattern: "*{{ .OS "}
+	if _, err := src.RenderAssetPattern(OSLinux); err == nil {
+		t.Fatal("expected an error for an invalid template")
+	}
+}
+
 func TestComponent_ActiveSources(t *testing.T) {
 	t.Run("explicit single source", func(t *testing.T) {
 		c := Component{ID: "rehlds", Sources: []ComponentSource{{URL: "https://example.com/rehlds"}}}

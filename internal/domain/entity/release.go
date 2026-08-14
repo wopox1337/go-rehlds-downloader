@@ -1,6 +1,9 @@
 package entity
 
-import "strings"
+import (
+	"path"
+	"strings"
+)
 
 // Release represents a GitHub release with its downloadable assets.
 type Release struct {
@@ -19,6 +22,22 @@ type Asset struct {
 func (r Release) PrimaryAsset() (Asset, bool) {
 	for _, a := range r.Assets {
 		if isPrimaryBinaryAsset(a.Name) {
+			return a, true
+		}
+	}
+	return Asset{}, false
+}
+
+// SelectAsset returns the asset matching the given glob pattern. An empty
+// pattern (no asset_pattern configured for the source) falls back to
+// PrimaryAsset.
+func (r Release) SelectAsset(pattern string) (Asset, bool) {
+	if pattern == "" {
+		return r.PrimaryAsset()
+	}
+	for _, a := range r.Assets {
+		ok, err := path.Match(pattern, a.Name)
+		if err == nil && ok {
 			return a, true
 		}
 	}

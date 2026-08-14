@@ -3,8 +3,7 @@ components:
     {
       id: "rehlds",
       name: "ReHLDS",
-      sources: [{ url: "https://github.com/rehlds/ReHLDS" }],
-      asset_pattern: "*bin*.zip",
+      sources: [{ url: "https://github.com/rehlds/ReHLDS", asset_pattern: "rehlds-bin*.zip" }],
       download_path: "./rehlds_output",
       supported_os: ["linux", "win32"],
       games: ["cstrike"],
@@ -17,8 +16,7 @@ components:
     {
       id: "regamedll",
       name: "ReGameDLL",
-      sources: [{ url: "https://github.com/rehlds/ReGameDLL_CS" }],
-      asset_pattern: "*bin*.zip",
+      sources: [{ url: "https://github.com/rehlds/ReGameDLL_CS", asset_pattern: "regamedll-bin-*.zip" }],
       download_path: "./rehlds_output",
       supported_os: ["linux", "win32"],
       games: ["cstrike"],
@@ -39,8 +37,7 @@ components:
     {
       id: "metamod_r",
       name: "Metamod-R",
-      sources: [{ url: "https://github.com/rehlds/Metamod-R" }],
-      asset_pattern: "*{{ .OS }}*.zip",
+      sources: [{ url: "https://github.com/rehlds/Metamod-R", asset_pattern: "metamod-bin-*.zip" }],
       download_path: "./rehlds_output",
       supported_os: ["linux", "win32"],
       games: ["cstrike", "czero"],
@@ -67,8 +64,7 @@ components:
     {
       id: "reunion",
       name: "ReUnion",
-      sources: [{ url: "https://github.com/rehlds/ReUnion" }],
-      asset_pattern: "*{{ .OS }}*.zip",
+      sources: [{ url: "https://github.com/rehlds/ReUnion", asset_pattern: "reunion-*.zip" }],
       download_path: "./rehlds_output",
       supported_os: ["linux", "win32"],
       games: ["cstrike"],
@@ -160,8 +156,7 @@ components:
     {
       id: "resemiclip",
       name: "ReSemiclip",
-      sources: [{ url: "https://github.com/rehlds/ReSemiclip" }],
-      asset_pattern: "*{{ .OS }}*.zip",
+      sources: [{ url: "https://github.com/rehlds/ReSemiclip", asset_pattern: "resemiclip-*.zip" }],
       download_path: "./rehlds_output",
       supported_os: ["linux", "win32"],
       games: ["cstrike"],
@@ -191,8 +186,7 @@ components:
     {
       id: "rechecker",
       name: "ReChecker",
-      sources: [{ url: "https://github.com/rehlds/ReChecker" }],
-      asset_pattern: "*{{ .OS }}*.zip",
+      sources: [{ url: "https://github.com/rehlds/ReChecker", asset_pattern: "rechecker_*.zip" }],
       download_path: "./rehlds_output",
       supported_os: ["linux", "win32"],
       games: ["cstrike"],
@@ -217,8 +211,7 @@ components:
     {
       id: "reapi",
       name: "ReAPI",
-      sources: [{ url: "https://github.com/rehlds/ReAPI" }],
-      asset_pattern: "*{{ .OS }}*.zip",
+      sources: [{ url: "https://github.com/rehlds/ReAPI", asset_pattern: "reapi-bin-*.zip" }],
       download_path: "./rehlds_output",
       supported_os: ["linux", "win32"],
       games: ["cstrike"],

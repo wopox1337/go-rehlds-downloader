@@ -33,7 +33,6 @@ type componentEntry struct {
 	ID              string                  `json:"id" yaml:"id"`
 	Name            string                  `json:"name" yaml:"name"`
 	Sources         []sourceEntry           `json:"sources" yaml:"sources"`
-	AssetPattern    string                  `json:"asset_pattern,omitempty" yaml:"asset_pattern,omitempty"`
 	Games           []string                `json:"games,omitempty" yaml:"games,omitempty"`
 	Kind            string                  `json:"kind,omitempty" yaml:"kind,omitempty"`
 	SupportedOS     []string                `json:"supported_os,omitempty" yaml:"supported_os,omitempty"`
@@ -57,7 +56,6 @@ func NewCatalog() (port.ComponentCatalog, error) {
 		c := entity.Component{
 			ID:             entry.ID,
 			Name:           entry.Name,
-			AssetPattern:   entry.AssetPattern,
 			Games:          entry.Games,
 			Kind:           entity.ComponentKind(entry.Kind),
 			DownloadPath:   entry.DownloadPath,

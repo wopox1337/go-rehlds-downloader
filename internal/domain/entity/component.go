@@ -1,6 +1,11 @@
 package entity
 
-import "strings"
+import (
+	"bytes"
+	"fmt"
+	"strings"
+	"text/template"
+)
 
 // ComponentKind represents classification of a component.
 type ComponentKind string
@@ -64,12 +69,33 @@ func SourceKeyFor(componentID string, src ComponentSource) string {
 	return componentID + ":" + label
 }
 
+// RenderAssetPattern fills the OS template variable ({{ .OS }}) of the
+// source's asset_pattern. The source's own OS wins when set; otherwise the
+// run's target OS is used. Returns an empty string when no pattern is set.
+func (s ComponentSource) RenderAssetPattern(targetOS OS) (string, error) {
+	if s.AssetPattern == "" {
+		return "", nil
+	}
+	osName := targetOS
+	if s.OS != "" {
+		osName = s.OS
+	}
+	tmpl, err := template.New("asset_pattern").Parse(s.AssetPattern)
+	if err != nil {
+		return "", fmt.Errorf("parse asset pattern %q: %w", s.AssetPattern, err)
+	}
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, struct{ OS string }{OS: string(osName)}); err != nil {
+		return "", fmt.Errorf("execute asset pattern %q: %w", s.AssetPattern, err)
+	}
+	return buf.String(), nil
+}
+
 // Component describes a downloadable ReHLDS ecosystem package.
 type Component struct {
 	ID              string            `json:"id" yaml:"id"`
 	Name            string            `json:"name" yaml:"name"`
 	Sources         []ComponentSource `json:"sources" yaml:"sources"`
-	AssetPattern    string            `json:"asset_pattern,omitempty" yaml:"asset_pattern,omitempty"`
 	Games           []string          `json:"games,omitempty" yaml:"games,omitempty"`
 	Kind            ComponentKind     `json:"kind,omitempty" yaml:"kind,omitempty"`
 	SupportedOS     []OS              `json:"supported_os,omitempty" yaml:"supported_os,omitempty"`

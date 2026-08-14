@@ -59,3 +59,46 @@ func TestRelease_PrimaryAsset_NotFound(t *testing.T) {
 		t.Fatal("expected no primary asset")
 	}
 }
+
+func TestRelease_SelectAsset_GlobMatch(t *testing.T) {
+	release := Release{
+		TagName: "latest",
+		Assets: []Asset{
+			{Name: "metamod-linux-1.4.zip", Size: 100},
+			{Name: "metamod-win32-1.4.zip", Size: 200},
+			{Name: "metamod-1.4.zip.asc", Size: 1},
+		},
+	}
+	asset, ok := release.SelectAsset("*linux*.zip")
+	if !ok {
+		t.Fatal("expected a match")
+	}
+	if asset.Name != "metamod-linux-1.4.zip" {
+		t.Fatalf("unexpected asset: %s", asset.Name)
+	}
+}
+
+func TestRelease_SelectAsset_NoMatch(t *testing.T) {
+	release := Release{
+		Assets: []Asset{{Name: "metamod-linux-1.4.zip"}},
+	}
+	if _, ok := release.SelectAsset("*win32*.zip"); ok {
+		t.Fatal("expected no match")
+	}
+}
+
+func TestRelease_SelectAsset_EmptyPatternFallsBackToPrimary(t *testing.T) {
+	release := Release{
+		Assets: []Asset{
+			{Name: "rehlds-dbg-3.15.0.896.7z", Size: 200},
+			{Name: "rehlds-bin-3.15.0.896.zip", Size: 100},
+		},
+	}
+	asset, ok := release.SelectAsset("")
+	if !ok {
+		t.Fatal("expected primary asset fallback")
+	}
+	if asset.Name != "rehlds-bin-3.15.0.896.zip" {
+		t.Fatalf("unexpected asset: %s", asset.Name)
+	}
+}

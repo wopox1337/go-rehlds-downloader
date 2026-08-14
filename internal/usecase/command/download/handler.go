@@ -92,10 +92,16 @@ func (h *Handler) downloadSource(ctx context.Context, component entity.Component
 	ar.Release = release
 	slog.Debug("release resolved", "component", component.ID, "source", sourceID, "tag", release.TagName, "assets", release.Assets)
 
-	asset, ok := release.PrimaryAsset()
+	pattern, err := src.RenderAssetPattern(cmd.TargetOS)
+	if err != nil {
+		slog.Error("asset pattern render failed", "component", component.ID, "source", sourceID, "error", err)
+		ar.Err = err
+		return ar
+	}
+	asset, ok := release.SelectAsset(pattern)
 	if !ok {
 		err := fmt.Errorf("no binary zip asset found in release %s", release.TagName)
-		slog.Error("no binary zip asset in release", "component", component.ID, "source", sourceID, "tag", release.TagName)
+		slog.Error("no binary zip asset in release", "component", component.ID, "source", sourceID, "tag", release.TagName, "pattern", pattern)
 		ar.Err = err
 		return ar
 	}

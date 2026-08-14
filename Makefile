@@ -14,7 +14,7 @@ build:
 	CGO_ENABLED=0 go build $(GOFLAGS) -o $(BINARY) $(CMD)
 
 run: build
-	./$(BINARY)
+	./$(BINARY) $(ARGS)
 
 cli: build
 	./$(BINARY) --all

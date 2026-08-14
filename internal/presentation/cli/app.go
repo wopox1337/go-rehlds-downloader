@@ -5,7 +5,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log/slog"
 	"strings"
 	"time"
@@ -85,6 +84,7 @@ Environment:
 	cmd.SetHelpFunc(func(c *cobra.Command, _ []string) {
 		fmt.Fprint(c.OutOrStdout(), renderHelp(c))
 	})
+	cmd.SetVersionTemplate(renderVersion(cmd.Name(), Version))
 
 	cmd.AddCommand(
 		&cobra.Command{
@@ -92,7 +92,7 @@ Environment:
 			Short: "Print the version and exit",
 			Args:  cobra.NoArgs,
 			Run: func(c *cobra.Command, _ []string) {
-				fmt.Fprintf(c.OutOrStdout(), "%s version %s\n", c.Root().Name(), Version)
+				fmt.Fprint(c.OutOrStdout(), renderVersion(c.Root().Name(), Version))
 			},
 		},
 	)
@@ -140,7 +140,7 @@ func Run(ctx context.Context, application *app.Application, cmd *cobra.Command) 
 	if list {
 		components := application.Catalog.Handle(listcomponents.Query{})
 		slog.Info("listing components", "count", len(components))
-		printComponents(out, components)
+		printComponents(out, cmd.Root().Name(), components)
 		return 0
 	}
 
@@ -279,16 +279,6 @@ func applyOutputPath(components []entity.Component, output string) []entity.Comp
 		out[i] = c
 	}
 	return out
-}
-
-func printComponents(w io.Writer, components []entity.Component) {
-	for _, c := range components {
-		source := ""
-		if len(c.Sources) > 0 {
-			source = c.Sources[0].URL
-		}
-		fmt.Fprintf(w, "%-12s %-14s %s\n", c.ID, c.Name, source)
-	}
 }
 
 // formatBytes renders a byte count with a human-friendly binary unit.

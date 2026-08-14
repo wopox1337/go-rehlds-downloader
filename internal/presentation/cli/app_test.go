@@ -186,8 +186,10 @@ func TestVersionCommand(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("version command should not error, got %v", err)
 	}
-	if !strings.Contains(buf.String(), "version") {
-		t.Errorf("version output missing 'version': %q", buf.String())
+	for _, want := range []string{"ReHLDS Downloader", "version", Version} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("version output missing %q: %q", want, buf.String())
+		}
 	}
 }
 
@@ -305,10 +307,17 @@ func TestRunList(t *testing.T) {
 	if code != 0 {
 		t.Errorf("--list exit code = %d, want 0", code)
 	}
-	for _, want := range []string{"rehlds", "regamedll", "reapi", "amxmodx"} {
+	for _, want := range []string{"Available components", "ID", "PLATFORMS", "ARCHIVES", "rehlds", "regamedll", "reapi", "amxmodx", "--component rehlds,reapi"} {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("--list output missing %q:\n%s", want, buf.String())
 		}
+	}
+}
+
+func TestComponentPlatforms(t *testing.T) {
+	got := componentPlatforms([]entity.OS{entity.OSLinux, entity.OSWin32})
+	if got != "Linux, Windows" {
+		t.Errorf("componentPlatforms() = %q, want Linux, Windows", got)
 	}
 }
 

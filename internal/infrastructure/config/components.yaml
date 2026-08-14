@@ -55,21 +55,20 @@ components:
       download_path: "./rehlds_output",
       supported_os: ["linux", "win32"],
       games: ["cstrike"],
-      install_mappings:
-        [{ from: "cstrike/*", to: "{{ .GameDir }}/" }],
+      install_mappings: [{ from: "cstrike/*", to: "{{ .GameDir }}/" }],
       config_patches:
         [
           {
             file: "{{ .GameDir }}/game_init.cfg",
             action: "replace_or_add",
             key: "bot_enable",
-            value: "1",
+            value: '"1"',
           },
           {
             file: "{{ .GameDir }}/game_init.cfg",
             action: "replace_or_add",
             key: "hostage_ai_enable",
-            value: "1",
+            value: '"1"',
           },
         ],
     },

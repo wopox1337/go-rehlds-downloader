@@ -292,7 +292,7 @@ Example of a multi-source component:
 | `--refresh` | Force fresh GitHub resolution, ignoring the cache |
 | `--rate-limit rate` | Throttle downloads to bytes/s (e.g. `500k`, `2m`) |
 | `--delete-archives` | Remove downloaded archive files after install |
-| `-h`, `--help` | Show help |
+| `-?`, `--help` | Show help |
 | `-v`, `--version` | Show version |
 
 Commands:
@@ -303,6 +303,44 @@ Flag parsing is handled by [Cobra](https://github.com/spf13/cobra): unknown
 flags and stray positional arguments are rejected with a message plus a
 `Run 'go-rehlds-downloader --help' for usage.` hint, and shell completion
 scripts can be generated with `go-rehlds-downloader completion bash|zsh|fish|powershell`.
+
+> **`-?` in zsh**: zsh treats `?` as a glob character, so a bare `-?` fails with
+> `no matches found: -?`. Quote it (`go-rehlds-downloader '-?'`) or use
+> `--help` (or the `help` command) instead. Bash and fish accept it unquoted.
+
+### Shell completion
+
+The `completion` command prints a completion script to stdout; it does not
+install anything by itself. Installation differs per shell:
+
+```sh
+# bash
+go-rehlds-downloader completion bash > /etc/bash_completion.d/go-rehlds-downloader
+
+# zsh (needs the script on fpath; the example uses ~/.zfunc)
+mkdir -p ~/.zfunc
+go-rehlds-downloader completion zsh > ~/.zfunc/_go-rehlds-downloader
+# then add "fpath=(~/.zfunc \$fpath)" to ~/.zshrc and reload: compinit
+
+# fish
+go-rehlds-downloader completion fish > ~/.config/fish/completions/go-rehlds-downloader.fish
+```
+
+> **fish (workaround until native packages exist):** fish resolves completion
+> scripts only for commands that are on `PATH`. While the binary lives in
+> `./bin/`, tab-completion does not work when it is invoked as
+> `./bin/go-rehlds-downloader`. Until the project ships proper packages
+> (winget / Homebrew), install a symlink into a `PATH` directory:
+>
+> ```sh
+> ln -sf "$PWD/bin/go-rehlds-downloader" /opt/homebrew/bin/go-rehlds-downloader
+> ```
+>
+> Then start a new fish session and use the bare name `go-rehlds-downloader -`
+> followed by `Tab`. The symlink points at the built binary, so it keeps
+> working across rebuilds; re-create it after `make clean` (which removes
+> `bin/`). Once release packaging exists, the installers will place the binary
+> in `PATH` and this workaround becomes unnecessary.
 
 ### Environment variables
 

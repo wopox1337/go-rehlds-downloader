@@ -8,6 +8,7 @@ builds:
     main: ./cmd/downloader
     ldflags:
       - -s -w
+      - -X github.com/wopox1337/golang-rehlds-downloader/internal/presentation/cli.Version={{ .Version }}
     goos:
       - linux
       - windows

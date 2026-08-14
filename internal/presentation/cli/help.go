@@ -84,11 +84,35 @@ func renderHelp(cmd *cobra.Command) string {
 		b.WriteString("\n\n")
 	}
 
+	if cmd.HasAvailableSubCommands() {
+		b.WriteString(helpSectionStyle.Render("Commands:"))
+		b.WriteString("\n")
+		b.WriteString(styleCommands(cmd))
+		b.WriteString("\n\n")
+	}
+
 	b.WriteString(helpSectionStyle.Render("Flags:"))
 	b.WriteString("\n")
 	b.WriteString(styleFlagUsages(cmd.Flags().FlagUsages()))
 
 	return b.String()
+}
+
+// styleCommands lists the available subcommands (completion, help, version)
+// with the command names highlighted like flags.
+func styleCommands(cmd *cobra.Command) string {
+	var b strings.Builder
+	for _, sub := range cmd.Commands() {
+		if !sub.IsAvailableCommand() && sub.Name() != "help" {
+			continue
+		}
+		b.WriteString("  ")
+		b.WriteString(helpFlagStyle.Render(sub.Name()))
+		b.WriteString(strings.Repeat(" ", 13-len(sub.Name())))
+		b.WriteString(sub.Short)
+		b.WriteString("\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
 // styleExample renders example command lines as shell prompts with the program

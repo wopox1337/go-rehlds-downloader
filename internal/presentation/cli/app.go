@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/app"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
@@ -23,8 +24,9 @@ import (
 // composition root so presentation stays free of infrastructure imports.
 func NewRootCommand(run func(cmd *cobra.Command, args []string) int) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "go-rehlds-downloader",
-		Short: "ReHLDS Downloader",
+		Use:     "go-rehlds-downloader",
+		Short:   "ReHLDS Downloader",
+		Version: Version,
 		Long: `Downloads the latest binary releases of the ReHLDS ecosystem components
 (ReHLDS, ReGameDLL, Metamod-R, ReAPI, ReSemiclip, ReUnion, ReChecker,
 AMX Mod X) from GitHub into ./rehlds_output/.
@@ -54,22 +56,25 @@ Environment:
 	}
 
 	flags := cmd.Flags()
-	flags.Bool("all", false, "download all components")
-	flags.String("component", "", "comma-separated component ids (e.g. rehlds,reapi)")
-	flags.String("os", "", `target OS: linux, win32 ("windows" also accepted); empty = every OS`)
-	flags.String("output", "", "override download directory")
-	flags.Bool("list", false, "list available components")
-	flags.Bool("delete-archives", false, "remove downloaded archive files after installing into dist/")
+	flags.BoolP("all", "a", false, "download all components")
+	flags.StringP("component", "c", "", "comma-separated component ids (e.g. rehlds,reapi)")
+	flags.StringP("os", "O", "", `target OS: linux, win32 ("windows" also accepted); empty = every OS`)
+	flags.StringP("output", "o", "", "override download directory")
+	flags.BoolP("list", "l", false, "list available components")
+	flags.BoolP("delete-archives", "d", false, "remove downloaded archive files after installing into dist/")
+	// The help flag is registered with "-?" as shorthand so cobra does not add
+	// its default "-h, --help" (which would look redundant next to "-?").
+	flags.BoolP("help", "?", false, "help for go-rehlds-downloader")
 	// Startup flags are declared here too so --help stays truthful; the
 	// composition root reads their values before wiring logging and the
 	// application graph.
 	flags.String("log-level", "", "log level (debug, info, warn, error); applied at startup")
 	flags.Duration("cache-ttl", 0, "release cache freshness window (e.g. 1h, 30m); applied at startup")
-	flags.Bool("refresh", false, "force fresh GitHub resolution, ignoring the cache; applied at startup")
+	flags.BoolP("refresh", "r", false, "force fresh GitHub resolution, ignoring the cache; applied at startup")
 	flags.String("rate-limit", "", "throttle downloads to bytes/s (e.g. 500k, 2m); applied at startup")
 
 	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
-		if errors.Is(err, flag.ErrHelp) {
+		if errors.Is(err, flag.ErrHelp) || errors.Is(err, pflag.ErrHelp) {
 			return err
 		}
 		printCmdError(c, err.Error())
@@ -80,8 +85,23 @@ Environment:
 		fmt.Fprint(c.OutOrStdout(), renderHelp(c))
 	})
 
+	cmd.AddCommand(
+		&cobra.Command{
+			Use:   "version",
+			Short: "Print the version and exit",
+			Args:  cobra.NoArgs,
+			Run: func(c *cobra.Command, _ []string) {
+				fmt.Fprintf(c.OutOrStdout(), "%s version %s\n", c.Root().Name(), Version)
+			},
+		},
+	)
+
 	return cmd
 }
+
+// Version is the build version, injected at build time via ldflags
+// (-X github.com/wopox1337/golang-rehlds-downloader/internal/presentation/cli.Version=...).
+var Version = "dev"
 
 // ExitError carries a non-zero process exit code produced by the CLI run so
 // the composition root can propagate it out of main.

@@ -118,6 +118,63 @@ func TestHelpDoesNotRun(t *testing.T) {
 	}
 }
 
+func TestVersionCommand(t *testing.T) {
+	cmd := NewRootCommand(func(*cobra.Command, []string) int {
+		t.Fatal("runner must not run for the version command")
+		return 0
+	})
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+	cmd.SetArgs([]string{"version"})
+
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("version command should not error, got %v", err)
+	}
+	if !strings.Contains(buf.String(), "version") {
+		t.Errorf("version output missing 'version': %q", buf.String())
+	}
+}
+
+func TestHelpQuestionFlag(t *testing.T) {
+	cmd := NewRootCommand(func(*cobra.Command, []string) int {
+		t.Fatal("runner must not run for -?")
+		return 0
+	})
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+	cmd.SetArgs([]string{"-?"})
+
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("-? should not error, got %v", err)
+	}
+	if !strings.Contains(buf.String(), "Usage:") {
+		t.Errorf("-? output missing Usage section:\n%s", buf.String())
+	}
+	if !strings.Contains(buf.String(), "-?, --help") {
+		t.Errorf("-? help output missing the -?, --help flag line:\n%s", buf.String())
+	}
+	if strings.Contains(buf.String(), "-h, --help") {
+		t.Errorf("-? help output must not contain the old -h shorthand:\n%s", buf.String())
+	}
+}
+
+func TestVersionFlag(t *testing.T) {
+	cmd := NewRootCommand(func(*cobra.Command, []string) int {
+		t.Fatal("runner must not run for --version")
+		return 0
+	})
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+	cmd.SetArgs([]string{"--version"})
+
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("--version should not error, got %v", err)
+	}
+	if !strings.Contains(buf.String(), Version) {
+		t.Errorf("--version output missing %q: %q", Version, buf.String())
+	}
+}
+
 func TestUnknownFlagReportsUsageError(t *testing.T) {
 	cmd := NewRootCommand(func(*cobra.Command, []string) int {
 		t.Fatal("runner must not run for an unknown flag")

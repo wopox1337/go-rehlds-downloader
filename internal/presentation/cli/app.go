@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"runtime"
 	"strings"
 	"time"
 
@@ -24,6 +23,7 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 
 	all := fs.Bool("all", false, "download all components")
 	componentsFlag := fs.String("component", "", "comma-separated component ids (e.g. rehlds,reapi)")
+	targetOSFlag := fs.String("os", "", "target OS: linux, win32 (\"windows\" also accepted); empty = every OS")
 	output := fs.String("output", "", "override download directory")
 	deleteArchives := fs.Bool("delete-archives", false, "remove downloaded archive files after installing into dist/")
 	list := fs.Bool("list", false, "list available components")
@@ -51,6 +51,13 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 		return 0
 	}
 
+	targetOS, err := parseTargetOS(*targetOSFlag)
+	if err != nil {
+		slog.Error("invalid target OS", "error", err)
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 2
+	}
+
 	selected, err := resolveComponents(application, *all, *componentsFlag)
 	if err != nil {
 		slog.Error("resolve components failed", "error", err)
@@ -68,7 +75,11 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 	for _, c := range selected {
 		ids = append(ids, c.ID)
 	}
-	slog.Info("starting download run", "components", strings.Join(ids, ","))
+	osLog := string(targetOS)
+	if osLog == "" {
+		osLog = "all"
+	}
+	slog.Info("starting download run", "components", strings.Join(ids, ","), "target_os", osLog)
 
 	reporter := func(sourceID string, downloaded, total int64, status string) {
 		// Print ephemeral progress on stderr using a carriage return so the
@@ -95,7 +106,7 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 	start := time.Now()
 	results, err := application.Download.Handle(ctx, download.Command{
 		Components:     selected,
-		TargetOS:       entity.OS(runtime.GOOS),
+		TargetOS:       targetOS,
 		Reporter:       reporter,
 		DeleteArchives: *deleteArchives,
 	})
@@ -156,6 +167,22 @@ func anyFailed(results []download.Result) bool {
 		}
 	}
 	return false
+}
+
+// parseTargetOS validates the --os flag value. An empty value means "download
+// every OS"; "windows" is accepted as an alias for the canonical "win32".
+func parseTargetOS(raw string) (entity.OS, error) {
+	raw = strings.TrimSpace(strings.ToLower(raw))
+	switch raw {
+	case "":
+		return "", nil
+	case "linux":
+		return entity.OSLinux, nil
+	case "win32", "windows":
+		return entity.OSWin32, nil
+	default:
+		return "", fmt.Errorf("unknown OS %q: use linux or win32 (or leave empty for every OS)", raw)
+	}
 }
 
 func resolveComponents(application *app.Application, all bool, componentsFlag string) ([]entity.Component, error) {
@@ -222,6 +249,7 @@ func printHelp(w io.Writer) {
 	fmt.Fprintln(w, "Flags:")
 	fmt.Fprintln(w, "  --all                  Download all components")
 	fmt.Fprintln(w, "  --component ids        Comma-separated component ids")
+	fmt.Fprintln(w, "  --os os                Target OS: linux, win32 (empty = every OS)")
 	fmt.Fprintln(w, "  --output path          Override download directory")
 	fmt.Fprintln(w, "  --list                 List available components")
 	fmt.Fprintln(w, "  --log-level level      Log level: debug, info, warn, error")
@@ -240,6 +268,7 @@ func printHelp(w io.Writer) {
 	fmt.Fprintln(w, "All logs are written to downloader.log (truncated on each run).")
 	fmt.Fprintln(w, "Examples:")
 	fmt.Fprintln(w, "  downloader --all")
+	fmt.Fprintln(w, "  downloader --all --os linux")
 	fmt.Fprintln(w, "  downloader --component rehlds,reapi --output ./server")
 }
 

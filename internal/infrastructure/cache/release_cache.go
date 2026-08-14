@@ -111,7 +111,7 @@ func (c *ReleaseCache) GetLatestRelease(ctx context.Context, component entity.Co
 }
 
 // cacheKey derives a stable cache key for a component+source pair so
-// multi-source components (e.g. linux vs windows builds) do not collide.
+// multi-source components (e.g. linux vs win32 builds) do not collide.
 func cacheKey(component entity.Component, source entity.ComponentSource) string {
 	if source.URL != "" {
 		return component.ID + "|" + source.URL

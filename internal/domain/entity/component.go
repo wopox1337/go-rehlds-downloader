@@ -10,8 +10,8 @@ type OS string
 
 // Supported target operating systems.
 const (
-	OSLinux   OS = "linux"
-	OSWindows OS = "windows"
+	OSLinux OS = "linux"
+	OSWin32 OS = "win32"
 )
 
 // InstallMapping describes how files from an archive should be mapped into target filesystem.
@@ -114,7 +114,7 @@ func (c Component) EffectiveOS(currentOS OS) OS {
 // install mappings and config patches.
 type BuildContext struct {
 	TargetGame string // e.g. "cstrike"
-	TargetOS   OS     // "linux" | "windows"
+	TargetOS   OS     // "linux" | "win32"
 	TargetDir  string // Root path of the target server (absolute or relative)
 	GameDir    string // Resolved game directory under TargetDir, e.g. "cstrike"
 }

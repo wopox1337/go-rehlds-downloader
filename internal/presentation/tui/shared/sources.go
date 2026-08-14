@@ -50,8 +50,10 @@ func ActiveSourceRows(components []entity.Component, targetOS entity.OS) []Sourc
 // platform is not among the supported targets (e.g. testing on darwin).
 func EffectiveTargetOS() entity.OS {
 	switch runtime.GOOS {
-	case "linux", "windows":
-		return entity.OS(runtime.GOOS)
+	case "linux":
+		return entity.OSLinux
+	case "windows":
+		return entity.OSWin32
 	default:
 		return entity.OSLinux
 	}

@@ -48,14 +48,14 @@ func TestComponent_ActiveSources(t *testing.T) {
 			Sources: []ComponentSource{
 				{OS: OSLinux, Variant: "base", URL: "l1"},
 				{OS: OSLinux, Variant: "cstrike", URL: "l2"},
-				{OS: OSWindows, Variant: "base", URL: "l3"},
+				{OS: OSWin32, Variant: "base", URL: "l3"},
 			},
 		}
 		linux := c.ActiveSources(OSLinux)
 		if len(linux) != 2 || linux[1].URL != "l2" {
 			t.Fatalf("ActiveSources(linux) = %v, want 2 linux sources", linux)
 		}
-		windows := c.ActiveSources(OSWindows)
+		windows := c.ActiveSources(OSWin32)
 		if len(windows) != 1 || windows[0].URL != "l3" {
 			t.Fatalf("ActiveSources(windows) = %v, want 1 windows source", windows)
 		}
@@ -67,7 +67,7 @@ func TestComponent_ActiveSources(t *testing.T) {
 }
 
 func TestComponent_EffectiveOS(t *testing.T) {
-	c := Component{SupportedOS: []OS{OSLinux, OSWindows}}
+	c := Component{SupportedOS: []OS{OSLinux, OSWin32}}
 	if got := c.EffectiveOS(OSLinux); got != OSLinux {
 		t.Errorf("EffectiveOS(linux) = %q, want linux", got)
 	}

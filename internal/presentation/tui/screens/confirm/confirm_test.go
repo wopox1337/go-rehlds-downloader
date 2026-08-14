@@ -20,7 +20,7 @@ func newTestModel(t *testing.T) Model {
 		t.Fatalf("app.New: %v", err)
 	}
 	components := a.Catalog.Handle(listcomponents.Query{})
-	m := New(context.Background(), a.GetRelease, components, map[int]bool{0: true, 2: true}, a.DefaultOutPath)
+	m := New(context.Background(), a.GetRelease, components, map[int]bool{0: true, 2: true}, a.DefaultOutPath, shared.EffectiveTargetOS())
 	m.width = 100
 	m.height = 30
 	m.help.Width = 100
@@ -184,6 +184,30 @@ func TestConfirmEnterStartsDownload(t *testing.T) {
 	}
 	if len(msg.Components) != 2 {
 		t.Errorf("Components len = %d, want 2", len(msg.Components))
+	}
+}
+
+// TestConfirmTargetOSForwarded verifies the chosen target OS is carried into
+// DownloadRequestedMsg so the download screen filters sources accordingly.
+func TestConfirmTargetOSForwarded(t *testing.T) {
+	m := newTestModel(t)
+	m.targetOS = entity.OSWin32
+	mm, _ := m.Update(releasesResolvedMsg{
+		releases: map[string]entity.Release{m.components[0].ID: {TagName: "1.0.0"}},
+		err:      nil,
+	})
+	m = mm.(Model)
+
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("Update(Enter) returned nil cmd after resolution")
+	}
+	msg, ok := cmd().(shared.DownloadRequestedMsg)
+	if !ok {
+		t.Fatalf("cmd() = %T, want shared.DownloadRequestedMsg", cmd())
+	}
+	if msg.TargetOS != entity.OSWin32 {
+		t.Errorf("DownloadRequestedMsg.TargetOS = %q, want win32", msg.TargetOS)
 	}
 }
 

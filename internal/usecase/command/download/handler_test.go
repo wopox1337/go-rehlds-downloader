@@ -44,6 +44,7 @@ type fakeInstaller struct {
 	called bool
 	calls  int
 	bc     entity.BuildContext
+	bcs    []entity.BuildContext
 	err    error
 }
 
@@ -51,6 +52,7 @@ func (f *fakeInstaller) ApplyInstallMappings(ctx context.Context, bc entity.Buil
 	f.called = true
 	f.calls++
 	f.bc = bc
+	f.bcs = append(f.bcs, bc)
 	return f.err
 }
 
@@ -208,6 +210,150 @@ func TestHandler_Handle_MultiSourceDownloadsEverySource(t *testing.T) {
 	}
 	if ins.calls != 2 || pat.calls != 2 {
 		t.Errorf("installer/patcher calls = %d/%d, want 2/2", ins.calls, pat.calls)
+	}
+}
+
+// TestHandler_Handle_AllOSDownloadsEverySource verifies an empty TargetOS
+// (the default) downloads every source of every OS and installs each archive
+// with the source's own OS in the build context.
+func TestHandler_Handle_AllOSDownloadsEverySource(t *testing.T) {
+	rel := entity.Release{TagName: "1.10.0", Assets: []entity.Asset{{Name: "amxmodx.zip", Size: 123, BrowserDownloadURL: "http://example.com/amxmodx.zip"}}}
+	repo := &fakeReleaseRepo{release: rel}
+	getRelHandler := getrelease.NewHandler(repo)
+	storage := &fakeStorage{savedPath: "./tmp/amxmodx.zip"}
+	ins := &fakeInstaller{}
+	pat := &fakePatcher{}
+
+	h := NewHandler(getRelHandler, storage, ins, pat)
+
+	comp := entity.Component{
+		ID:           "amxmodx",
+		Name:         "AMX Mod X",
+		DownloadPath: "./out",
+		Sources: []entity.ComponentSource{
+			{OS: entity.OSLinux, Variant: "base", URL: "https://example.com/base-linux"},
+			{OS: entity.OSLinux, Variant: "cstrike", URL: "https://example.com/cstrike-linux"},
+			{OS: entity.OSWin32, Variant: "base", URL: "https://example.com/base-win32"},
+			{OS: entity.OSWin32, Variant: "cstrike", URL: "https://example.com/cstrike-win32"},
+		},
+	}
+	cmd := Command{Components: []entity.Component{comp}}
+
+	results, err := h.Handle(context.Background(), cmd)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(results) != 1 {
+		t.Fatalf("expected 1 result, got %d", len(results))
+	}
+	res := results[0]
+	if len(res.Archives) != 4 {
+		t.Fatalf("expected 4 archive results for all-OS mode, got %d", len(res.Archives))
+	}
+	wantOrder := []string{"linux:base", "linux:cstrike", "win32:base", "win32:cstrike"}
+	for i, want := range wantOrder {
+		if got := res.Archives[i].Source.Label(); got != want {
+			t.Errorf("archives[%d] source = %q, want %q", i, got, want)
+		}
+		if res.Archives[i].Err != nil {
+			t.Errorf("archives[%d] error = %v", i, res.Archives[i].Err)
+		}
+	}
+	if res.Err != nil {
+		t.Errorf("unexpected result error: %v", res.Err)
+	}
+	if ins.calls != 4 || pat.calls != 4 {
+		t.Errorf("installer/patcher calls = %d/%d, want 4/4", ins.calls, pat.calls)
+	}
+	wantOS := []entity.OS{entity.OSLinux, entity.OSLinux, entity.OSWin32, entity.OSWin32}
+	for i, want := range wantOS {
+		if ins.bcs[i].TargetOS != want {
+			t.Errorf("installer[%d] TargetOS = %q, want %q", i, ins.bcs[i].TargetOS, want)
+		}
+	}
+}
+
+// TestHandler_Handle_AllOSInstallsEverySupportedOS verifies that in the
+// default "every OS" mode a single-source component whose archive bundles
+// multiple platforms (e.g. ReGameDLL ships bin/linux32 and bin/win32 inside
+// one zip) is installed once per supported OS so both builds land in dist/.
+func TestHandler_Handle_AllOSInstallsEverySupportedOS(t *testing.T) {
+	rel := entity.Release{TagName: "5.30.0.814", Assets: []entity.Asset{{Name: "regamedll-bin-5.30.0.814.zip", Size: 123, BrowserDownloadURL: "http://example.com/regamedll.zip"}}}
+	repo := &fakeReleaseRepo{release: rel}
+	getRelHandler := getrelease.NewHandler(repo)
+	storage := &fakeStorage{savedPath: "./tmp/regamedll.zip"}
+	ins := &fakeInstaller{}
+	pat := &fakePatcher{}
+
+	h := NewHandler(getRelHandler, storage, ins, pat)
+
+	comp := entity.Component{
+		ID:           "regamedll",
+		Name:         "ReGameDLL",
+		DownloadPath: "./out",
+		Games:        []string{"cstrike"},
+		SupportedOS:  []entity.OS{entity.OSLinux, entity.OSWin32},
+		Sources:      []entity.ComponentSource{{URL: "https://github.com/rehlds/ReGameDLL_CS"}},
+	}
+	cmd := Command{Components: []entity.Component{comp}}
+
+	results, err := h.Handle(context.Background(), cmd)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(results) != 1 || results[0].Err != nil {
+		t.Fatalf("unexpected result error: %v", results[0].Err)
+	}
+	if len(results[0].Archives) != 1 {
+		t.Fatalf("expected 1 archive result, got %d", len(results[0].Archives))
+	}
+	if ins.calls != 2 || pat.calls != 2 {
+		t.Fatalf("installer/patcher calls = %d/%d, want 2/2 for two supported OSes", ins.calls, pat.calls)
+	}
+	wantOS := []entity.OS{entity.OSLinux, entity.OSWin32}
+	for i, want := range wantOS {
+		if ins.bcs[i].TargetOS != want {
+			t.Errorf("installer[%d] TargetOS = %q, want %q", i, ins.bcs[i].TargetOS, want)
+		}
+	}
+}
+
+// TestHandler_Handle_ExplicitTargetOSFiltersSources verifies a concrete
+// TargetOS downloads only the matching sources.
+func TestHandler_Handle_ExplicitTargetOSFiltersSources(t *testing.T) {
+	rel := entity.Release{TagName: "1.10.0", Assets: []entity.Asset{{Name: "amxmodx.zip", Size: 123, BrowserDownloadURL: "http://example.com/amxmodx.zip"}}}
+	repo := &fakeReleaseRepo{release: rel}
+	getRelHandler := getrelease.NewHandler(repo)
+	storage := &fakeStorage{savedPath: "./tmp/amxmodx.zip"}
+	ins := &fakeInstaller{}
+	pat := &fakePatcher{}
+
+	h := NewHandler(getRelHandler, storage, ins, pat)
+
+	comp := entity.Component{
+		ID:           "amxmodx",
+		Name:         "AMX Mod X",
+		DownloadPath: "./out",
+		Sources: []entity.ComponentSource{
+			{OS: entity.OSLinux, Variant: "base", URL: "https://example.com/base-linux"},
+			{OS: entity.OSWin32, Variant: "base", URL: "https://example.com/base-win32"},
+		},
+	}
+	cmd := Command{Components: []entity.Component{comp}, TargetOS: entity.OSWin32}
+
+	results, err := h.Handle(context.Background(), cmd)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	res := results[0]
+	if len(res.Archives) != 1 {
+		t.Fatalf("expected 1 archive result for TargetOS win32, got %d", len(res.Archives))
+	}
+	if res.Archives[0].Source.Label() != "win32:base" {
+		t.Errorf("archive source = %q, want win32:base", res.Archives[0].Source.Label())
+	}
+	if ins.bc.TargetOS != entity.OSWin32 {
+		t.Errorf("installer TargetOS = %q, want win32", ins.bc.TargetOS)
 	}
 }
 

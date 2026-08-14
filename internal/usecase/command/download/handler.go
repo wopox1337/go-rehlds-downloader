@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
@@ -29,16 +28,13 @@ func NewHandler(getRelease *getrelease.Handler, storage port.FileStorage, instal
 
 // Handle downloads all components concurrently and returns per-component
 // results. Each component resolves and downloads every active source for the
-// effective target OS; failures are tracked per archive so a partial run still
-// yields useful per-component status.
+// given target OS; an empty TargetOS downloads every source of every OS (the
+// default "download everything" mode). Failures are tracked per archive so a
+// partial run still yields useful per-component status.
 func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 	if len(cmd.Components) == 0 {
 		slog.Warn("download command received no components")
 		return nil, fmt.Errorf("no components selected")
-	}
-
-	if cmd.TargetOS == "" {
-		cmd.TargetOS = entity.OS(runtime.GOOS)
 	}
 
 	results := make([]Result, len(cmd.Components))
@@ -50,10 +46,10 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 		component := comp
 		results[i].Component = component
 		g.Go(func() error {
-			sources := component.ActiveSources(component.EffectiveOS(cmd.TargetOS))
+			sources := component.ActiveSources(cmd.TargetOS)
 			if len(sources) == 0 {
-				err := fmt.Errorf("no active sources for %s (%s)", component.ID, component.EffectiveOS(cmd.TargetOS))
-				slog.Error("component has no active sources", "component", component.ID, "error", err)
+				err := fmt.Errorf("no active sources for %s (%s)", component.ID, displayOS(cmd.TargetOS))
+				slog.Error("component has no active sources", "component", component.ID, "target_os", displayOS(cmd.TargetOS), "error", err)
 				results[i].Err = err
 				return nil
 			}
@@ -119,7 +115,7 @@ func (h *Handler) downloadSource(ctx context.Context, component entity.Component
 	}
 	ar.SavedPath = savedPath
 
-	if err := h.postInstall(ctx, component, asset, savedPath, sourceID, cmd); err != nil {
+	if err := h.postInstall(ctx, component, src, asset, savedPath, sourceID, cmd); err != nil {
 		ar.Err = err
 		return ar
 	}
@@ -136,10 +132,14 @@ func (h *Handler) downloadSource(ctx context.Context, component entity.Component
 
 // postInstall applies install mappings and config patches for a downloaded
 // archive and reports the progress states along the way.
-func (h *Handler) postInstall(ctx context.Context, component entity.Component, asset entity.Asset, savedPath, sourceID string, cmd Command) error {
+func (h *Handler) postInstall(ctx context.Context, component entity.Component, src entity.ComponentSource, asset entity.Asset, savedPath, sourceID string, cmd Command) error {
 	// After download, attempt to apply install mappings and config patches.
 	// TargetDir is the directory where files are installed. By default the
-	// tool assembles the final output inside <download_path>/dist/.
+	// tool assembles the final output inside <download_path>/dist/. An
+	// OS-specific source installs with its own OS; a run without a target OS
+	// (the "download everything" mode) installs every OS the component
+	// declares so single archives that bundle both platforms land all their
+	// builds (e.g. ReGameDLL's bin/linux32 and bin/win32) in dist/.
 	installPath := component.DownloadPath
 	if installPath == "" {
 		installPath = filepath.Dir(savedPath)
@@ -147,49 +147,72 @@ func (h *Handler) postInstall(ctx context.Context, component entity.Component, a
 	if filepath.Base(installPath) != "dist" {
 		installPath = filepath.Join(installPath, "dist")
 	}
-	bc := entity.BuildContext{
-		TargetDir:  installPath,
-		TargetGame: "",
-		TargetOS:   component.EffectiveOS(cmd.TargetOS),
+
+	installOSes := []entity.OS{cmd.TargetOS}
+	if src.OS != "" {
+		installOSes = []entity.OS{src.OS}
 	}
-	if len(component.Games) > 0 {
-		bc.TargetGame = component.Games[0]
+	if installOSes[0] == "" {
+		installOSes = component.SupportedOS
+		if len(installOSes) == 0 {
+			installOSes = []entity.OS{entity.OSLinux}
+		}
 	}
-	bc.GameDir = bc.TargetGame
 
 	if cmd.Reporter != nil {
 		cmd.Reporter(sourceID, asset.Size, asset.Size, "Downloaded")
 	}
 
-	if h.installer != nil {
-		if cmd.Reporter != nil {
-			cmd.Reporter(sourceID, asset.Size, asset.Size, "Installing...")
+	for _, targetOS := range installOSes {
+		bc := entity.BuildContext{
+			TargetDir:  installPath,
+			TargetGame: "",
+			TargetOS:   targetOS,
 		}
-		if err := h.installer.ApplyInstallMappings(ctx, bc, component, savedPath); err != nil {
-			slog.Error("installer failed", "component", component.ID, "source", sourceID, "error", err)
+		if len(component.Games) > 0 {
+			bc.TargetGame = component.Games[0]
+		}
+		bc.GameDir = bc.TargetGame
+
+		if h.installer != nil {
 			if cmd.Reporter != nil {
-				cmd.Reporter(sourceID, asset.Size, asset.Size, "Install failed")
+				cmd.Reporter(sourceID, asset.Size, asset.Size, "Installing...")
 			}
-			return err
-		}
-		if cmd.Reporter != nil {
-			cmd.Reporter(sourceID, asset.Size, asset.Size, "Installed")
-		}
-	}
-	if h.patcher != nil {
-		if cmd.Reporter != nil {
-			cmd.Reporter(sourceID, asset.Size, asset.Size, "Patching...")
-		}
-		if err := h.patcher.ApplyPatches(bc, component); err != nil {
-			slog.Error("patcher failed", "component", component.ID, "source", sourceID, "error", err)
+			if err := h.installer.ApplyInstallMappings(ctx, bc, component, savedPath); err != nil {
+				slog.Error("installer failed", "component", component.ID, "source", sourceID, "target_os", targetOS, "error", err)
+				if cmd.Reporter != nil {
+					cmd.Reporter(sourceID, asset.Size, asset.Size, "Install failed")
+				}
+				return err
+			}
 			if cmd.Reporter != nil {
-				cmd.Reporter(sourceID, asset.Size, asset.Size, "Patch failed")
+				cmd.Reporter(sourceID, asset.Size, asset.Size, "Installed")
 			}
-			return err
 		}
-		if cmd.Reporter != nil {
-			cmd.Reporter(sourceID, asset.Size, asset.Size, "Patched")
+		if h.patcher != nil {
+			if cmd.Reporter != nil {
+				cmd.Reporter(sourceID, asset.Size, asset.Size, "Patching...")
+			}
+			if err := h.patcher.ApplyPatches(bc, component); err != nil {
+				slog.Error("patcher failed", "component", component.ID, "source", sourceID, "target_os", targetOS, "error", err)
+				if cmd.Reporter != nil {
+					cmd.Reporter(sourceID, asset.Size, asset.Size, "Patch failed")
+				}
+				return err
+			}
+			if cmd.Reporter != nil {
+				cmd.Reporter(sourceID, asset.Size, asset.Size, "Patched")
+			}
 		}
 	}
 	return nil
+}
+
+// displayOS renders a target OS for logs and errors; an empty value (the
+// "download everything" mode) is shown as "all".
+func displayOS(os entity.OS) string {
+	if os == "" {
+		return "all"
+	}
+	return string(os)
 }

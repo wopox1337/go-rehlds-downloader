@@ -39,7 +39,7 @@ func TestActiveSourceRows(t *testing.T) {
 			Sources: []entity.ComponentSource{
 				{OS: entity.OSLinux, Variant: "base", URL: "l1"},
 				{OS: entity.OSLinux, Variant: "cstrike", URL: "l2"},
-				{OS: entity.OSWindows, Variant: "base", URL: "l3"},
+				{OS: entity.OSWin32, Variant: "base", URL: "l3"},
 			},
 		},
 	}
@@ -58,20 +58,20 @@ func TestActiveSourceRows(t *testing.T) {
 		t.Errorf("rows[2] key = %q, want amxmodx:linux:cstrike", rows[2].Key())
 	}
 
-	winRows := ActiveSourceRows(components, entity.OSWindows)
+	winRows := ActiveSourceRows(components, entity.OSWin32)
 	if len(winRows) != 2 {
 		t.Fatalf("ActiveSourceRows(windows) len = %d, want 2", len(winRows))
 	}
-	if winRows[1].Key() != "amxmodx:windows:base" {
-		t.Errorf("windows rows[1] key = %q, want amxmodx:windows:base", winRows[1].Key())
+	if winRows[1].Key() != "amxmodx:win32:base" {
+		t.Errorf("win32 rows[1] key = %q, want amxmodx:win32:base", winRows[1].Key())
 	}
 }
 
 func TestEffectiveTargetOS(t *testing.T) {
 	os := EffectiveTargetOS()
 	switch os {
-	case entity.OSLinux, entity.OSWindows:
+	case entity.OSLinux, entity.OSWin32:
 	default:
-		t.Errorf("EffectiveTargetOS() = %q, want linux or windows", os)
+		t.Errorf("EffectiveTargetOS() = %q, want linux or win32", os)
 	}
 }

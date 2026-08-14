@@ -3,8 +3,11 @@ package download
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
@@ -41,11 +44,12 @@ func (f *fakeStorage) DownloadAsset(ctx context.Context, component entity.Compon
 
 // fakeInstaller records calls.
 type fakeInstaller struct {
-	called bool
-	calls  int
-	bc     entity.BuildContext
-	bcs    []entity.BuildContext
-	err    error
+	called  bool
+	calls   int
+	bc      entity.BuildContext
+	bcs     []entity.BuildContext
+	compIDs []string
+	err     error
 }
 
 func (f *fakeInstaller) ApplyInstallMappings(ctx context.Context, bc entity.BuildContext, comp entity.Component, archivePath string) error {
@@ -53,6 +57,7 @@ func (f *fakeInstaller) ApplyInstallMappings(ctx context.Context, bc entity.Buil
 	f.calls++
 	f.bc = bc
 	f.bcs = append(f.bcs, bc)
+	f.compIDs = append(f.compIDs, comp.ID)
 	return f.err
 }
 
@@ -409,5 +414,101 @@ func TestHandler_Handle_DeleteArchivesRemovesDownloadedFile(t *testing.T) {
 			t.Fatalf("failed to stat archive file: %v", err)
 		}
 		t.Fatalf("expected archive file to be removed")
+	}
+}
+
+// gatedStorage blocks DownloadAsset for the given sourceIDs until the gate is
+// closed, simulating a slow download.
+type gatedStorage struct {
+	inner   port.FileStorage
+	blocked map[string]chan struct{}
+}
+
+func (g *gatedStorage) DownloadAsset(ctx context.Context, component entity.Component, asset entity.Asset, sourceID string, reporter port.ProgressReporter) (string, error) {
+	if ch, ok := g.blocked[sourceID]; ok {
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	return g.inner.DownloadAsset(ctx, component, asset, sourceID, reporter)
+}
+
+// notifiedStorage closes a channel the first time DownloadAsset is called.
+type notifiedStorage struct {
+	inner    port.FileStorage
+	notified chan struct{}
+	once     sync.Once
+}
+
+func (n *notifiedStorage) DownloadAsset(ctx context.Context, component entity.Component, asset entity.Asset, sourceID string, reporter port.ProgressReporter) (string, error) {
+	n.once.Do(func() { close(n.notified) })
+	return n.inner.DownloadAsset(ctx, component, asset, sourceID, reporter)
+}
+
+// routerStorage dispatches DownloadAsset per component ID.
+type routerStorage struct {
+	byID map[string]port.FileStorage
+}
+
+func (r *routerStorage) DownloadAsset(ctx context.Context, component entity.Component, asset entity.Asset, sourceID string, reporter port.ProgressReporter) (string, error) {
+	s, ok := r.byID[component.ID]
+	if !ok {
+		return "", fmt.Errorf("no storage for component %s", component.ID)
+	}
+	return s.DownloadAsset(ctx, component, asset, sourceID, reporter)
+}
+
+// TestHandler_Handle_InstallsInComponentOrder verifies install/patch runs in
+// the exact component order given in the command even when a later component
+// downloads faster. The shared dist/ tree must never be mutated while another
+// component is still downloading (e.g. regamedll installs cstrike/game_init.cfg
+// while regamedll_bots patches bot_enable into the same file).
+func TestHandler_Handle_InstallsInComponentOrder(t *testing.T) {
+	rel := entity.Release{TagName: "v1.0.0", Assets: []entity.Asset{{Name: "comp-1.0.zip", Size: 123, BrowserDownloadURL: "http://example.com/comp-1.0.zip"}}}
+	repo := &fakeReleaseRepo{release: rel}
+	getRelHandler := getrelease.NewHandler(repo)
+
+	gate := make(chan struct{})
+	notified := make(chan struct{})
+	storage := &routerStorage{byID: map[string]port.FileStorage{
+		"a": &gatedStorage{inner: &fakeStorage{savedPath: "./tmp/a.zip"}, blocked: map[string]chan struct{}{"a": gate}},
+		"b": &notifiedStorage{inner: &fakeStorage{savedPath: "./tmp/b.zip"}, notified: notified},
+	}}
+	ins := &fakeInstaller{}
+	pat := &fakePatcher{}
+
+	h := NewHandler(getRelHandler, storage, ins, pat)
+
+	compA := entity.Component{ID: "a", Name: "A", Sources: []entity.ComponentSource{{URL: "https://example.com/a"}}, DownloadPath: "./out", Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"}}
+	compB := entity.Component{ID: "b", Name: "B", Sources: []entity.ComponentSource{{URL: "https://example.com/b"}}, DownloadPath: "./out", Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"}}
+	cmd := Command{Components: []entity.Component{compA, compB}}
+
+	resultsCh := make(chan []Result, 1)
+	errCh := make(chan error, 1)
+	go func() {
+		results, err := h.Handle(context.Background(), cmd)
+		resultsCh <- results
+		errCh <- err
+	}()
+
+	// "b" downloads first, but the install/patch phase must still be waiting
+	// for "a" to finish downloading.
+	<-notified
+	if ins.calls != 0 {
+		t.Fatalf("installer ran %d times while a download was still in progress", ins.calls)
+	}
+	close(gate)
+
+	results := <-resultsCh
+	if err := <-errCh; err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(results) != 2 || results[0].Err != nil || results[1].Err != nil {
+		t.Fatalf("unexpected results: %+v", results)
+	}
+	if want := []string{"a", "b"}; !slices.Equal(ins.compIDs, want) {
+		t.Fatalf("install order = %v, want %v", ins.compIDs, want)
 	}
 }

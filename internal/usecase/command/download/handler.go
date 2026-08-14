@@ -26,11 +26,20 @@ func NewHandler(getRelease *getrelease.Handler, storage port.FileStorage, instal
 	return &Handler{getRelease: getRelease, storage: storage, installer: installer, patcher: patcher}
 }
 
-// Handle downloads all components concurrently and returns per-component
-// results. Each component resolves and downloads every active source for the
-// given target OS; an empty TargetOS downloads every source of every OS (the
-// default "download everything" mode). Failures are tracked per archive so a
-// partial run still yields useful per-component status.
+// Handle downloads all selected components and returns per-component results.
+// Each component resolves and downloads every active source for the given
+// target OS; an empty TargetOS downloads every source of every OS (the default
+// "download everything" mode).
+//
+// The run is split into two phases. All downloads run concurrently (network
+// I/O is the slow part); install mappings and config patches are then applied
+// serially, in the exact component order given in the command. This ordering
+// keeps the assembled dist/ tree deterministic: concurrent install/patch would
+// let a faster download clobber a config file a slower one already patched
+// (e.g. ReGameDLL installs cstrike/game_init.cfg while ReGameDLL Bots patches
+// bot_enable into the same file), making repeat runs non-idempotent. Failures
+// are tracked per archive so a partial run still yields useful per-component
+// status.
 func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 	if len(cmd.Components) == 0 {
 		slog.Warn("download command received no components")
@@ -38,13 +47,16 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 	}
 
 	results := make([]Result, len(cmd.Components))
-	g, ctx := errgroup.WithContext(ctx)
+	for i, comp := range cmd.Components {
+		results[i].Component = comp
+	}
 
+	// Phase 1: resolve and download every active source concurrently.
+	g, ctx := errgroup.WithContext(ctx)
 	for idx, comp := range cmd.Components {
 		// capture loop variables
 		i := idx
 		component := comp
-		results[i].Component = component
 		g.Go(func() error {
 			sources := component.ActiveSources(cmd.TargetOS)
 			if len(sources) == 0 {
@@ -72,12 +84,38 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 		return results, err
 	}
 
+	// Phase 2: install and patch each downloaded archive serially, in the order
+	// the components were passed. Downloads only write to per-source archive
+	// files, but install/patch both mutate the shared dist/ tree, so running
+	// this phase concurrently is not idempotent.
+	for i := range results {
+		for j := range results[i].Archives {
+			ar := &results[i].Archives[j]
+			if ar.Err != nil {
+				continue
+			}
+			sourceID := entity.SourceKeyFor(results[i].Component.ID, ar.Source)
+			if err := h.postInstall(ctx, results[i].Component, ar.Source, ar.Asset, ar.SavedPath, sourceID, cmd); err != nil {
+				ar.Err = err
+				results[i].Err = err
+				continue
+			}
+			if cmd.DeleteArchives {
+				if err := os.Remove(ar.SavedPath); err != nil {
+					slog.Error("failed to remove downloaded archive", "component", results[i].Component.ID, "source", sourceID, "path", ar.SavedPath, "error", err)
+					ar.Err = fmt.Errorf("delete downloaded archive %s: %w", ar.SavedPath, err)
+					results[i].Err = ar.Err
+				}
+			}
+		}
+	}
+
 	slog.Info("download run finished", "completed", len(results))
 	return results, nil
 }
 
 // downloadSource resolves and downloads a single source of a component,
-// applying install mappings, config patches and archive cleanup afterwards.
+// returning the saved archive for the later install/patch phase.
 func (h *Handler) downloadSource(ctx context.Context, component entity.Component, src entity.ComponentSource, cmd Command) ArchiveResult {
 	sourceID := entity.SourceKeyFor(component.ID, src)
 	slog.Info("resolving release for component source", "component", component.ID, "source", sourceID)
@@ -120,18 +158,6 @@ func (h *Handler) downloadSource(ctx context.Context, component entity.Component
 		return ar
 	}
 	ar.SavedPath = savedPath
-
-	if err := h.postInstall(ctx, component, src, asset, savedPath, sourceID, cmd); err != nil {
-		ar.Err = err
-		return ar
-	}
-
-	if cmd.DeleteArchives {
-		if err := os.Remove(savedPath); err != nil {
-			slog.Error("failed to remove downloaded archive", "component", component.ID, "source", sourceID, "path", savedPath, "error", err)
-			ar.Err = fmt.Errorf("delete downloaded archive %s: %w", savedPath, err)
-		}
-	}
 
 	return ar
 }

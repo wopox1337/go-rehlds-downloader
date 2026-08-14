@@ -203,6 +203,16 @@ rehlds_output/
     └── ...
 ```
 
+**Processing order.** Archives are downloaded **in parallel**, but install
+mappings and config patches are applied **serially in the order the components
+are given** (the `--component` list order, or catalog order for `--all`/TUI).
+This guarantees a deterministic `dist/` tree: a component that writes a config
+file and a component that patches the same file are processed one after the
+other, so repeat runs always end up in the same state. For example,
+`--component regamedll,regamedll_bots` always installs ReGameDLL first (which
+ships `cstrike/game_init.cfg`) and only then lets ReGameDLL Bots enable
+`bot_enable`/`hostage_ai_enable` in it — never the other way around.
+
 ## Configuration
 
 The component catalog is embedded into the binary via `go:embed` and is
@@ -283,6 +293,11 @@ Example of a multi-source component:
 | `--rate-limit rate` | Throttle downloads to bytes/s (e.g. `500k`, `2m`) |
 | `--delete-archives` | Remove downloaded archive files after install |
 | `-h`, `--help` | Show help |
+| `-v`, `--version` | Show version |
+
+Commands:
+- `version` — print the version and exit
+- `completion bash\|zsh\|fish\|powershell` — generate a shell completion script
 
 Flag parsing is handled by [Cobra](https://github.com/spf13/cobra): unknown
 flags and stray positional arguments are rejected with a message plus a

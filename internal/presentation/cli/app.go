@@ -61,6 +61,7 @@ Environment:
 	flags.StringP("os", "O", "", `target OS: linux, win32 ("windows" also accepted); empty = every OS`)
 	flags.StringP("output", "o", "", "override download directory")
 	flags.BoolP("list", "l", false, "list available components")
+	flags.Bool("export-components", false, "export embedded components.yaml next to the binary and exit")
 	flags.BoolP("delete-archives", "d", false, "remove downloaded archive files after installing into dist/")
 	// The help flag is registered with "-?" as shorthand so cobra does not add
 	// its default "-h, --help" (which would look redundant next to "-?").

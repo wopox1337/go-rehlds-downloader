@@ -215,8 +215,18 @@ ships `cstrike/game_init.cfg`) and only then lets ReGameDLL Bots enable
 
 ## Configuration
 
-The component catalog is embedded into the binary via `go:embed` and is
-loaded from `internal/infrastructure/config/components.yaml`.
+The default component catalog is embedded into the binary via `go:embed` from
+`internal/infrastructure/config/components.yaml`. To customize it without
+rebuilding, export it once and edit the resulting file beside the executable:
+
+```sh
+./go-rehlds-downloader --export-components
+# creates ./components.yaml next to ./go-rehlds-downloader
+```
+
+When a `components.yaml` file exists in the same directory as the executable,
+it takes precedence over the embedded catalog in both TUI and CLI mode. The
+export command never overwrites an existing file, so custom edits are safe.
 
 ```json
 {
@@ -287,6 +297,7 @@ Example of a multi-source component:
 | `--os os` | Target OS: `linux`, `win32` (empty = every OS) |
 | `--output path` | Override the download directory |
 | `--list` | List available components |
+| `--export-components` | Export the embedded `components.yaml` beside the binary and exit |
 | `--log-level level` | Log level: `debug`, `info`, `warn`, `error` |
 | `--cache-ttl duration` | Release cache freshness window (e.g. `1h`, `30m`) |
 | `--refresh` | Force fresh GitHub resolution, ignoring the cache |

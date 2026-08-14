@@ -2,16 +2,21 @@ package config
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 
-	"gopkg.in/yaml.v3"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
+	"gopkg.in/yaml.v3"
 )
 
 //go:embed components.yaml
 var componentsYAML []byte
+
+const externalCatalogFilename = "components.yaml"
 
 type catalog struct {
 	components []entity.Component
@@ -42,10 +47,67 @@ type componentEntry struct {
 	ConfigPatches   []entity.ConfigPatch    `json:"config_patches,omitempty" yaml:"config_patches,omitempty"`
 }
 
-// NewCatalog loads the embedded component registry.
+// NewCatalog loads components.yaml next to the executable when it exists,
+// otherwise it uses the catalog embedded in the binary.
 func NewCatalog() (port.ComponentCatalog, error) {
+	path, err := externalCatalogPath()
+	if err != nil {
+		return nil, fmt.Errorf("resolve external components config path: %w", err)
+	}
+
+	contents, err := os.ReadFile(path)
+	if err == nil {
+		slog.Info("loading external component catalog", "path", path)
+		return newCatalog(contents)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read external components config %q: %w", path, err)
+	}
+
+	slog.Debug("loading embedded component catalog")
+	return newCatalog(componentsYAML)
+}
+
+// ExportEmbeddedCatalog writes the catalog built into the binary next to the
+// executable. It never overwrites an existing user-managed configuration.
+func ExportEmbeddedCatalog() (string, error) {
+	path, err := externalCatalogPath()
+	if err != nil {
+		return "", fmt.Errorf("resolve external components config path: %w", err)
+	}
+	if err := exportEmbeddedCatalogTo(path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+func externalCatalogPath() (string, error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(executable), externalCatalogFilename), nil
+}
+
+func exportEmbeddedCatalogTo(path string) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("components config %q already exists; refusing to overwrite it", path)
+		}
+		return fmt.Errorf("create components config %q: %w", path, err)
+	}
+	defer file.Close()
+
+	if _, err := file.Write(componentsYAML); err != nil {
+		return fmt.Errorf("write components config %q: %w", path, err)
+	}
+	return nil
+}
+
+func newCatalog(contents []byte) (port.ComponentCatalog, error) {
 	var file componentsFile
-	if err := yaml.Unmarshal(componentsYAML, &file); err != nil {
+	if err := yaml.Unmarshal(contents, &file); err != nil {
 		return nil, fmt.Errorf("parse components config: %w", err)
 	}
 

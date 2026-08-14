@@ -49,6 +49,7 @@ func TestNewRootCommandFlags(t *testing.T) {
 		"--os", "linux",
 		"--output", "/tmp/out",
 		"--delete-archives",
+		"--export-components",
 		"--refresh",
 		"--cache-ttl", "30m",
 		"--rate-limit", "500k",
@@ -57,7 +58,7 @@ func TestNewRootCommandFlags(t *testing.T) {
 		t.Fatalf("parse flags: %v", err)
 	}
 
-	wantBool := map[string]bool{"all": true, "delete-archives": true, "refresh": true}
+	wantBool := map[string]bool{"all": true, "delete-archives": true, "export-components": true, "refresh": true}
 	for name, want := range wantBool {
 		got, err := cmd.Flags().GetBool(name)
 		if err != nil {

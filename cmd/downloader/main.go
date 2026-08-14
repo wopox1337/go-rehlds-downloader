@@ -16,6 +16,7 @@ import (
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/app"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/cache"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/config"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/filesystem"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/logging"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/cli"
@@ -92,12 +93,24 @@ func runCLI(ctx context.Context, cancel context.CancelFunc, cmd *cobra.Command) 
 	cacheTTL, _ := cmd.Flags().GetDuration("cache-ttl")
 	refresh, _ := cmd.Flags().GetBool("refresh")
 	rateLimit, _ := cmd.Flags().GetString("rate-limit")
+	exportComponents, _ := cmd.Flags().GetBool("export-components")
 
 	if _, err := logging.Setup(resolveLogLevel(logLevel), logging.DefaultPath); err != nil {
 		fmt.Fprintf(os.Stderr, "failed to init logger: %v\n", err)
 		return 1
 	}
 	slog.Info("downloader started", "mode", "cli")
+	if exportComponents {
+		path, err := config.ExportEmbeddedCatalog()
+		if err != nil {
+			slog.Error("export component catalog failed", "error", err)
+			fmt.Fprintf(cmd.ErrOrStderr(), "failed to export components.yaml: %v\n", err)
+			return 1
+		}
+		slog.Info("embedded component catalog exported", "path", path)
+		fmt.Fprintf(cmd.OutOrStdout(), "Exported components.yaml to %s\n", path)
+		return 0
+	}
 
 	application, err := app.New(app.Options{
 		CacheTTL:             resolveCacheTTL(cacheTTL),

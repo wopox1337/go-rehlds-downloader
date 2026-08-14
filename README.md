@@ -282,7 +282,12 @@ Example of a multi-source component:
 | `--refresh` | Force fresh GitHub resolution, ignoring the cache |
 | `--rate-limit rate` | Throttle downloads to bytes/s (e.g. `500k`, `2m`) |
 | `--delete-archives` | Remove downloaded archive files after install |
-| `--help` | Show help |
+| `-h`, `--help` | Show help |
+
+Flag parsing is handled by [Cobra](https://github.com/spf13/cobra): unknown
+flags and stray positional arguments are rejected with a message plus a
+`Run 'go-rehlds-downloader --help' for usage.` hint, and shell completion
+scripts can be generated with `go-rehlds-downloader completion bash|zsh|fish|powershell`.
 
 ### Environment variables
 
@@ -425,7 +430,7 @@ internal/
   usecase/               — CQS: download command + release/catalog queries
   infrastructure/        — GitHub API client, filesystem, cache, config, logging
   presentation/
-    cli/                 — flag parsing and console mode
+    cli/                 — cobra root command and console mode
     tui/                 — bubbletea interface
 internal/infrastructure/config/components.yaml  — component catalog (source of truth)
 ```

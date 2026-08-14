@@ -30,7 +30,7 @@ internal/
   usecase/                   — CQS: command (download) and queries (getrelease, listcomponents)
   infrastructure/            — adapters: github API client, cache decorator, filesystem storage, config, logging
   presentation/
-    cli/                     — flag parsing and console mode (any CLI arg switches to this mode)
+    cli/                     — cobra root command + console mode (any CLI arg switches to this mode)
     tui/                     — bubbletea router model + screens (The Elm Architecture)
       screens/               — one package per screen: welcome, ostarget, selection, confirm, download, done
       shared/                — styles, keys, geometry, tables, and typed transition messages (msg.go)
@@ -81,5 +81,5 @@ The TUI is the biggest layer; follow these rules when touching it.
 - Build artifacts are git-ignored (`/bin/`, `/dist/`, old `/downloader`); never commit them.
 - Interrupted downloads leave `*.part` files, which are cleaned up on SIGINT/SIGTERM (`CleanupPartFiles` in `internal/infrastructure/filesystem/storage.go`).
 - Do not add `make release`/`make build-<os>` targets to the Makefile: release builds are intentionally handled by GoReleaser only.
-- `--log-level`, `--cache-ttl`, `--refresh`, `--rate-limit`, and `--delete-archives` are applied during startup (in `cmd/downloader/main.go` and `internal/presentation/cli/app.go`); the CLI parser registers them as accepted flags so `--help` output stays truthful.
+- `--log-level`, `--cache-ttl`, `--refresh`, and `--rate-limit` are applied during startup: the cobra root command in `internal/presentation/cli/app.go` declares them (so `--help` stays truthful) and the composition root in `cmd/downloader/main.go` reads the parsed values before wiring logging and the application graph. `--delete-archives` is applied by `cli.Run` itself.
 - The CI workflow (`.github/workflows/ci.yml`) skips runs for docs-only changes (`**/*.md`, `docs/**`, `LICENSE` via `paths-ignore`); do not wait for CI to pass on such commits.

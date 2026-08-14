@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/spf13/cobra"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/app"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/cache"
@@ -24,21 +27,43 @@ func main() {
 }
 
 func run() int {
-	if _, err := logging.Setup(resolveLogLevel(os.Args[1:]), logging.DefaultPath); err != nil {
+	args := os.Args[1:]
+	if len(args) == 0 {
+		return runTUI()
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// CLI mode: any argument or flag → cobra parses and executes it.
+	root := cli.NewRootCommand(func(cmd *cobra.Command, _ []string) int {
+		return runCLI(ctx, cancel, cmd)
+	})
+	root.SetArgs(args)
+
+	if err := root.Execute(); err != nil {
+		var exitErr *cli.ExitError
+		if errors.As(err, &exitErr) {
+			return exitErr.Code
+		}
+		// Flag/usage errors were already reported by cobra to stderr.
+		return 2
+	}
+	return 0
+}
+
+// runTUI starts the interactive interface. It is only reached when the binary
+// is launched without arguments.
+func runTUI() int {
+	if _, err := logging.Setup(resolveLogLevel(""), logging.DefaultPath); err != nil {
 		fmt.Fprintf(os.Stderr, "failed to init logger: %v\n", err)
 		return 1
 	}
-
-	mode := "tui"
-	if len(os.Args) > 1 {
-		mode = "cli"
-	}
-	slog.Info("downloader started", "mode", mode)
+	slog.Info("downloader started", "mode", "tui")
 
 	application, err := app.New(app.Options{
-		CacheTTL:             resolveCacheTTL(os.Args[1:]),
-		ForceRefresh:         hasRefresh(os.Args[1:]),
-		RateLimitBytesPerSec: resolveRateLimit(os.Args[1:]),
+		CacheTTL:             resolveCacheTTL(0),
+		RateLimitBytesPerSec: resolveRateLimit(""),
 	})
 	if err != nil {
 		slog.Error("failed to initialize application", "error", err)
@@ -51,12 +76,6 @@ func run() int {
 
 	setupGracefulShutdown(cancel, application.DefaultOutPath)
 
-	// CLI mode: any arguments or flags → non-interactive execution.
-	if mode == "cli" {
-		return cli.Run(ctx, application, os.Args[1:])
-	}
-
-	// TUI mode: no arguments → interactive interface.
 	if err := tui.Run(ctx, application); err != nil {
 		slog.Error("tui error", "error", err)
 		fmt.Fprintf(os.Stderr, "tui error: %v\n", err)
@@ -66,13 +85,41 @@ func run() int {
 	return 0
 }
 
-// resolveLogLevel picks the log level: an explicit --log-level argument wins,
+// runCLI wires logging and the application graph for a CLI run, then hands the
+// parsed command to the CLI presentation layer.
+func runCLI(ctx context.Context, cancel context.CancelFunc, cmd *cobra.Command) int {
+	logLevel, _ := cmd.Flags().GetString("log-level")
+	cacheTTL, _ := cmd.Flags().GetDuration("cache-ttl")
+	refresh, _ := cmd.Flags().GetBool("refresh")
+	rateLimit, _ := cmd.Flags().GetString("rate-limit")
+
+	if _, err := logging.Setup(resolveLogLevel(logLevel), logging.DefaultPath); err != nil {
+		fmt.Fprintf(os.Stderr, "failed to init logger: %v\n", err)
+		return 1
+	}
+	slog.Info("downloader started", "mode", "cli")
+
+	application, err := app.New(app.Options{
+		CacheTTL:             resolveCacheTTL(cacheTTL),
+		ForceRefresh:         refresh,
+		RateLimitBytesPerSec: resolveRateLimit(rateLimit),
+	})
+	if err != nil {
+		slog.Error("failed to initialize application", "error", err)
+		fmt.Fprintf(os.Stderr, "failed to initialize: %v\n", err)
+		return 1
+	}
+
+	setupGracefulShutdown(cancel, application.DefaultOutPath)
+
+	return cli.Run(ctx, application, cmd)
+}
+
+// resolveLogLevel picks the log level: an explicit --log-level flag wins,
 // otherwise the LOG_LEVEL environment variable, defaulting to info.
-func resolveLogLevel(args []string) string {
-	for _, arg := range args {
-		if v, ok := strings.CutPrefix(arg, "--log-level="); ok {
-			return v
-		}
+func resolveLogLevel(flagValue string) string {
+	if flagValue != "" {
+		return flagValue
 	}
 	if env := os.Getenv("LOG_LEVEL"); env != "" {
 		return env
@@ -81,47 +128,26 @@ func resolveLogLevel(args []string) string {
 }
 
 // resolveCacheTTL picks the release cache freshness window: an explicit
-// --cache-ttl argument wins, otherwise the CACHE_TTL environment variable,
+// --cache-ttl flag wins, otherwise the CACHE_TTL environment variable,
 // defaulting to cache.DefaultTTL.
-func resolveCacheTTL(args []string) time.Duration {
+func resolveCacheTTL(flagValue time.Duration) time.Duration {
+	if flagValue > 0 {
+		return flagValue
+	}
 	if env := os.Getenv("CACHE_TTL"); env != "" {
 		if d, err := time.ParseDuration(env); err == nil && d > 0 {
 			return d
 		}
 		slog.Warn("invalid CACHE_TTL value", "value", env)
 	}
-	for _, arg := range args {
-		if v, ok := strings.CutPrefix(arg, "--cache-ttl="); ok {
-			if d, err := time.ParseDuration(v); err == nil && d > 0 {
-				return d
-			}
-			slog.Warn("invalid --cache-ttl value", "value", v)
-		}
-	}
 	return cache.DefaultTTL
 }
 
-// hasRefresh reports whether --refresh forces fresh release resolution.
-func hasRefresh(args []string) bool {
-	for _, arg := range args {
-		if arg == "--refresh" {
-			return true
-		}
-	}
-	return false
-}
-
 // resolveRateLimit picks the download rate limit in bytes per second: an
-// explicit --rate-limit argument wins, otherwise the RATE_LIMIT environment
+// explicit --rate-limit flag wins, otherwise the RATE_LIMIT environment
 // variable, defaulting to 0 (unlimited).
-func resolveRateLimit(args []string) int64 {
-	raw := ""
-	for _, arg := range args {
-		if v, ok := strings.CutPrefix(arg, "--rate-limit="); ok {
-			raw = v
-			break
-		}
-	}
+func resolveRateLimit(flagValue string) int64 {
+	raw := flagValue
 	if raw == "" {
 		raw = os.Getenv("RATE_LIMIT")
 	}

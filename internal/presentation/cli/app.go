@@ -2,13 +2,15 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"strings"
 	"time"
+
+	"github.com/spf13/cobra"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/app"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
@@ -16,59 +18,129 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/listcomponents"
 )
 
-// Run parses CLI flags and executes the requested command.
-func Run(ctx context.Context, application *app.Application, args []string) int {
-	fs := flag.NewFlagSet("downloader", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
+// NewRootCommand builds the CLI root command. The runner callback receives the
+// fully parsed command and returns a process exit code; it is supplied by the
+// composition root so presentation stays free of infrastructure imports.
+func NewRootCommand(run func(cmd *cobra.Command, args []string) int) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "go-rehlds-downloader",
+		Short: "ReHLDS Downloader",
+		Long: `Downloads the latest binary releases of the ReHLDS ecosystem components
+(ReHLDS, ReGameDLL, Metamod-R, ReAPI, ReSemiclip, ReUnion, ReChecker,
+AMX Mod X) from GitHub into ./rehlds_output/.
 
-	all := fs.Bool("all", false, "download all components")
-	componentsFlag := fs.String("component", "", "comma-separated component ids (e.g. rehlds,reapi)")
-	targetOSFlag := fs.String("os", "", "target OS: linux, win32 (\"windows\" also accepted); empty = every OS")
-	output := fs.String("output", "", "override download directory")
-	deleteArchives := fs.Bool("delete-archives", false, "remove downloaded archive files after installing into dist/")
-	list := fs.Bool("list", false, "list available components")
-	help := fs.Bool("help", false, "show help")
-	logLevel := fs.String("log-level", "", "log level (debug, info, warn, error); already applied at startup")
-	_ = fs.Bool("h", false, "show help")
-	_ = fs.Bool("refresh", false, "force fresh GitHub resolution, ignoring the cache; already applied at startup")
-	_ = fs.String("cache-ttl", "", "release cache freshness window (e.g. 1h, 30m); already applied at startup")
-	_ = fs.String("rate-limit", "", "throttle downloads to bytes/s (e.g. 500k, 2m); already applied at startup")
+All logs go to downloader.log (truncated on each run).
 
-	if err := fs.Parse(args); err != nil {
-		slog.Error("flag parse failed", "args", args)
-		return 2
+Environment:
+  GITHUB_TOKEN   optional GitHub API token (higher rate limits)
+  LOG_LEVEL      log level: debug, info (default), warn, error
+  CACHE_TTL      release cache freshness window (default: 1h)
+  RATE_LIMIT     download rate limit in bytes/s (default: unlimited)`,
+		Example: `  go-rehlds-downloader --all
+  go-rehlds-downloader --all --os linux
+  go-rehlds-downloader --component rehlds,reapi --output ./server
+  go-rehlds-downloader --list`,
+		// Errors are reported by the callbacks below (or by the CLI run
+		// itself); a failed download must not dump the usage text again.
+		SilenceErrors: true,
+		SilenceUsage:  true,
+		Args:          noPositionalArgs,
+		RunE: func(c *cobra.Command, args []string) error {
+			if code := run(c, args); code != 0 {
+				return &ExitError{Code: code}
+			}
+			return nil
+		},
 	}
 
-	if *help || containsHelp(args) {
-		printHelp(os.Stdout)
-		return 0
-	}
+	flags := cmd.Flags()
+	flags.Bool("all", false, "download all components")
+	flags.String("component", "", "comma-separated component ids (e.g. rehlds,reapi)")
+	flags.String("os", "", `target OS: linux, win32 ("windows" also accepted); empty = every OS`)
+	flags.String("output", "", "override download directory")
+	flags.Bool("list", false, "list available components")
+	flags.Bool("delete-archives", false, "remove downloaded archive files after installing into dist/")
+	// Startup flags are declared here too so --help stays truthful; the
+	// composition root reads their values before wiring logging and the
+	// application graph.
+	flags.String("log-level", "", "log level (debug, info, warn, error); applied at startup")
+	flags.Duration("cache-ttl", 0, "release cache freshness window (e.g. 1h, 30m); applied at startup")
+	flags.Bool("refresh", false, "force fresh GitHub resolution, ignoring the cache; applied at startup")
+	flags.String("rate-limit", "", "throttle downloads to bytes/s (e.g. 500k, 2m); applied at startup")
 
-	if *list {
+	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
+		if errors.Is(err, flag.ErrHelp) {
+			return err
+		}
+		printCmdError(c, err.Error())
+		return err
+	})
+
+	cmd.SetHelpFunc(func(c *cobra.Command, _ []string) {
+		fmt.Fprint(c.OutOrStdout(), renderHelp(c))
+	})
+
+	return cmd
+}
+
+// ExitError carries a non-zero process exit code produced by the CLI run so
+// the composition root can propagate it out of main.
+type ExitError struct{ Code int }
+
+func (e *ExitError) Error() string {
+	return fmt.Sprintf("cli run failed with exit code %d", e.Code)
+}
+
+// noPositionalArgs rejects stray positional arguments (e.g. a typo like
+// "downloader all") with a clear message instead of silently ignoring them.
+func noPositionalArgs(cmd *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	err := fmt.Errorf("unknown command %q for %q", args[0], cmd.CommandPath())
+	printCmdError(cmd, err.Error())
+	return err
+}
+
+// Run executes the parsed CLI command against the wired application and
+// returns a process exit code (0 = success).
+func Run(ctx context.Context, application *app.Application, cmd *cobra.Command) int {
+	out := cmd.OutOrStdout()
+	errOut := cmd.ErrOrStderr()
+
+	all, _ := cmd.Flags().GetBool("all")
+	componentsFlag, _ := cmd.Flags().GetString("component")
+	targetOSFlag, _ := cmd.Flags().GetString("os")
+	output, _ := cmd.Flags().GetString("output")
+	list, _ := cmd.Flags().GetBool("list")
+	deleteArchives, _ := cmd.Flags().GetBool("delete-archives")
+	logLevel, _ := cmd.Flags().GetString("log-level")
+
+	if list {
 		components := application.Catalog.Handle(listcomponents.Query{})
 		slog.Info("listing components", "count", len(components))
-		printComponents(os.Stdout, components)
+		printComponents(out, components)
 		return 0
 	}
 
-	targetOS, err := parseTargetOS(*targetOSFlag)
+	targetOS, err := parseTargetOS(targetOSFlag)
 	if err != nil {
 		slog.Error("invalid target OS", "error", err)
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		fmt.Fprintf(errOut, "error: %v\n", err)
 		return 2
 	}
 
-	selected, err := resolveComponents(application, *all, *componentsFlag)
+	selected, err := resolveComponents(application, all, componentsFlag)
 	if err != nil {
 		slog.Error("resolve components failed", "error", err)
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		fmt.Fprintf(errOut, "error: %v\n", err)
 		return 1
 	}
-	slog.Info("components resolved", "count", len(selected), "log_level", *logLevel)
+	slog.Info("components resolved", "count", len(selected), "log_level", logLevel)
 
-	if *output != "" {
-		selected = applyOutputPath(selected, *output)
-		slog.Info("output directory overridden", "path", *output)
+	if output != "" {
+		selected = applyOutputPath(selected, output)
+		slog.Info("output directory overridden", "path", output)
 	}
 
 	ids := make([]string, 0, len(selected))
@@ -87,20 +159,20 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 		// the line to avoid leftover characters from concurrent progress
 		// writers mixing with stdout output.
 		if status != "" {
-			fmt.Fprintf(os.Stderr, "\r[%s] %s\n", sourceID, status)
+			fmt.Fprintf(errOut, "\r[%s] %s\n", sourceID, status)
 			return
 		}
 		if total <= 0 {
-			fmt.Fprintf(os.Stderr, "\r[%s] downloading... %s", sourceID, formatBytes(downloaded))
+			fmt.Fprintf(errOut, "\r[%s] downloading... %s", sourceID, formatBytes(downloaded))
 			return
 		}
 		pct := float64(downloaded) / float64(total) * 100
 		if downloaded < total {
-			fmt.Fprintf(os.Stderr, "\r[%s] %5.1f%% (%s / %s)", sourceID, pct, formatBytes(downloaded), formatBytes(total))
+			fmt.Fprintf(errOut, "\r[%s] %5.1f%% (%s / %s)", sourceID, pct, formatBytes(downloaded), formatBytes(total))
 			return
 		}
 		// Completed: clear the progress line (ANSI ESC to clear to end of line)
-		fmt.Fprint(os.Stderr, "\r\033[K")
+		fmt.Fprint(errOut, "\r\033[K")
 	}
 
 	start := time.Now()
@@ -108,9 +180,9 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 		Components:     selected,
 		TargetOS:       targetOS,
 		Reporter:       reporter,
-		DeleteArchives: *deleteArchives,
+		DeleteArchives: deleteArchives,
 	})
-	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(errOut)
 	elapsed := time.Since(start)
 
 	if err != nil {
@@ -120,7 +192,7 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 	for _, r := range results {
 		if len(r.Archives) == 0 {
 			slog.Error("component download failed", "component", r.Component.ID, "error", r.Err)
-			fmt.Printf("%s %s: %v\n", colorize("✗ FAIL", ansiRed), r.Component.Name, r.Err)
+			fmt.Fprintf(out, "%s %s: %v\n", failLabelStyle.Render("✗ FAIL"), r.Component.Name, r.Err)
 			continue
 		}
 		for _, ar := range r.Archives {
@@ -130,7 +202,7 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 			}
 			if ar.Err != nil {
 				slog.Error("source download failed", "component", r.Component.ID, "source", ar.Source.Label(), "error", ar.Err)
-				fmt.Printf("%s %s: %v\n", colorize("✗ FAIL", ansiRed), label, ar.Err)
+				fmt.Fprintf(out, "%s %s: %v\n", failLabelStyle.Render("✗ FAIL"), label, ar.Err)
 				continue
 			}
 			slog.Info("component downloaded",
@@ -139,7 +211,7 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 				"release", ar.Release.TagName,
 				"saved_to", ar.SavedPath,
 			)
-			fmt.Printf("%s %s %s → %s\n", colorize("✓ OK", ansiGreen), label, ar.Release.TagName, ar.SavedPath)
+			fmt.Fprintf(out, "%s %s %s → %s\n", okLabelStyle.Render("✓ OK"), label, ar.Release.TagName, ar.SavedPath)
 		}
 	}
 
@@ -151,7 +223,7 @@ func Run(ctx context.Context, application *app.Application, args []string) int {
 			}
 		}
 	}
-	fmt.Printf("Total downloaded: %s in %s\n", formatBytes(totalDownloaded), formatDuration(elapsed))
+	fmt.Fprintf(out, "Total downloaded: %s in %s\n", formatBytes(totalDownloaded), formatDuration(elapsed))
 
 	if err != nil || anyFailed(results) {
 		return 1
@@ -230,48 +302,6 @@ func applyOutputPath(components []entity.Component, output string) []entity.Comp
 	return out
 }
 
-func containsHelp(args []string) bool {
-	for _, arg := range args {
-		switch arg {
-		case "--help", "-help", "-h":
-			return true
-		}
-	}
-	return false
-}
-
-func printHelp(w io.Writer) {
-	fmt.Fprintln(w, "ReHLDS Downloader — fetch latest ReHLDS ecosystem releases from GitHub")
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Usage:")
-	fmt.Fprintln(w, "  downloader [flags]")
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Flags:")
-	fmt.Fprintln(w, "  --all                  Download all components")
-	fmt.Fprintln(w, "  --component ids        Comma-separated component ids")
-	fmt.Fprintln(w, "  --os os                Target OS: linux, win32 (empty = every OS)")
-	fmt.Fprintln(w, "  --output path          Override download directory")
-	fmt.Fprintln(w, "  --list                 List available components")
-	fmt.Fprintln(w, "  --log-level level      Log level: debug, info, warn, error")
-	fmt.Fprintln(w, "  --cache-ttl duration   Release cache freshness window (e.g. 1h, 30m)")
-	fmt.Fprintln(w, "  --refresh              Force fresh GitHub resolution, ignoring the cache")
-	fmt.Fprintln(w, "  --rate-limit rate      Throttle downloads to bytes/s (e.g. 500k, 2m)")
-	fmt.Fprintln(w, "  --delete-archives      Remove downloaded archive files after install")
-	fmt.Fprintln(w, "  --help                 Show this help")
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Environment:")
-	fmt.Fprintln(w, "  GITHUB_TOKEN           Optional GitHub API token (higher rate limits)")
-	fmt.Fprintln(w, "  CACHE_TTL              Release cache freshness window (default: 1h)")
-	fmt.Fprintln(w, "  LOG_LEVEL              Log level: debug, info, warn, error (default: info)")
-	fmt.Fprintln(w, "  RATE_LIMIT             Download rate limit in bytes/s (default: unlimited)")
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "All logs are written to downloader.log (truncated on each run).")
-	fmt.Fprintln(w, "Examples:")
-	fmt.Fprintln(w, "  downloader --all")
-	fmt.Fprintln(w, "  downloader --all --os linux")
-	fmt.Fprintln(w, "  downloader --component rehlds,reapi --output ./server")
-}
-
 func printComponents(w io.Writer, components []entity.Component) {
 	for _, c := range components {
 		source := ""
@@ -282,18 +312,7 @@ func printComponents(w io.Writer, components []entity.Component) {
 	}
 }
 
-const (
-	ansiGreen = "\x1b[32m"
-	ansiRed   = "\x1b[31m"
-	ansiReset = "\x1b[0m"
-)
-
-// colorize wraps text in the given ANSI color so download results are readable
-// at a glance: OK in green, FAIL in red.
-func colorize(text, color string) string {
-	return color + text + ansiReset
-}
-
+// formatBytes renders a byte count with a human-friendly binary unit.
 func formatBytes(n int64) string {
 	const unit = 1024
 	if n < unit {

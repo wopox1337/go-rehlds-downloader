@@ -56,8 +56,21 @@ components:
       supported_os: ["linux", "win32"],
       games: ["cstrike"],
       install_mappings:
+        [{ from: "cstrike/*", to: "{{ .GameDir }}/" }],
+      config_patches:
         [
-          { from: "cstrike/*", to: "{{ .GameDir }}/" },
+          {
+            file: "{{ .GameDir }}/game_init.cfg",
+            action: "replace_or_add",
+            key: "bot_enable",
+            value: "1",
+          },
+          {
+            file: "{{ .GameDir }}/game_init.cfg",
+            action: "replace_or_add",
+            key: "hostage_ai_enable",
+            value: "1",
+          },
         ],
     },
     {

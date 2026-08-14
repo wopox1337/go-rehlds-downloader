@@ -35,7 +35,7 @@ By default the tool knows about these 9 components (the list lives in
 |-----------------|---------------------|
 | ReHLDS          | rehlds/ReHLDS       |
 | ReGameDLL       | rehlds/ReGameDLL_CS |
-| ReGameDLL Bots  | rehlds/ReGameDLL_CS extras — zBot profiles + improved hostage AI (direct downloads) |
+| ReGameDLL Bots  | rehlds/ReGameDLL_CS extras — zBot profiles + improved hostage AI (direct downloads; also enables bots in `cstrike/game_init.cfg`) |
 | Metamod-R       | rehlds/Metamod-R    |
 | ReAPI           | rehlds/ReAPI        |
 | ReSemiclip      | rehlds/ReSemiclip   |
@@ -173,7 +173,7 @@ resolved and downloaded; components that only ship for one OS are unaffected.
 |----|-----------|
 | `rehlds` | ReHLDS |
 | `regamedll` | ReGameDLL |
-| `regamedll_bots` | ReGameDLL Bots — zBot profiles + improved hostage AI assets |
+| `regamedll_bots` | ReGameDLL Bots — zBot profiles + improved hostage AI assets (patches `cstrike/game_init.cfg` with `bot_enable 1` and `hostage_ai_enable 1`) |
 | `metamod_r` | Metamod-R |
 | `reapi` | ReAPI |
 | `resemiclip` | ReSemiclip |

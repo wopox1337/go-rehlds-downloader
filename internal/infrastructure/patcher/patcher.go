@@ -92,6 +92,12 @@ func appendUnique(filePath, value string) error {
 	return nil
 }
 
+// isKeySeparator reports whether the byte after a matched key is a valid
+// separator, so "gamedll" does not clobber a "gamedll_linux" line.
+func isKeySeparator(b byte) bool {
+	return b == ' ' || b == '\t'
+}
+
 func replaceOrAdd(filePath, key, value string) error {
 	// ensure dir exists
 	if err := os.MkdirAll(filepath.Dir(filePath), 0o755); err != nil {
@@ -110,7 +116,7 @@ func replaceOrAdd(filePath, key, value string) error {
 				return fmt.Errorf("read file %s: %w", filePath, err)
 			}
 			lineStr := strings.TrimRight(line, "\n")
-			if strings.HasPrefix(lineStr, key) {
+			if strings.HasPrefix(lineStr, key) && (len(lineStr) == len(key) || isKeySeparator(lineStr[len(key)])) {
 				lines = append(lines, fmt.Sprintf("%s %s", key, value))
 				found = true
 			} else if lineStr != "" {

@@ -65,6 +65,32 @@ func TestReplaceOrAdd_ReplacesAndAdds(t *testing.T) {
 	}
 }
 
+func TestReplaceOrAdd_DoesNotClobberLongerKey(t *testing.T) {
+	tmp := t.TempDir()
+	file := filepath.Join(tmp, "liblist.gam")
+
+	// Simulate a linux pass writing gamedll_linux, then a win32 pass writing
+	// gamedll. The shorter key must not overwrite the longer one.
+	if err := replaceOrAdd(file, "gamedll_linux", "addons/metamod/metamod_i386.so"); err != nil {
+		t.Fatalf("replaceOrAdd gamedll_linux failed: %v", err)
+	}
+	if err := replaceOrAdd(file, "gamedll", "addons/metamod/metamod.dll"); err != nil {
+		t.Fatalf("replaceOrAdd gamedll failed: %v", err)
+	}
+
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatalf("read file: %v", err)
+	}
+	content := string(b)
+	if !strings.Contains(content, "gamedll_linux addons/metamod/metamod_i386.so") {
+		t.Fatalf("expected gamedll_linux line preserved, got: %s", content)
+	}
+	if !strings.Contains(content, "gamedll addons/metamod/metamod.dll") {
+		t.Fatalf("expected gamedll line, got: %s", content)
+	}
+}
+
 func TestApplyPatches_UsesGameDirTemplate(t *testing.T) {
 	tmp := t.TempDir()
 	bc := entity.BuildContext{TargetDir: tmp, GameDir: "cstrike"}

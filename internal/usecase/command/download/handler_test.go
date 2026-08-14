@@ -273,6 +273,51 @@ func TestHandler_Handle_AllOSDownloadsEverySource(t *testing.T) {
 	}
 }
 
+// TestHandler_Handle_AllOSInstallsEverySupportedOS verifies that in the
+// default "every OS" mode a single-source component whose archive bundles
+// multiple platforms (e.g. ReGameDLL ships bin/linux32 and bin/win32 inside
+// one zip) is installed once per supported OS so both builds land in dist/.
+func TestHandler_Handle_AllOSInstallsEverySupportedOS(t *testing.T) {
+	rel := entity.Release{TagName: "5.30.0.814", Assets: []entity.Asset{{Name: "regamedll-bin-5.30.0.814.zip", Size: 123, BrowserDownloadURL: "http://example.com/regamedll.zip"}}}
+	repo := &fakeReleaseRepo{release: rel}
+	getRelHandler := getrelease.NewHandler(repo)
+	storage := &fakeStorage{savedPath: "./tmp/regamedll.zip"}
+	ins := &fakeInstaller{}
+	pat := &fakePatcher{}
+
+	h := NewHandler(getRelHandler, storage, ins, pat)
+
+	comp := entity.Component{
+		ID:           "regamedll",
+		Name:         "ReGameDLL",
+		DownloadPath: "./out",
+		Games:        []string{"cstrike"},
+		SupportedOS:  []entity.OS{entity.OSLinux, entity.OSWin32},
+		Sources:      []entity.ComponentSource{{URL: "https://github.com/rehlds/ReGameDLL_CS"}},
+	}
+	cmd := Command{Components: []entity.Component{comp}}
+
+	results, err := h.Handle(context.Background(), cmd)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(results) != 1 || results[0].Err != nil {
+		t.Fatalf("unexpected result error: %v", results[0].Err)
+	}
+	if len(results[0].Archives) != 1 {
+		t.Fatalf("expected 1 archive result, got %d", len(results[0].Archives))
+	}
+	if ins.calls != 2 || pat.calls != 2 {
+		t.Fatalf("installer/patcher calls = %d/%d, want 2/2 for two supported OSes", ins.calls, pat.calls)
+	}
+	wantOS := []entity.OS{entity.OSLinux, entity.OSWin32}
+	for i, want := range wantOS {
+		if ins.bcs[i].TargetOS != want {
+			t.Errorf("installer[%d] TargetOS = %q, want %q", i, ins.bcs[i].TargetOS, want)
+		}
+	}
+}
+
 // TestHandler_Handle_ExplicitTargetOSFiltersSources verifies a concrete
 // TargetOS downloads only the matching sources.
 func TestHandler_Handle_ExplicitTargetOSFiltersSources(t *testing.T) {

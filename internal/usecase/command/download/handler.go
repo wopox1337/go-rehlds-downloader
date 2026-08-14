@@ -135,10 +135,11 @@ func (h *Handler) downloadSource(ctx context.Context, component entity.Component
 func (h *Handler) postInstall(ctx context.Context, component entity.Component, src entity.ComponentSource, asset entity.Asset, savedPath, sourceID string, cmd Command) error {
 	// After download, attempt to apply install mappings and config patches.
 	// TargetDir is the directory where files are installed. By default the
-	// tool assembles the final output inside <download_path>/dist/. The
-	// target OS is taken from the source itself when it is OS-specific (so a
-	// multi-OS run installs each archive with its own mappings/patches),
-	// otherwise it falls back to the effective OS of the whole run.
+	// tool assembles the final output inside <download_path>/dist/. An
+	// OS-specific source installs with its own OS; a run without a target OS
+	// (the "download everything" mode) installs every OS the component
+	// declares so single archives that bundle both platforms land all their
+	// builds (e.g. ReGameDLL's bin/linux32 and bin/win32) in dist/.
 	installPath := component.DownloadPath
 	if installPath == "" {
 		installPath = filepath.Dir(savedPath)
@@ -146,52 +147,62 @@ func (h *Handler) postInstall(ctx context.Context, component entity.Component, s
 	if filepath.Base(installPath) != "dist" {
 		installPath = filepath.Join(installPath, "dist")
 	}
-	sourceOS := cmd.TargetOS
+
+	installOSes := []entity.OS{cmd.TargetOS}
 	if src.OS != "" {
-		sourceOS = src.OS
+		installOSes = []entity.OS{src.OS}
 	}
-	bc := entity.BuildContext{
-		TargetDir:  installPath,
-		TargetGame: "",
-		TargetOS:   component.EffectiveOS(sourceOS),
+	if installOSes[0] == "" {
+		installOSes = component.SupportedOS
+		if len(installOSes) == 0 {
+			installOSes = []entity.OS{entity.OSLinux}
+		}
 	}
-	if len(component.Games) > 0 {
-		bc.TargetGame = component.Games[0]
-	}
-	bc.GameDir = bc.TargetGame
 
 	if cmd.Reporter != nil {
 		cmd.Reporter(sourceID, asset.Size, asset.Size, "Downloaded")
 	}
 
-	if h.installer != nil {
-		if cmd.Reporter != nil {
-			cmd.Reporter(sourceID, asset.Size, asset.Size, "Installing...")
+	for _, targetOS := range installOSes {
+		bc := entity.BuildContext{
+			TargetDir:  installPath,
+			TargetGame: "",
+			TargetOS:   targetOS,
 		}
-		if err := h.installer.ApplyInstallMappings(ctx, bc, component, savedPath); err != nil {
-			slog.Error("installer failed", "component", component.ID, "source", sourceID, "error", err)
+		if len(component.Games) > 0 {
+			bc.TargetGame = component.Games[0]
+		}
+		bc.GameDir = bc.TargetGame
+
+		if h.installer != nil {
 			if cmd.Reporter != nil {
-				cmd.Reporter(sourceID, asset.Size, asset.Size, "Install failed")
+				cmd.Reporter(sourceID, asset.Size, asset.Size, "Installing...")
 			}
-			return err
-		}
-		if cmd.Reporter != nil {
-			cmd.Reporter(sourceID, asset.Size, asset.Size, "Installed")
-		}
-	}
-	if h.patcher != nil {
-		if cmd.Reporter != nil {
-			cmd.Reporter(sourceID, asset.Size, asset.Size, "Patching...")
-		}
-		if err := h.patcher.ApplyPatches(bc, component); err != nil {
-			slog.Error("patcher failed", "component", component.ID, "source", sourceID, "error", err)
+			if err := h.installer.ApplyInstallMappings(ctx, bc, component, savedPath); err != nil {
+				slog.Error("installer failed", "component", component.ID, "source", sourceID, "target_os", targetOS, "error", err)
+				if cmd.Reporter != nil {
+					cmd.Reporter(sourceID, asset.Size, asset.Size, "Install failed")
+				}
+				return err
+			}
 			if cmd.Reporter != nil {
-				cmd.Reporter(sourceID, asset.Size, asset.Size, "Patch failed")
+				cmd.Reporter(sourceID, asset.Size, asset.Size, "Installed")
 			}
-			return err
 		}
-		if cmd.Reporter != nil {
-			cmd.Reporter(sourceID, asset.Size, asset.Size, "Patched")
+		if h.patcher != nil {
+			if cmd.Reporter != nil {
+				cmd.Reporter(sourceID, asset.Size, asset.Size, "Patching...")
+			}
+			if err := h.patcher.ApplyPatches(bc, component); err != nil {
+				slog.Error("patcher failed", "component", component.ID, "source", sourceID, "target_os", targetOS, "error", err)
+				if cmd.Reporter != nil {
+					cmd.Reporter(sourceID, asset.Size, asset.Size, "Patch failed")
+				}
+				return err
+			}
+			if cmd.Reporter != nil {
+				cmd.Reporter(sourceID, asset.Size, asset.Size, "Patched")
+			}
 		}
 	}
 	return nil

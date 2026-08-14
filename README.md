@@ -28,19 +28,20 @@ application core.
 
 ## What you can download
 
-By default the tool knows about these 8 components (the list lives in
+By default the tool knows about these 9 components (the list lives in
 `internal/infrastructure/config/components.yaml` and supports YAML comments with `#`):
 
-| Component  | Source              |
-|------------|---------------------|
-| ReHLDS     | rehlds/ReHLDS       |
-| ReGameDLL  | rehlds/ReGameDLL_CS |
-| Metamod-R  | rehlds/Metamod-R    |
-| ReAPI      | rehlds/ReAPI        |
-| ReSemiclip | rehlds/ReSemiclip   |
-| ReUnion    | rehlds/ReUnion      |
-| ReChecker  | rehlds/ReChecker    |
-| AMX Mod X  | amxmodx.org (direct downloads) |
+| Component       | Source              |
+|-----------------|---------------------|
+| ReHLDS          | rehlds/ReHLDS       |
+| ReGameDLL       | rehlds/ReGameDLL_CS |
+| ReGameDLL Bots  | rehlds/ReGameDLL_CS extras — zBot profiles + improved hostage AI (direct downloads) |
+| Metamod-R       | rehlds/Metamod-R    |
+| ReAPI           | rehlds/ReAPI        |
+| ReSemiclip      | rehlds/ReSemiclip   |
+| ReUnion         | rehlds/ReUnion      |
+| ReChecker       | rehlds/ReChecker    |
+| AMX Mod X       | amxmodx.org (direct downloads) |
 
 Only the **binary** zip archives (`*-bin-*.zip`) are downloaded; debug builds
 (`.7z`) and signatures (`.asc`) are filtered out.
@@ -172,6 +173,7 @@ resolved and downloaded; components that only ship for one OS are unaffected.
 |----|-----------|
 | `rehlds` | ReHLDS |
 | `regamedll` | ReGameDLL |
+| `regamedll_bots` | ReGameDLL Bots — zBot profiles + improved hostage AI assets |
 | `metamod_r` | Metamod-R |
 | `reapi` | ReAPI |
 | `resemiclip` | ReSemiclip |
@@ -221,8 +223,8 @@ loaded from `internal/infrastructure/config/components.yaml`.
 
 Fields:
 
-- `id` — internal identifier (`rehlds`, `regamedll`, `metamod_r`, `reapi`,
-  `resemiclip`, `reunion`, `rechecker`, `amxmodx`);
+- `id` — internal identifier (`rehlds`, `regamedll`, `regamedll_bots`,
+  `metamod_r`, `reapi`, `resemiclip`, `reunion`, `rechecker`, `amxmodx`);
 - `name` — the name shown in the menu;
 - `sources` — the download sources of the component, a **required** list; each
   entry has `url` (required) plus optional `os` (`linux`/`win32`), `variant`

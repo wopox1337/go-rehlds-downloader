@@ -20,7 +20,7 @@ func newTestModel(t *testing.T) Model {
 		t.Fatalf("app.New: %v", err)
 	}
 	components := a.Catalog.Handle(listcomponents.Query{})
-	m := New(context.Background(), a.GetRelease, components, map[int]bool{0: true, 2: true}, a.DefaultOutPath, shared.EffectiveTargetOS())
+	m := New(context.Background(), a.GetRelease, components, map[int]bool{0: true, 1: true}, a.DefaultOutPath, shared.EffectiveTargetOS())
 	m.width = 100
 	m.height = 30
 	m.help.Width = 100
@@ -86,8 +86,8 @@ func TestConfirmViewRenders(t *testing.T) {
 	if !strings.Contains(view, m.components[0].Name) {
 		t.Errorf("confirm view missing %s", m.components[0].Name)
 	}
-	if !strings.Contains(view, m.components[2].Name) {
-		t.Errorf("confirm view missing %s", m.components[2].Name)
+	if !strings.Contains(view, m.components[1].Name) {
+		t.Errorf("confirm view missing %s", m.components[1].Name)
 	}
 	if strings.Contains(view, m.outputPath) {
 		t.Errorf("confirm view should not show the output path %q", m.outputPath)
@@ -112,7 +112,7 @@ func TestConfirmViewShowsVersions(t *testing.T) {
 	m.resolving = false
 	m.releases = map[string]entity.Release{
 		m.components[0].ID: {TagName: "3.13.0.779"},
-		m.components[2].ID: {TagName: "5.30.0.700"},
+		m.components[1].ID: {TagName: "5.30.0.700"},
 	}
 
 	view := m.View()
@@ -120,7 +120,7 @@ func TestConfirmViewShowsVersions(t *testing.T) {
 		t.Errorf("confirm view missing release tag for %s", m.components[0].ID)
 	}
 	if !strings.Contains(view, "5.30.0.700") {
-		t.Errorf("confirm view missing release tag for %s", m.components[2].ID)
+		t.Errorf("confirm view missing release tag for %s", m.components[1].ID)
 	}
 }
 
@@ -223,7 +223,7 @@ func TestBackEmitsBackMsg(t *testing.T) {
 	if !ok {
 		t.Fatalf("cmd() = %T, want shared.BackMsg", cmd())
 	}
-	if !msg.Selected[0] || !msg.Selected[2] {
+	if !msg.Selected[0] || !msg.Selected[1] {
 		t.Errorf("BackMsg lost selection: %v", msg.Selected)
 	}
 }
@@ -248,7 +248,7 @@ func TestComponentTableRows(t *testing.T) {
 	m.resolving = false
 	m.releases = map[string]entity.Release{
 		m.components[0].ID: {TagName: "3.13.0.779"},
-		m.components[2].ID: {TagName: "5.30.0.700"},
+		m.components[1].ID: {TagName: "5.30.0.700"},
 	}
 
 	rows := m.componentRows()

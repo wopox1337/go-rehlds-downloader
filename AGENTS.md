@@ -4,7 +4,7 @@ Guidance for AI agents working in this repository.
 
 ## Project overview
 
-A CLI/TUI utility that downloads the latest binary releases of the ReHLDS ecosystem components (ReHLDS, ReGameDLL, Metamod-R, ReAPI, ReSemiclip, ReUnion, ReChecker) from GitHub.
+A CLI/TUI utility that downloads the latest binary releases of the ReHLDS ecosystem components (ReHLDS, ReGameDLL, Metamod-R, ReAPI, ReSemiclip, ReUnion, ReChecker) from GitHub, plus optional extras such as the ReGameDLL bot assets (`regamedll_bots`, pinned direct files in the ReGameDLL_CS repo, downloaded via the direct client).
 
 The codebase follows **Clean Architecture** with **CQS** (command/query separation) and is written in Go 1.22. The TUI is built on **The Elm Architecture** (bubbletea MVU, similar to MVI).
 

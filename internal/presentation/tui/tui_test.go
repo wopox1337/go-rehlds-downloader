@@ -280,8 +280,8 @@ func TestForwardToScreen(t *testing.T) {
 
 func TestCatalogLoadsComponents(t *testing.T) {
 	m := newTestModel(t)
-	if len(m.components) != 8 {
-		t.Fatalf("components = %d, want 8", len(m.components))
+	if len(m.components) != 9 {
+		t.Fatalf("components = %d, want 9", len(m.components))
 	}
 }
 

@@ -6,12 +6,67 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/app"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/command/download"
 )
+
+func TestProgressRendererKeepsInternalStagesOnOneLiveLine(t *testing.T) {
+	components := []entity.Component{
+		{ID: "rehlds", Name: "ReHLDS", Sources: []entity.ComponentSource{{}}},
+		{ID: "reapi", Name: "ReAPI", Sources: []entity.ComponentSource{{}}, ConfigPatches: []entity.ConfigPatch{{}}},
+	}
+	var output bytes.Buffer
+	progress := newProgressRenderer(&output, components, entity.OSLinux)
+
+	progress.Report("rehlds", 512, 1024, "")
+	progress.Report("rehlds", 1024, 1024, "Downloaded")
+	progress.Report("rehlds", 1024, 1024, "Installed")
+	progress.Report("reapi", 1024, 1024, "Downloaded")
+	progress.Report("reapi", 1024, 1024, "Installing...")
+	progress.Report("reapi", 1024, 1024, "Installed")
+	progress.Report("reapi", 1024, 1024, "Patching...")
+	progress.Report("reapi", 1024, 1024, "Patched")
+	progress.Finish()
+
+	if progress.total != 2 || len(progress.completed) != 2 {
+		t.Fatalf("completed = %d/%d, want 2/2", len(progress.completed), progress.total)
+	}
+	if strings.Contains(output.String(), "\n") {
+		t.Errorf("progress must remain one live terminal line, got %q", output.String())
+	}
+	if !strings.Contains(output.String(), "Installed 2 archives") {
+		t.Errorf("progress missing completion status: %q", output.String())
+	}
+}
+
+func TestPrintDownloadSummary(t *testing.T) {
+	results := []download.Result{{
+		Component: entity.Component{ID: "amxmodx", Name: "AMX Mod X"},
+		Archives: []download.ArchiveResult{{
+			Source:    entity.ComponentSource{OS: entity.OSLinux, Variant: "base"},
+			Release:   entity.Release{TagName: "1.10.0"},
+			Asset:     entity.Asset{Size: 1536},
+			SavedPath: "rehlds_output/amxmodx.zip",
+		}},
+	}}
+	var output bytes.Buffer
+	printDownloadSummary(&output, results, time.Second, "rehlds_output")
+
+	got := output.String()
+	for _, want := range []string{"Download complete", "AMX Mod X (linux:base)", "1.10.0", "1 archive installed", "1.5 KB", "rehlds_output/dist"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("summary missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "amxmodx.zip") {
+		t.Errorf("summary must not advertise a removed archive:\n%s", got)
+	}
+}
 
 func TestParseTargetOS(t *testing.T) {
 	cases := []struct {

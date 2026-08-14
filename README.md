@@ -168,6 +168,11 @@ and cannot be changed inside the TUI.
 default). With `--all` and no `--os` every OS source of every component is
 resolved and downloaded; components that only ship for one OS are unaffected.
 
+During a CLI download, one live status line shows the current archive and its
+transfer size. When it finishes, a compact colourised summary lists installed
+archives, versions, elapsed time, and the final `dist/` directory. Detailed
+install and patch steps remain in `downloader.log`.
+
 **Component ids** (for `--component`):
 
 | ID | Component |

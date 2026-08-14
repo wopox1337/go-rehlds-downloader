@@ -174,36 +174,17 @@ func Run(ctx context.Context, application *app.Application, cmd *cobra.Command) 
 	}
 	slog.Info("starting download run", "components", strings.Join(ids, ","), "target_os", osLog)
 
-	reporter := func(sourceID string, downloaded, total int64, status string) {
-		// Print ephemeral progress on stderr using a carriage return so the
-		// line is overwritten. When a download finishes, explicitly clear
-		// the line to avoid leftover characters from concurrent progress
-		// writers mixing with stdout output.
-		if status != "" {
-			fmt.Fprintf(errOut, "\r[%s] %s\n", sourceID, status)
-			return
-		}
-		if total <= 0 {
-			fmt.Fprintf(errOut, "\r[%s] downloading... %s", sourceID, formatBytes(downloaded))
-			return
-		}
-		pct := float64(downloaded) / float64(total) * 100
-		if downloaded < total {
-			fmt.Fprintf(errOut, "\r[%s] %5.1f%% (%s / %s)", sourceID, pct, formatBytes(downloaded), formatBytes(total))
-			return
-		}
-		// Completed: clear the progress line (ANSI ESC to clear to end of line)
-		fmt.Fprint(errOut, "\r\033[K")
-	}
+	progress := newProgressRenderer(errOut, selected, targetOS)
+	fmt.Fprintf(errOut, "%s %d %s · %s\n", downloadTitleStyle.Render("Preparing"), progress.total, plural("archive", progress.total), displayDownloadTarget(targetOS))
 
 	start := time.Now()
 	results, err := application.Download.Handle(ctx, download.Command{
 		Components:       selected,
 		TargetOS:         targetOS,
-		Reporter:         reporter,
+		Reporter:         progress.Report,
 		PreserveArchives: preserveArchives,
 	})
-	fmt.Fprintln(errOut)
+	progress.Finish()
 	elapsed := time.Since(start)
 
 	if err != nil {
@@ -211,40 +192,17 @@ func Run(ctx context.Context, application *app.Application, cmd *cobra.Command) 
 	}
 
 	for _, r := range results {
-		if len(r.Archives) == 0 {
-			slog.Error("component download failed", "component", r.Component.ID, "error", r.Err)
-			fmt.Fprintf(out, "%s %s: %v\n", failLabelStyle.Render("✗ FAIL"), r.Component.Name, r.Err)
-			continue
-		}
-		for _, ar := range r.Archives {
-			label := r.Component.Name
-			if l := ar.Source.Label(); l != "" {
-				label = r.Component.Name + " (" + l + ")"
-			}
-			if ar.Err != nil {
-				slog.Error("source download failed", "component", r.Component.ID, "source", ar.Source.Label(), "error", ar.Err)
-				fmt.Fprintf(out, "%s %s: %v\n", failLabelStyle.Render("✗ FAIL"), label, ar.Err)
-				continue
-			}
-			slog.Info("component downloaded",
-				"component", r.Component.ID,
-				"source", ar.Source.Label(),
-				"release", ar.Release.TagName,
-				"saved_to", ar.SavedPath,
-			)
-			fmt.Fprintf(out, "%s %s %s → %s\n", okLabelStyle.Render("✓ OK"), label, ar.Release.TagName, ar.SavedPath)
-		}
-	}
-
-	var totalDownloaded int64
-	for _, r := range results {
 		for _, ar := range r.Archives {
 			if ar.Err == nil {
-				totalDownloaded += ar.Asset.Size
+				slog.Info("component installed", "component", r.Component.ID, "source", ar.Source.Label(), "release", ar.Release.TagName, "saved_to", ar.SavedPath)
 			}
 		}
 	}
-	fmt.Fprintf(out, "Total downloaded: %s in %s\n", formatBytes(totalDownloaded), formatDuration(elapsed))
+	outputPath := ""
+	if len(selected) > 0 {
+		outputPath = selected[0].DownloadPath
+	}
+	printDownloadSummary(out, results, elapsed, outputPath)
 
 	if err != nil || anyFailed(results) {
 		return 1

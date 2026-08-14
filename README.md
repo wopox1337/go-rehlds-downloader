@@ -225,14 +225,16 @@ Fields:
   `resemiclip`, `reunion`, `rechecker`, `amxmodx`);
 - `name` — the name shown in the menu;
 - `sources` — the download sources of the component, a **required** list; each
-  entry has `url` (required) plus optional `os` (`linux`/`win32`) and `variant`
-  (e.g. `base`/`cstrike`). The chosen target OS filters this list: with no OS
-  selected **every** source is resolved and downloaded, otherwise only sources
-  whose `os` matches the selection. Sources pointing at `github.com` are
-  resolved via the GitHub Releases API; any other URL is treated as a direct
-  archive download;
-- `asset_pattern` — optional glob used to pick the asset from a GitHub
-  release (overridable per source);
+  entry has `url` (required) plus optional `os` (`linux`/`win32`), `variant`
+  (e.g. `base`/`cstrike`) and `asset_pattern`. The chosen target OS filters this
+  list: with no OS selected **every** source is resolved and downloaded,
+  otherwise only sources whose `os` matches the selection. Sources pointing at
+  `github.com` are resolved via the GitHub Releases API; any other URL is
+  treated as a direct archive download;
+- `asset_pattern` — optional glob (per source) used to pick the asset from a
+  GitHub release, e.g. `*bin*.zip` or `*{{ .OS }}*.zip` (the `{{ .OS }}`
+  variable is filled from the source's `os`, falling back to the run's target
+  OS). When absent, the first `.zip`/`.tar.gz` asset of the release is used;
 - `download_path` — folder where the archive is saved;
 - `supported_os` — which OSes the component supports;
 - `games` — target game dirs (e.g. `cstrike`);

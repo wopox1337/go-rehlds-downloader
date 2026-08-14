@@ -47,19 +47,20 @@ Only the **binary** zip archives (`*-bin-*.zip`) are downloaded; debug builds
 
 Components may expose **multiple sources** (per OS and/or gamemod). AMX Mod X,
 for example, is a single component whose `sources:` list carries `base` and
-`cstrike` variants for both Linux and Windows; on each run the tool downloads
-**every active source** for the current OS (so on Linux you get the base and
-the cstrike archives).
+`cstrike` variants for both linux and win32. By default the tool downloads
+**every active source of every OS** (so you get both linux and win32 archives);
+you can restrict a run to one OS with `--os linux` / `--os win32` (CLI) or the
+OS selection step (TUI).
 
 ## Features
 
 - Interactive list — pick components with `↑`/`↓` and `SPACE`
-- 4-step flow: **Select → Confirm → Download → Done**
+- 5-step flow: **OS → Select → Confirm → Download → Done**
 - Mouse support (scroll + click) in terminals with mouse reporting
 - Parallel downloads — every component downloads at the same time
 - Live progress bars with percentages for each component
 - Cancel anytime with `ESC` / `q` / `Ctrl+C`
-- CLI mode for scripts and automation (`--all`, `--component rehlds,reapi`)
+- CLI mode for scripts and automation (`--all`, `--component rehlds,reapi`, `--os linux`)
 - Release caching — repeat runs make **zero** GitHub API calls while the cache
   is fresh (default `1h`)
 - Optional rate limiting for testing (`--rate-limit 500k`)
@@ -110,17 +111,21 @@ not inside a pipe or an editor emulator without a TTY.
 
 | Key | Action |
 |-----|--------|
-| `↑` / `↓` or `j` / `k` | Move through the component list |
-| `SPACE` | Select / deselect a component |
-| `ENTER` | Confirm selection (step 1) / start download (step 2) |
-| `ESC` / `BACKSPACE` | Go back (step 2) |
+| `↑` / `↓` or `j` / `k` | Move through the component / OS list |
+| `SPACE` | Select / deselect a component, choose an OS |
+| `ENTER` | Confirm OS / selection, start download |
+| `ESC` / `BACKSPACE` | Go back |
 | `?` | Full key help |
 | `Q` / `Ctrl+C` | Quit |
-| Any key | Leave the final screen (step 4) |
+| Any key | Leave the final screen (step 5) |
 
 Mouse works in terminals with mouse reporting (iTerm2, kitty, WezTerm,
 Alacritty, Windows Terminal, Cursor/VSCode): wheel scroll and click-to-select
 both work.
+
+The flow starts with an **OS selection** step: pick **All** (every OS, the
+default), **Linux** or **Win32**. All downloads every source of every OS;
+picking one OS restricts the run to that OS's archives.
 
 If the list overflows the window height, a hint appears under the table
 (`▲ N above · ▼ N below`) and the list scrolls with `↑/↓`, `j/k` or the mouse
@@ -128,8 +133,9 @@ wheel.
 
 Progress bars for every component are shown while downloading. Components with
 multiple sources (like AMX Mod X) expand into one row per source, each with its
-own progress bar. The download folder is fixed per the component configuration
-(`./rehlds_output/` by default) and cannot be changed inside the TUI.
+own progress bar; multi-OS runs show one row per OS-variant. The download
+folder is fixed per the component configuration (`./rehlds_output/` by default)
+and cannot be changed inside the TUI.
 
 ### CLI mode
 
@@ -143,6 +149,9 @@ own progress bar. The download folder is fixed per the component configuration
 # Download everything
 ./bin/go-rehlds-downloader --all
 
+# Download everything for Linux only
+./bin/go-rehlds-downloader --all --os linux
+
 # Download selected components (comma-separated ids)
 ./bin/go-rehlds-downloader --component rehlds,reapi,metamod_r
 
@@ -152,6 +161,10 @@ own progress bar. The download folder is fixed per the component configuration
 # Quick smoke test with one small component
 ./bin/go-rehlds-downloader --component reapi --output ./rehlds_output
 ```
+
+**Target OS** (`--os`): `linux`, `win32`, or empty for **every OS** (the
+default). With `--all` and no `--os` every OS source of every component is
+resolved and downloaded; components that only ship for one OS are unaffected.
 
 **Component ids** (for `--component`):
 
@@ -164,7 +177,7 @@ own progress bar. The download folder is fixed per the component configuration
 | `resemiclip` | ReSemiclip |
 | `reunion` | ReUnion |
 | `rechecker` | ReChecker |
-| `amxmodx` | AMX Mod X (base + cstrike for the current OS) |
+| `amxmodx` | AMX Mod X (base + cstrike per selected OS) |
 
 ## Where files are saved
 
@@ -212,11 +225,12 @@ Fields:
   `resemiclip`, `reunion`, `rechecker`, `amxmodx`);
 - `name` — the name shown in the menu;
 - `sources` — the download sources of the component, a **required** list; each
-  entry has `url` (required) plus optional `os` and `variant` (e.g.
-  `base`/`cstrike`). On every run all sources matching the current OS are
-  resolved and downloaded, so the right build is picked automatically on Linux
-  and Windows. Sources pointing at `github.com` are resolved via the GitHub
-  Releases API; any other URL is treated as a direct archive download;
+  entry has `url` (required) plus optional `os` (`linux`/`win32`) and `variant`
+  (e.g. `base`/`cstrike`). The chosen target OS filters this list: with no OS
+  selected **every** source is resolved and downloaded, otherwise only sources
+  whose `os` matches the selection. Sources pointing at `github.com` are
+  resolved via the GitHub Releases API; any other URL is treated as a direct
+  archive download;
 - `asset_pattern` — optional glob used to pick the asset from a GitHub
   release (overridable per source);
 - `download_path` — folder where the archive is saved;
@@ -232,19 +246,19 @@ Example of a multi-source component:
   id: "amxmodx",
   name: "AMX Mod X",
   download_path: "./rehlds_output",
-  supported_os: ["linux", "windows"],
+  supported_os: ["linux", "win32"],
   sources:
     [
       { os: "linux", variant: "base", url: "<latest amxmodx base linux archive URL>" },
       { os: "linux", variant: "cstrike", url: "<latest amxmodx cstrike linux archive URL>" },
-      { os: "windows", variant: "base", url: "<latest amxmodx base windows archive URL>" },
-      { os: "windows", variant: "cstrike", url: "<latest amxmodx cstrike windows archive URL>" },
+      { os: "win32", variant: "base", url: "<latest amxmodx base windows archive URL>" },
+      { os: "win32", variant: "cstrike", url: "<latest amxmodx cstrike windows archive URL>" },
     ],
   install_mappings: [{ from: "addons/amxmodx/*", to: "{{ .GameDir }}/addons/amxmodx/" }],
   config_patches:
     [
       { os: "linux", file: "{{ .GameDir }}/addons/metamod/plugins.ini", action: "append_unique", value: "linux addons/amxmodx/dlls/amxmodx_mm_i386.so" },
-      { os: "windows", file: "{{ .GameDir }}/addons/metamod/plugins.ini", action: "append_unique", value: "win32 addons/amxmodx/dlls/amxmodx_mm.dll" },
+      { os: "win32", file: "{{ .GameDir }}/addons/metamod/plugins.ini", action: "append_unique", value: "win32 addons/amxmodx/dlls/amxmodx_mm.dll" },
     ],
 }
 ```
@@ -256,6 +270,7 @@ Example of a multi-source component:
 |------|-------------|
 | `--all` | Download all components |
 | `--component ids` | Comma-separated component ids |
+| `--os os` | Target OS: `linux`, `win32` (empty = every OS) |
 | `--output path` | Override the download directory |
 | `--list` | List available components |
 | `--log-level level` | Log level: `debug`, `info`, `warn`, `error` |

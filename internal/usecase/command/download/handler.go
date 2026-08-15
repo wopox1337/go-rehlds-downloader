@@ -40,7 +40,7 @@ func NewHandler(getPlan *getplan.Handler, storage port.FileStorage, installer po
 // runs non-idempotent. Failures are tracked per archive so a partial run still
 // yields useful per-component status.
 func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
-	plan, err := h.getPlan.Handle(ctx, getplan.Query{Components: cmd.Components, TargetOS: cmd.TargetOS})
+	plan, err := h.getPlan.Handle(ctx, getplan.Query{Components: cmd.Components, TargetOS: cmd.TargetOS, TargetGame: cmd.TargetGame})
 	if err != nil {
 		slog.Warn("download command received no components")
 		return nil, err
@@ -185,14 +185,21 @@ func (h *Handler) postInstall(ctx context.Context, component entity.Component, a
 
 	for _, targetOS := range installOSes {
 		bc := entity.BuildContext{
-			TargetDir:  installPath,
-			TargetGame: "",
-			TargetOS:   targetOS,
+			TargetDir: installPath,
+			TargetOS:  targetOS,
 		}
-		if len(component.Games) > 0 {
+		switch {
+		case cmd.TargetGame.ID != "":
+			// A first-class game target defines the install directory of the
+			// whole run (e.g. "valve" for Half-Life).
+			bc.TargetGame = cmd.TargetGame.ID
+			bc.GameDir = cmd.TargetGame.GameDir()
+		case len(component.Games) > 0:
+			// Legacy fallback: the component declares the game directory it
+			// installs into when no explicit game target is given.
 			bc.TargetGame = component.Games[0]
+			bc.GameDir = component.Games[0]
 		}
-		bc.GameDir = bc.TargetGame
 
 		if cmd.Reporter != nil {
 			cmd.Reporter(sourceID, ar.Artifact.Size, ar.Artifact.Size, "Installing...")

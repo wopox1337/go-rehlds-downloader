@@ -505,6 +505,7 @@ Linux, Windows and macOS on every push and pull request.
 
 ```
 cmd/downloader/          — entry point; switches between TUI (no args) and CLI
+pkg/appservice/          — public embeddable application service (the app API)
 internal/
   app/                   — dependency wiring (composition root)
   domain/                — entities and ports (pure layer)
@@ -518,7 +519,9 @@ internal/infrastructure/config/components.yaml  — component catalog (source of
 
 Dependencies point inward: `domain` has no imports, `usecase` depends only on
 `domain`, `infrastructure` implements the ports, and `presentation`/`app` wire
-everything together.
+everything together. `pkg/appservice` is the only public package — the stable
+boundary other Go programs import — and talks to the same use cases the CLI and
+TUI drive.
 
 ### TUI: The Elm Architecture
 
@@ -537,6 +540,93 @@ to the active screen. Screens never know about the router or each other — they
 only emit messages like `ContinueMsg`, `SelectionConfirmedMsg`,
 `DownloadRequestedMsg` or `BackMsg` (defined in `shared/msg.go`), which keeps
 every screen testable in isolation.
+
+## Embedding the downloader as an application service
+
+The downloader exposes a stable, public application API in `pkg/appservice` so
+other Go programs (Telegram/VK bots, GitHub Actions, alternative CLIs) can drive
+planning and installation without Cobra, Bubble Tea or terminal formatting. The
+CLI and TUI are thin adapters over the same use cases this package wraps.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"github.com/wopox1337/golang-rehlds-downloader/pkg/appservice"
+)
+
+func main() {
+	ctx := context.Background()
+	svc, err := appservice.New(appservice.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	plan, err := svc.Plan(ctx, appservice.PlanRequest{
+		ComponentIDs: []string{"rehlds", "reapi"},
+		TargetOS:     "linux",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, c := range plan.Components {
+		for _, a := range c.Artifacts {
+			fmt.Printf("%s @ %s -> %s\n", c.Component.ID, a.Version, a.Name)
+		}
+	}
+
+	result, err := svc.Install(ctx, appservice.InstallRequest{
+		ComponentIDs: []string{"rehlds", "reapi"},
+		TargetOS:     "linux",
+	}, func(ev appservice.ProgressEvent) {
+		fmt.Println(ev.SourceID, ev.Downloaded, ev.Total, ev.Status)
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if result.Err != nil {
+		log.Printf("partial failures: %v", result.Err)
+	}
+}
+```
+
+The full runnable example lives in [`examples/embed/`](examples/embed/); try it
+with `go run ./examples/embed`.
+
+### Service contract
+
+- **`New(Options)`** wires the whole application graph (catalog, source
+  providers, cache, filesystem storage, installer). `Options` mirrors the CLI
+  knobs: `CacheTTL`, `ForceRefresh`, `RateLimitBytesPerSec` and `GitHubToken`
+  (empty falls back to the `GITHUB_TOKEN` environment variable). One `Service`
+  is safe for concurrent use by independent jobs/callers.
+- **`ListComponents(ctx)`** returns the catalog as structured `Component`
+  values (plain strings/slices — no internal imports required).
+- **`GetRelease(ctx, GetReleaseRequest)`** resolves the latest release of a
+  component source for version previews.
+- **`Plan(ctx, PlanRequest)`** resolves releases and selects artifacts into an
+  immutable `Plan` without touching the filesystem — the dry-run/preview step.
+- **`Install(ctx, InstallRequest, ProgressReporter)`** runs download + install
+  and returns a structured `InstallResult` (per-component/per-archive results
+  with their own errors). `InstallRequest.OutputPath` overrides the staging
+  directory, `PreserveArchives` keeps archives after installation.
+- **Cancellation:** every method takes `context.Context`; cancelling it stops
+  in-flight downloads and aborts installation.
+- **Progress:** the `ProgressReporter` callback receives `ProgressEvent{SourceID,
+  Downloaded, Total, Status}` values. It runs synchronously on the job's
+  goroutine; buffer/forward events if you need asynchronous delivery.
+- **Typed errors:** failures can be classified with `errors.Is` against
+  `appservice.ErrNoComponents`, `appservice.ErrComponentNotFound`,
+  `appservice.ErrNoActiveSources`, `appservice.ErrNoBinaryAsset` and
+  `appservice.ErrInvalidTargetOS`.
+
+Telegram/VK integration intentionally lives outside this repository: bots are
+separate applications consuming this package. See issue #18 for the target
+architecture.
 
 ## License
 

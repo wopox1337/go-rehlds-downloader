@@ -35,7 +35,7 @@ func (h *Handler) Handle(ctx context.Context, q Query) (entity.Release, error) {
 		}
 		sources := q.Component.ActiveSources(targetOS)
 		if len(sources) == 0 {
-			err := fmt.Errorf("no active sources for %s (%s)", q.Component.ID, targetOS)
+			err := fmt.Errorf("%w: %s (%s)", entity.ErrNoActiveSources, q.Component.ID, targetOS)
 			slog.Error("failed to resolve release", "component", q.Component.ID, "error", err)
 			return entity.Release{}, err
 		}

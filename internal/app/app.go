@@ -24,12 +24,16 @@ type Options struct {
 	CacheTTL             time.Duration
 	ForceRefresh         bool
 	RateLimitBytesPerSec int64
+	// GitHubToken authenticates GitHub API requests. When empty, the
+	// GITHUB_TOKEN environment variable is used instead.
+	GitHubToken string
 }
 
 // Application wires infrastructure adapters with use case handlers.
 type Application struct {
 	Catalog        *listcomponents.Handler
 	GetRelease     *getrelease.Handler
+	Plan           *getplan.Handler
 	Download       *download.Handler
 	DefaultOutPath string
 }
@@ -42,7 +46,10 @@ func New(opts Options) (*Application, error) {
 		return nil, fmt.Errorf("init catalog: %w", err)
 	}
 
-	token := os.Getenv("GITHUB_TOKEN")
+	token := opts.GitHubToken
+	if token == "" {
+		token = os.Getenv("GITHUB_TOKEN")
+	}
 	if token == "" {
 		slog.Warn("GITHUB_TOKEN is not set; GitHub API rate limit is 60 req/h")
 	} else {
@@ -85,6 +92,7 @@ func New(opts Options) (*Application, error) {
 	return &Application{
 		Catalog:        listcomponents.NewHandler(catalog),
 		GetRelease:     getReleaseHandler,
+		Plan:           getPlanHandler,
 		Download:       downloadHandler,
 		DefaultOutPath: defaultOut,
 	}, nil

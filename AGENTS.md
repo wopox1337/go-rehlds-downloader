@@ -22,6 +22,7 @@ Always run `go build ./... && go vet ./... && go test ./...` after making change
 
 ```
 cmd/downloader/              — entry point; switches between TUI (no args) and CLI (any args)
+pkg/appservice/              — public embeddable application service (the only public package; the app API for bots/GitHub Actions/alternative CLIs)
 internal/
   app/                       — dependency wiring (composition root): Application struct + Options
   domain/                    — pure layer: entities and ports (interfaces)
@@ -40,10 +41,12 @@ internal/infrastructure/config/components.yaml      — component catalog source
 ## Layer rules
 
 - **Dependencies point inward**: `domain` has no imports; `usecase` imports only `domain`; `infrastructure` implements `domain/port` interfaces; `presentation` and `app` wire everything together.
+- `pkg/appservice` is the **only public package** and the stable application API for embedders (bots, GitHub Actions, alternative CLIs). It wraps `internal/app` handlers with structured results, progress events and typed errors; external programs import nothing else. Do not expose new public API outside `pkg/appservice` without a roadmap issue. Keep the CLI/TUI as adapters over the same handlers `pkg/appservice` wraps — never add presentation logic to the service.
 - Do not let `usecase` or `domain` import `internal/infrastructure`.
 - Handlers in `usecase/` depend on ports (interfaces), not concrete adapters.
 - `infrastructure` must not import `presentation`; presentation only talks to `app` and `domain`.
 - Tests live next to the code they cover (`foo_test.go` in the same package). The TUI and CLI layers are unit-testable because they depend on ports and receive inputs via `tea.Msg` / args.
+- Typed failure modes live in `internal/domain/entity/errors.go` as sentinel errors (`ErrNoComponents`, `ErrNoActiveSources`, `ErrNoBinaryAsset`); usecases wrap them with `%w`, and `pkg/appservice` re-exports them so embedders can classify errors with `errors.Is`. Prefer adding sentinels over stringly error matching.
 
 ## TUI: The Elm Architecture (bubbletea MVU)
 

@@ -33,6 +33,7 @@ type Options struct {
 type Application struct {
 	Catalog        *listcomponents.Handler
 	GetRelease     *getrelease.Handler
+	Plan           *getplan.Handler
 	Download       *download.Handler
 	DefaultOutPath string
 }
@@ -91,6 +92,7 @@ func New(opts Options) (*Application, error) {
 	return &Application{
 		Catalog:        listcomponents.NewHandler(catalog),
 		GetRelease:     getReleaseHandler,
+		Plan:           getPlanHandler,
 		Download:       downloadHandler,
 		DefaultOutPath: defaultOut,
 	}, nil

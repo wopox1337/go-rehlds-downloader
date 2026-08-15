@@ -1,0 +1,243 @@
+// Package appservice exposes the downloader as an embeddable application
+// service for other Go programs (bots, GitHub Actions, alternative CLIs).
+//
+// It is the stable public boundary of the application: the CLI and TUI are
+// thin adapters over the same use cases, and this package lets external callers
+// drive planning and installation without Cobra, Bubble Tea or terminal
+// formatting. All methods are context-aware so a caller can cancel a job;
+// results, progress events and errors are structured and machine-consumable.
+//
+// The service owns a single pre-wired application graph (catalog, source
+// providers, cache, filesystem storage and installer). The graph is stateless
+// between calls apart from the mutex-protected on-disk release cache, so one
+// Service instance can safely serve concurrent jobs for independent callers.
+//
+// A minimal invocation:
+//
+//	svc, err := appservice.New(appservice.Options{})
+//	if err != nil {
+//		log.Fatal(err)
+//	}
+//	result, err := svc.Install(ctx, appservice.InstallRequest{
+//		ComponentIDs: []string{"rehlds", "reapi"},
+//		TargetOS:     "linux",
+//	}, func(ev appservice.ProgressEvent) {
+//		fmt.Println(ev.SourceID, ev.Downloaded, ev.Total, ev.Status)
+//	})
+package appservice
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/wopox1337/golang-rehlds-downloader/internal/app"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/command/download"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getplan"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getrelease"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/listcomponents"
+)
+
+// Options configures the embedded application service. Zero values select the
+// same defaults as the CLI: no rate limit, a 1h release cache freshness window
+// and the GITHUB_TOKEN environment variable when GitHubToken is empty.
+type Options struct {
+	CacheTTL             time.Duration
+	ForceRefresh         bool
+	RateLimitBytesPerSec int64
+	GitHubToken          string
+}
+
+// Service is the embeddable application facade. Create one with New; every
+// method takes a context.Context for cancellation and returns structured types.
+type Service struct {
+	application *app.Application
+}
+
+// New wires the application graph and returns the public service facade. It
+// loads the component catalog (embedded components.yaml, or the user-managed
+// file beside the executable) and registers the GitHub and direct HTTP source
+// providers. Logs go to the process-wide slog default logger.
+func New(opts Options) (*Service, error) {
+	application, err := app.New(app.Options{
+		CacheTTL:             opts.CacheTTL,
+		ForceRefresh:         opts.ForceRefresh,
+		RateLimitBytesPerSec: opts.RateLimitBytesPerSec,
+		GitHubToken:          opts.GitHubToken,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("appservice: init application: %w", err)
+	}
+	return &Service{application: application}, nil
+}
+
+// DefaultOutputPath returns the default staging directory from the catalog.
+func (s *Service) DefaultOutputPath() string {
+	return s.application.DefaultOutPath
+}
+
+// ListComponents returns every component of the catalog in catalog order.
+func (s *Service) ListComponents(ctx context.Context) ([]Component, error) {
+	components := s.application.Catalog.Handle(listcomponents.Query{})
+	slog.Debug("appservice: listing components", "count", len(components))
+	out := make([]Component, 0, len(components))
+	for _, c := range components {
+		out = append(out, fromComponent(c))
+	}
+	return out, nil
+}
+
+// GetRelease resolves the latest release of one component source so a caller
+// can preview versions before planning or installing. Source optionally pins
+// the exact source to resolve; otherwise the source matching TargetOS (or the
+// component's first supported OS) is used.
+type GetReleaseRequest struct {
+	ComponentID string
+	TargetOS    string
+	Source      *Source
+}
+
+// GetRelease resolves the latest release of a component.
+func (s *Service) GetRelease(ctx context.Context, req GetReleaseRequest) (Release, error) {
+	component, err := s.lookupComponent(req.ComponentID)
+	if err != nil {
+		return Release{}, err
+	}
+	targetOS, err := normalizeTargetOS(req.TargetOS)
+	if err != nil {
+		return Release{}, err
+	}
+	query := getrelease.Query{Component: component, TargetOS: targetOS}
+	if req.Source != nil {
+		query.Source = toSource(*req.Source)
+	}
+	release, err := s.application.GetRelease.Handle(ctx, query)
+	if err != nil {
+		return Release{}, err
+	}
+	return fromRelease(release), nil
+}
+
+// Plan resolves releases and selects artifacts for the requested components,
+// producing the immutable plan that an Install run would execute. It makes
+// network calls but never touches the filesystem, so it can feed dry-run and
+// preview flows.
+func (s *Service) Plan(ctx context.Context, req PlanRequest) (Plan, error) {
+	if len(req.ComponentIDs) == 0 {
+		return Plan{}, ErrNoComponents
+	}
+	targetOS, err := normalizeTargetOS(req.TargetOS)
+	if err != nil {
+		return Plan{}, err
+	}
+	components, err := s.lookupComponents(req.ComponentIDs)
+	if err != nil {
+		return Plan{}, err
+	}
+	plan, err := s.application.Plan.Handle(ctx, getplan.Query{Components: components, TargetOS: targetOS})
+	if err != nil {
+		return Plan{}, err
+	}
+	return fromPlan(plan), nil
+}
+
+// Install runs the full download+install pipeline for the requested components
+// and reports progress through reporter. Cancelling ctx stops in-flight
+// downloads and aborts installation. Per-component/archive failures are
+// reported in the returned InstallResult (see InstallResult.Err).
+func (s *Service) Install(ctx context.Context, req InstallRequest, reporter ProgressReporter) (InstallResult, error) {
+	if len(req.ComponentIDs) == 0 {
+		return InstallResult{}, ErrNoComponents
+	}
+	targetOS, err := normalizeTargetOS(req.TargetOS)
+	if err != nil {
+		return InstallResult{}, err
+	}
+	components, err := s.lookupComponents(req.ComponentIDs)
+	if err != nil {
+		return InstallResult{}, err
+	}
+	if req.OutputPath != "" {
+		for i := range components {
+			components[i].DownloadPath = req.OutputPath
+		}
+	}
+	results, err := s.application.Download.Handle(ctx, download.Command{
+		Components:       components,
+		TargetOS:         targetOS,
+		Reporter:         wrapReporter(reporter),
+		PreserveArchives: req.PreserveArchives,
+	})
+	if err != nil {
+		return InstallResult{}, err
+	}
+	return fromResults(results), nil
+}
+
+// lookupComponent returns the catalog entry for one component ID.
+func (s *Service) lookupComponent(id string) (entity.Component, error) {
+	components := s.application.Catalog.Handle(listcomponents.Query{})
+	id = strings.TrimSpace(id)
+	for _, c := range components {
+		if c.ID == id {
+			return c, nil
+		}
+	}
+	return entity.Component{}, fmt.Errorf("%w: %s", ErrComponentNotFound, id)
+}
+
+// lookupComponents resolves component IDs to catalog entries, preserving the
+// request order.
+func (s *Service) lookupComponents(ids []string) ([]entity.Component, error) {
+	components := s.application.Catalog.Handle(listcomponents.Query{})
+	known := make(map[string]entity.Component, len(components))
+	for _, c := range components {
+		known[c.ID] = c
+	}
+	out := make([]entity.Component, 0, len(ids))
+	for _, raw := range ids {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
+		}
+		c, ok := known[id]
+		if !ok {
+			return nil, fmt.Errorf("%w: %s", ErrComponentNotFound, id)
+		}
+		out = append(out, c)
+	}
+	if len(out) == 0 {
+		return nil, ErrNoComponents
+	}
+	return out, nil
+}
+
+// normalizeTargetOS validates and canonicalizes a target OS string: empty
+// means every OS, and "windows" is accepted as an alias for "win32".
+func normalizeTargetOS(raw string) (entity.OS, error) {
+	switch strings.TrimSpace(strings.ToLower(raw)) {
+	case "":
+		return "", nil
+	case "linux":
+		return entity.OSLinux, nil
+	case "win32", "windows":
+		return entity.OSWin32, nil
+	default:
+		return "", fmt.Errorf("%w: %q (use linux, win32 or leave empty for every OS)", ErrInvalidTargetOS, raw)
+	}
+}
+
+// wrapReporter adapts the public ProgressReporter to the internal
+// port.ProgressReporter signature.
+func wrapReporter(r ProgressReporter) port.ProgressReporter {
+	if r == nil {
+		return nil
+	}
+	return func(sourceID string, downloaded, total int64, status string) {
+		r(ProgressEvent{SourceID: sourceID, Downloaded: downloaded, Total: total, Status: status})
+	}
+}

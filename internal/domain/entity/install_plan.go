@@ -77,17 +77,15 @@ type InstallOp struct {
 // InstallPlan is the ordered list of typed operations a generic installer
 // executes to assemble a component into the target tree. The catalog declares
 // it per component; installation runs serially in exactly this order.
-type InstallPlan struct {
-	Ops []InstallOp `json:"ops,omitempty" yaml:"ops,omitempty"`
-}
+type InstallPlan []InstallOp
 
 // IsEmpty reports whether the plan carries no operations.
-func (p InstallPlan) IsEmpty() bool { return len(p.Ops) == 0 }
+func (p InstallPlan) IsEmpty() bool { return len(p) == 0 }
 
 // HasOps reports whether the plan contains at least one operation of one of
 // the given kinds.
 func (p InstallPlan) HasOps(kinds ...InstallOpKind) bool {
-	for _, op := range p.Ops {
+	for _, op := range p {
 		for _, k := range kinds {
 			if op.Kind == k {
 				return true
@@ -100,7 +98,7 @@ func (p InstallPlan) HasOps(kinds ...InstallOpKind) bool {
 // HasNonPatchOps reports whether the plan performs filesystem operations other
 // than config patching (extract, create_dir, copy, move, delete).
 func (p InstallPlan) HasNonPatchOps() bool {
-	for _, op := range p.Ops {
+	for _, op := range p {
 		if op.Kind != OpPatch {
 			return true
 		}
@@ -113,7 +111,7 @@ func (p InstallPlan) HasNonPatchOps() bool {
 // malformed templates. It is called at catalog load time so a broken catalog
 // fails fast before any download happens.
 func (p InstallPlan) Validate() error {
-	for i, op := range p.Ops {
+	for i, op := range p {
 		if err := op.validate(); err != nil {
 			return fmt.Errorf("install op #%d (%s): %w", i, op.Kind, err)
 		}

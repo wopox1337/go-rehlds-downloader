@@ -44,6 +44,7 @@ type componentEntry struct {
 	SupportedOS     []string                `json:"supported_os,omitempty" yaml:"supported_os,omitempty"`
 	SupportedGames  []string                `json:"supported_games,omitempty" yaml:"supported_games,omitempty"`
 	DownloadPath    string                  `json:"download_path,omitempty" yaml:"download_path,omitempty"`
+	InstallPlan     entity.InstallPlan      `json:"install_plan,omitempty" yaml:"install_plan,omitempty"`
 	InstallMappings []entity.InstallMapping `json:"install_mappings,omitempty" yaml:"install_mappings,omitempty"`
 	ConfigPatches   []entity.ConfigPatch    `json:"config_patches,omitempty" yaml:"config_patches,omitempty"`
 }
@@ -134,9 +135,21 @@ func newCatalog(contents []byte) (port.ComponentCatalog, error) {
 			c.SupportedOS = so
 		}
 
+		// validate the declarative install plan; a broken plan fails the whole
+		// catalog load with an actionable message instead of silently no-oping
+		if err := entry.InstallPlan.Validate(); err != nil {
+			return nil, fmt.Errorf("component %q: invalid install_plan: %w", entry.ID, err)
+		}
+		// install_mappings/config_patches are superseded by install_plan;
+		// reject them explicitly so old catalogs do not silently install nothing.
+		if len(entry.InstallMappings) > 0 || len(entry.ConfigPatches) > 0 {
+			return nil, fmt.Errorf("component %q uses superseded install_mappings/config_patches fields; migrate them to a declarative install_plan (op: extract / op: patch)", entry.ID)
+		}
+
 		// copy mappings and patches
 		c.InstallMappings = entry.InstallMappings
 		c.ConfigPatches = entry.ConfigPatches
+		c.InstallPlan = entry.InstallPlan
 
 		// populate Sources — map sourceEntry -> entity.ComponentSource
 		if len(entry.Sources) > 0 {

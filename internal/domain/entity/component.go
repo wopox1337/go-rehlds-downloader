@@ -86,15 +86,34 @@ func (s ComponentSource) RenderAssetPattern(targetOS OS) (string, error) {
 
 // Component describes a downloadable ReHLDS ecosystem package.
 type Component struct {
-	ID              string            `json:"id" yaml:"id"`
-	Name            string            `json:"name" yaml:"name"`
-	Sources         []ComponentSource `json:"sources" yaml:"sources"`
-	Games           []string          `json:"games,omitempty" yaml:"games,omitempty"`
-	Kind            ComponentKind     `json:"kind,omitempty" yaml:"kind,omitempty"`
-	SupportedOS     []OS              `json:"supported_os,omitempty" yaml:"supported_os,omitempty"`
-	SupportedGames  []string          `json:"supported_games,omitempty" yaml:"supported_games,omitempty"`
-	DownloadPath    string        `json:"download_path,omitempty" yaml:"download_path,omitempty"`
-	InstallPlan     InstallPlan   `json:"install_plan,omitempty" yaml:"install_plan,omitempty"`
+	ID             string            `json:"id" yaml:"id"`
+	Name           string            `json:"name" yaml:"name"`
+	Sources        []ComponentSource `json:"sources" yaml:"sources"`
+	Games          []string          `json:"games,omitempty" yaml:"games,omitempty"`
+	Kind           ComponentKind     `json:"kind,omitempty" yaml:"kind,omitempty"`
+	SupportedOS    []OS              `json:"supported_os,omitempty" yaml:"supported_os,omitempty"`
+	SupportedGames []string          `json:"supported_games,omitempty" yaml:"supported_games,omitempty"`
+	DownloadPath   string            `json:"download_path,omitempty" yaml:"download_path,omitempty"`
+	InstallPlan    InstallPlan       `json:"install_plan,omitempty" yaml:"install_plan,omitempty"`
+	// CatalogID is the namespace of the catalog that contributed this
+	// component (empty for the primary catalog). It is set during catalog
+	// composition; a non-empty CatalogID means ID carries the qualified
+	// "catalogID:componentID" form.
+	CatalogID string `json:"catalog_id,omitempty" yaml:"catalog_id,omitempty"`
+}
+
+// QualifiedID returns the catalog-qualified component ID ("catalogID:componentID")
+// or the bare ID when the component belongs to no (or the primary) catalog. It
+// is idempotent: an already-qualified ID is returned unchanged.
+func (c Component) QualifiedID() string {
+	if c.CatalogID == "" {
+		return c.ID
+	}
+	prefix := c.CatalogID + ":"
+	if strings.HasPrefix(c.ID, prefix) {
+		return c.ID
+	}
+	return prefix + c.ID
 }
 
 // ActiveSources returns the sources applicable to the given target OS, in

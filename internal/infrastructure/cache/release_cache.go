@@ -50,7 +50,7 @@ type ReleaseCache struct {
 // NewReleaseCache creates a cached release repository, resolving the cache
 // file location next to the binary (falling back to the user cache dir).
 func NewReleaseCache(inner port.ReleaseRepository, ttl time.Duration, forceRefresh bool) *ReleaseCache {
-	path, ok := resolvePath()
+	path, ok := PathFor(cacheFileName)
 	if !ok {
 		slog.Warn("release cache disabled: no writable location found")
 	}
@@ -194,11 +194,12 @@ func (e cacheEntry) toRelease() entity.Release {
 	return entity.Release{TagName: e.TagName, Assets: e.Assets}
 }
 
-// resolvePath picks a writable location for the cache file: next to the
-// executable first, then the user cache dir.
-func resolvePath() (string, bool) {
+// PathFor returns a writable path for the named cache file: next to the
+// executable first, then in the user cache dir. It is shared by the release
+// cache and the remote catalog cache.
+func PathFor(fileName string) (string, bool) {
 	if dir := executableDir(); dir != "" {
-		if p, ok := probeWritable(filepath.Join(dir, cacheFileName)); ok {
+		if p, ok := probeWritable(filepath.Join(dir, fileName)); ok {
 			return p, true
 		}
 		slog.Warn("cache dir next to binary is not writable; falling back to user cache dir")
@@ -212,7 +213,7 @@ func resolvePath() (string, bool) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", false
 	}
-	return filepath.Join(dir, cacheFileName), true
+	return filepath.Join(dir, fileName), true
 }
 
 func executableDir() string {

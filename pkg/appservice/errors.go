@@ -18,6 +18,9 @@ var (
 	// ErrNoBinaryAsset is returned when a release exposes no installable
 	// binary archive.
 	ErrNoBinaryAsset = entity.ErrNoBinaryAsset
+	// ErrIncompatibleTarget is returned when a requested component is not
+	// compatible with the target game/platform of a plan or install request.
+	ErrIncompatibleTarget = entity.ErrIncompatibleTarget
 	// Catalog loading sentinels: ErrInvalidCatalog marks a catalog that failed
 	// schema validation; ErrRemoteCatalogFetch marks a network failure (the two
 	// are deliberately distinguishable); ErrUnsupportedCatalogScheme is raised
@@ -41,4 +44,8 @@ var (
 	// ErrInvalidTargetOS is returned when a request carries an unknown target
 	// OS. Valid values are "linux", "win32" (or its alias "windows") and "".
 	ErrInvalidTargetOS = errors.New("invalid target OS")
+	// ErrUnknownGame is returned when a request carries a game id that is not
+	// present in the catalog's games registry. Use ListGames to discover the
+	// known ids.
+	ErrUnknownGame = errors.New("unknown game")
 )

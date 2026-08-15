@@ -348,3 +348,132 @@ func TestFromComponentMapsCatalogID(t *testing.T) {
 		t.Errorf("fromComponent CatalogID mapping = %+v", dto)
 	}
 }
+
+func TestListGames(t *testing.T) {
+	svc := newTestService(t)
+	games, err := svc.ListGames(context.Background())
+	if err != nil {
+		t.Fatalf("ListGames: %v", err)
+	}
+	if len(games) == 0 {
+		t.Fatal("ListGames returned no games")
+	}
+	// The embedded catalog declares no games registry, so the effective list
+	// is derived from component declarations: cstrike first, then czero and
+	// valve (catalog order).
+	ids := make([]string, len(games))
+	for i, g := range games {
+		ids[i] = g.ID
+		if g.GameDir() == "" {
+			t.Errorf("game %q has empty GameDir", g.ID)
+		}
+	}
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if seen[id] {
+			t.Errorf("duplicate game %q", id)
+		}
+		seen[id] = true
+	}
+	for _, want := range []string{"cstrike", "czero", "valve"} {
+		if !seen[want] {
+			t.Errorf("ListGames missing %q (got %v)", want, ids)
+		}
+	}
+	if games[0].ID != "cstrike" {
+		t.Errorf("games[0].ID = %q, want cstrike", games[0].ID)
+	}
+}
+
+func TestListComponentsForTarget(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+
+	// No target: every component is compatible.
+	avail, err := svc.ListComponentsForTarget(ctx, Target{})
+	if err != nil {
+		t.Fatalf("ListComponentsForTarget: %v", err)
+	}
+	if len(avail) == 0 {
+		t.Fatal("no components listed")
+	}
+	for _, a := range avail {
+		if !a.Compatible || a.IncompatibilityReason != "" {
+			t.Errorf("component %q should be compatible without a target, got %+v", a.Component.ID, a)
+		}
+	}
+
+	// Half-Life target: cstrike-only components are disabled with a reason,
+	// the game-agnostic amxmodx/metamod_r stay available.
+	avail, err = svc.ListComponentsForTarget(ctx, Target{GameID: "valve"})
+	if err != nil {
+		t.Fatalf("ListComponentsForTarget: %v", err)
+	}
+	byID := make(map[string]ComponentAvailability, len(avail))
+	for _, a := range avail {
+		byID[a.Component.ID] = a
+	}
+	if byID["rehlds"].Compatible {
+		t.Errorf("rehlds should be incompatible with valve, got %+v", byID["rehlds"])
+	}
+	if byID["rehlds"].IncompatibilityReason == "" {
+		t.Error("rehlds must carry an incompatibility reason for valve")
+	}
+	if !byID["amxmodx"].Compatible {
+		t.Errorf("amxmodx should be compatible with valve, got %+v", byID["amxmodx"])
+	}
+}
+
+func TestListComponentsForTargetValidatesTarget(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+
+	if _, err := svc.ListComponentsForTarget(ctx, Target{GameID: "quake"}); !errors.Is(err, ErrUnknownGame) {
+		t.Errorf("unknown game error = %v, want ErrUnknownGame", err)
+	}
+	if _, err := svc.ListComponentsForTarget(ctx, Target{Platform: "plan9"}); !errors.Is(err, ErrInvalidTargetOS) {
+		t.Errorf("invalid OS error = %v, want ErrInvalidTargetOS", err)
+	}
+}
+
+func TestPlanRejectsUnknownGame(t *testing.T) {
+	svc := newTestService(t)
+	_, err := svc.Plan(context.Background(), PlanRequest{ComponentIDs: []string{"rehlds"}, TargetGame: "quake"})
+	if !errors.Is(err, ErrUnknownGame) {
+		t.Errorf("Plan error = %v, want ErrUnknownGame", err)
+	}
+}
+
+func TestInstallRejectsUnknownGame(t *testing.T) {
+	svc := newTestService(t)
+	_, err := svc.Install(context.Background(), InstallRequest{ComponentIDs: []string{"rehlds"}, TargetGame: "quake"}, nil)
+	if !errors.Is(err, ErrUnknownGame) {
+		t.Errorf("Install error = %v, want ErrUnknownGame", err)
+	}
+}
+
+func TestPlanRejectsIncompatibleTarget(t *testing.T) {
+	svc := newTestService(t)
+	// rehlds declares games: [cstrike] only, so a Half-Life target must be
+	// rejected before any resolution (no network in this test).
+	_, err := svc.Plan(context.Background(), PlanRequest{
+		ComponentIDs: []string{"rehlds"},
+		TargetOS:     "linux",
+		TargetGame:   "valve",
+	})
+	if !errors.Is(err, ErrIncompatibleTarget) {
+		t.Errorf("Plan error = %v, want ErrIncompatibleTarget", err)
+	}
+}
+
+func TestInstallRejectsIncompatibleTarget(t *testing.T) {
+	svc := newTestService(t)
+	_, err := svc.Install(context.Background(), InstallRequest{
+		ComponentIDs: []string{"rehlds"},
+		TargetOS:     "linux",
+		TargetGame:   "valve",
+	}, nil)
+	if !errors.Is(err, ErrIncompatibleTarget) {
+		t.Errorf("Install error = %v, want ErrIncompatibleTarget", err)
+	}
+}

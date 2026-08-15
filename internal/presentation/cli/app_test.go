@@ -18,7 +18,7 @@ import (
 func TestProgressRendererKeepsInternalStagesOnOneLiveLine(t *testing.T) {
 	components := []entity.Component{
 		{ID: "rehlds", Name: "ReHLDS", Sources: []entity.ComponentSource{{}}},
-		{ID: "reapi", Name: "ReAPI", Sources: []entity.ComponentSource{{}}, ConfigPatches: []entity.ConfigPatch{{}}},
+		{ID: "reapi", Name: "ReAPI", Sources: []entity.ComponentSource{{}}, InstallPlan: entity.InstallPlan{{Kind: entity.OpPatch}}},
 	}
 	var output bytes.Buffer
 	progress := newProgressRenderer(&output, components, entity.OSLinux)
@@ -29,8 +29,6 @@ func TestProgressRendererKeepsInternalStagesOnOneLiveLine(t *testing.T) {
 	progress.Report("reapi", 1024, 1024, "Downloaded")
 	progress.Report("reapi", 1024, 1024, "Installing...")
 	progress.Report("reapi", 1024, 1024, "Installed")
-	progress.Report("reapi", 1024, 1024, "Patching...")
-	progress.Report("reapi", 1024, 1024, "Patched")
 	progress.Finish()
 
 	if progress.total != 2 || len(progress.completed) != 2 {

@@ -36,17 +36,36 @@ type sourceEntry struct {
 }
 
 type componentEntry struct {
-	ID              string                  `json:"id" yaml:"id"`
-	Name            string                  `json:"name" yaml:"name"`
-	Sources         []sourceEntry           `json:"sources" yaml:"sources"`
-	Games           []string                `json:"games,omitempty" yaml:"games,omitempty"`
-	Kind            string                  `json:"kind,omitempty" yaml:"kind,omitempty"`
-	SupportedOS     []string                `json:"supported_os,omitempty" yaml:"supported_os,omitempty"`
-	SupportedGames  []string                `json:"supported_games,omitempty" yaml:"supported_games,omitempty"`
-	DownloadPath    string                  `json:"download_path,omitempty" yaml:"download_path,omitempty"`
-	InstallPlan     entity.InstallPlan      `json:"install_plan,omitempty" yaml:"install_plan,omitempty"`
-	InstallMappings []entity.InstallMapping `json:"install_mappings,omitempty" yaml:"install_mappings,omitempty"`
-	ConfigPatches   []entity.ConfigPatch    `json:"config_patches,omitempty" yaml:"config_patches,omitempty"`
+	ID             string             `json:"id" yaml:"id"`
+	Name           string             `json:"name" yaml:"name"`
+	Sources        []sourceEntry      `json:"sources" yaml:"sources"`
+	Games          []string           `json:"games,omitempty" yaml:"games,omitempty"`
+	Kind           string             `json:"kind,omitempty" yaml:"kind,omitempty"`
+	SupportedOS    []string           `json:"supported_os,omitempty" yaml:"supported_os,omitempty"`
+	SupportedGames []string           `json:"supported_games,omitempty" yaml:"supported_games,omitempty"`
+	DownloadPath   string             `json:"download_path,omitempty" yaml:"download_path,omitempty"`
+	InstallPlan    entity.InstallPlan `json:"install_plan,omitempty" yaml:"install_plan,omitempty"`
+
+	// Legacy pre-install_plan keys, parsed only to reject them with a
+	// migration hint instead of silently ignoring them in old catalogs.
+	LegacyInstallMappings []legacyMapping `json:"install_mappings,omitempty" yaml:"install_mappings,omitempty"`
+	LegacyConfigPatches   []legacyPatch   `json:"config_patches,omitempty" yaml:"config_patches,omitempty"`
+}
+
+// legacyMapping mirrors the superseded install_mappings entry shape.
+type legacyMapping struct {
+	From string `json:"from" yaml:"from"`
+	To   string `json:"to" yaml:"to"`
+	OS   string `json:"os,omitempty" yaml:"os,omitempty"`
+}
+
+// legacyPatch mirrors the superseded config_patches entry shape.
+type legacyPatch struct {
+	File   string `json:"file" yaml:"file"`
+	Action string `json:"action" yaml:"action"`
+	Key    string `json:"key,omitempty" yaml:"key,omitempty"`
+	Value  string `json:"value" yaml:"value"`
+	OS     string `json:"os,omitempty" yaml:"os,omitempty"`
 }
 
 // NewCatalog loads components.yaml next to the executable when it exists,
@@ -142,13 +161,9 @@ func newCatalog(contents []byte) (port.ComponentCatalog, error) {
 		}
 		// install_mappings/config_patches are superseded by install_plan;
 		// reject them explicitly so old catalogs do not silently install nothing.
-		if len(entry.InstallMappings) > 0 || len(entry.ConfigPatches) > 0 {
+		if len(entry.LegacyInstallMappings) > 0 || len(entry.LegacyConfigPatches) > 0 {
 			return nil, fmt.Errorf("component %q uses superseded install_mappings/config_patches fields; migrate them to a declarative install_plan (op: extract / op: patch)", entry.ID)
 		}
-
-		// copy mappings and patches
-		c.InstallMappings = entry.InstallMappings
-		c.ConfigPatches = entry.ConfigPatches
 		c.InstallPlan = entry.InstallPlan
 
 		// populate Sources — map sourceEntry -> entity.ComponentSource

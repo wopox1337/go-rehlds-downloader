@@ -203,15 +203,15 @@ func (m Model) sourceRows() []shared.SourceRow {
 }
 
 func (m Model) actionStatus(c entity.Component) string {
+	if len(c.InstallPlan) == 0 {
+		return shared.MutedStyle.Render("Ready")
+	}
 	parts := make([]string, 0, 2)
-	if len(c.InstallMappings) > 0 {
+	if c.InstallPlan.HasNonPatchOps() {
 		parts = append(parts, "install")
 	}
-	if len(c.ConfigPatches) > 0 {
+	if c.InstallPlan.HasOps(entity.OpPatch) {
 		parts = append(parts, "patch")
-	}
-	if len(parts) == 0 {
-		return shared.MutedStyle.Render("Ready")
 	}
 	return shared.MutedStyle.Render(fmt.Sprintf("Ready (%s)", strings.Join(parts, "+")))
 }

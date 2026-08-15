@@ -212,8 +212,9 @@ rehlds_output/
 ```
 
 **Processing order.** Archives are downloaded **in parallel**, but install
-mappings and config patches are applied **serially in the order the components
-are given** (the `--component` list order, or catalog order for `--all`/TUI).
+plans (archive extraction and config patches) are applied **serially in the
+order the components are given** (the `--component` list order, or catalog
+order for `--all`/TUI).
 This guarantees a deterministic `dist/` tree: a component that writes a config
 file and a component that patches the same file are processed one after the
 other, so repeat runs always end up in the same state. For example,
@@ -270,8 +271,14 @@ Fields:
 - `download_path` — folder where the archive is saved;
 - `supported_os` — which OSes the component supports;
 - `games` — target game dirs (e.g. `cstrike`);
-- `install_mappings` / `config_patches` — how the archive is assembled into
-  `<download_path>/dist/` and which config files are patched after install.
+- `install_plan` — the declarative steps that assemble the archive into
+  `<download_path>/dist/` and patch config files after install. Each step is an
+  operation with `op` (`extract`, `create_dir`, `copy`, `move`, `delete`,
+  `patch`) and an optional `os` filter; `extract` needs `from` (glob inside the
+  archive) and `to`, `patch` needs `file` plus `action` (`append_unique` /
+  `replace_or_add`) and `value` (and `key` for `replace_or_add`). Paths support
+  the `{{ .GameDir }}` template. The superseded `install_mappings` /
+  `config_patches` keys are rejected with a migration error.
 
 Example of a multi-source component:
 
@@ -288,11 +295,11 @@ Example of a multi-source component:
       { os: "win32", variant: "base", kind: "http", url: "<latest amxmodx base windows archive URL>" },
       { os: "win32", variant: "cstrike", kind: "http", url: "<latest amxmodx cstrike windows archive URL>" },
     ],
-  install_mappings: [{ from: "addons/amxmodx/*", to: "{{ .GameDir }}/addons/amxmodx/" }],
-  config_patches:
+  install_plan:
     [
-      { os: "linux", file: "{{ .GameDir }}/addons/metamod/plugins.ini", action: "append_unique", value: "linux addons/amxmodx/dlls/amxmodx_mm_i386.so" },
-      { os: "win32", file: "{{ .GameDir }}/addons/metamod/plugins.ini", action: "append_unique", value: "win32 addons/amxmodx/dlls/amxmodx_mm.dll" },
+      { op: "extract", from: "addons/amxmodx/*", to: "{{ .GameDir }}/addons/amxmodx/" },
+      { op: "patch", os: "linux", file: "{{ .GameDir }}/addons/metamod/plugins.ini", action: "append_unique", value: "linux addons/amxmodx/dlls/amxmodx_mm_i386.so" },
+      { op: "patch", os: "win32", file: "{{ .GameDir }}/addons/metamod/plugins.ini", action: "append_unique", value: "win32 addons/amxmodx/dlls/amxmodx_mm.dll" },
     ],
 }
 ```

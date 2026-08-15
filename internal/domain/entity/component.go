@@ -112,6 +112,7 @@ type Component struct {
 	DownloadPath    string            `json:"download_path,omitempty" yaml:"download_path,omitempty"`
 	InstallMappings []InstallMapping  `json:"install_mappings,omitempty" yaml:"install_mappings,omitempty"`
 	ConfigPatches   []ConfigPatch     `json:"config_patches,omitempty" yaml:"config_patches,omitempty"`
+	InstallPlan     InstallPlan       `json:"install_plan,omitempty" yaml:"install_plan,omitempty"`
 }
 
 // ActiveSources returns the sources applicable to the given target OS, in

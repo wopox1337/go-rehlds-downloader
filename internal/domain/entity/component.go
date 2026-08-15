@@ -35,14 +35,23 @@ type ConfigPatch struct {
 	OS     string `json:"os,omitempty" yaml:"os,omitempty"`
 }
 
+// SourceKind identifies the provider that resolves a component source (e.g.
+// "github" for GitHub Releases or "http" for direct archive downloads). Kinds
+// are open-ended strings: adding a new provider must not require changes to
+// domain or usecase code.
+type SourceKind string
+
 // ComponentSource describes one downloadable archive of a component. A single
 // component can expose multiple sources (e.g. one per OS and/or gamemod) that
 // are downloaded and installed in catalog order.
 type ComponentSource struct {
-	URL          string `json:"url" yaml:"url"`
-	OS           OS     `json:"os,omitempty" yaml:"os,omitempty"`
-	Variant      string `json:"variant,omitempty" yaml:"variant,omitempty"`
-	AssetPattern string `json:"asset_pattern,omitempty" yaml:"asset_pattern,omitempty"`
+	// Kind selects the provider responsible for resolving this source. An
+	// empty kind means "auto-detect" (URL classification in infrastructure).
+	Kind         SourceKind `json:"kind,omitempty" yaml:"kind,omitempty"`
+	URL          string     `json:"url" yaml:"url"`
+	OS           OS         `json:"os,omitempty" yaml:"os,omitempty"`
+	Variant      string     `json:"variant,omitempty" yaml:"variant,omitempty"`
+	AssetPattern string     `json:"asset_pattern,omitempty" yaml:"asset_pattern,omitempty"`
 }
 
 // Label returns a short human-readable identifier for the source (e.g. "linux"

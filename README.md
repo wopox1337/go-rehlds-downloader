@@ -242,7 +242,7 @@ export command never overwrites an existing file, so custom edits are safe.
     {
       "id": "rehlds",
       "name": "ReHLDS",
-      "sources": [{ "url": "https://github.com/rehlds/ReHLDS" }],
+      "sources": [{ "kind": "github", "url": "https://github.com/rehlds/ReHLDS" }],
       "download_path": "./rehlds_output"
     }
   ]
@@ -255,12 +255,14 @@ Fields:
   `metamod_r`, `reapi`, `resemiclip`, `reunion`, `rechecker`, `amxmodx`);
 - `name` — the name shown in the menu;
 - `sources` — the download sources of the component, a **required** list; each
-  entry has `url` (required) plus optional `os` (`linux`/`win32`), `variant`
-  (e.g. `base`/`cstrike`) and `asset_pattern`. The chosen target OS filters this
-  list: with no OS selected **every** source is resolved and downloaded,
-  otherwise only sources whose `os` matches the selection. Sources pointing at
-  `github.com` are resolved via the GitHub Releases API; any other URL is
-  treated as a direct archive download;
+  entry has `kind` (the provider that resolves the source: `github` for GitHub
+  Releases, `http` for direct archive downloads), `url` (required) plus
+  optional `os` (`linux`/`win32`), `variant` (e.g. `base`/`cstrike`) and
+  `asset_pattern`. The chosen target OS filters this list: with no OS selected
+  **every** source is resolved and downloaded, otherwise only sources whose
+  `os` matches the selection. Each source is resolved by the provider selected
+  for its `kind`; a source without `kind` is auto-detected from its URL as a
+  legacy fallback;
 - `asset_pattern` — optional glob (per source) used to pick the asset from a
   GitHub release, e.g. `*bin*.zip` or `*{{ .OS }}*.zip` (the `{{ .OS }}`
   variable is filled from the source's `os`, falling back to the run's target
@@ -281,10 +283,10 @@ Example of a multi-source component:
   supported_os: ["linux", "win32"],
   sources:
     [
-      { os: "linux", variant: "base", url: "<latest amxmodx base linux archive URL>" },
-      { os: "linux", variant: "cstrike", url: "<latest amxmodx cstrike linux archive URL>" },
-      { os: "win32", variant: "base", url: "<latest amxmodx base windows archive URL>" },
-      { os: "win32", variant: "cstrike", url: "<latest amxmodx cstrike windows archive URL>" },
+      { os: "linux", variant: "base", kind: "http", url: "<latest amxmodx base linux archive URL>" },
+      { os: "linux", variant: "cstrike", kind: "http", url: "<latest amxmodx cstrike linux archive URL>" },
+      { os: "win32", variant: "base", kind: "http", url: "<latest amxmodx base windows archive URL>" },
+      { os: "win32", variant: "cstrike", kind: "http", url: "<latest amxmodx cstrike windows archive URL>" },
     ],
   install_mappings: [{ from: "addons/amxmodx/*", to: "{{ .GameDir }}/addons/amxmodx/" }],
   config_patches:
@@ -500,7 +502,7 @@ internal/
   app/                   — dependency wiring (composition root)
   domain/                — entities and ports (pure layer)
   usecase/               — CQS: download command + release/catalog queries
-  infrastructure/        — GitHub API client, filesystem, cache, config, logging
+  infrastructure/        — source resolver/providers, GitHub API client, filesystem, cache, config, logging
   presentation/
     cli/                 — cobra root command and console mode
     tui/                 — bubbletea interface

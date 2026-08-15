@@ -8,6 +8,7 @@ components:
       sources:
         [
           {
+            kind: "github",
             url: "https://github.com/rehlds/ReHLDS",
             asset_pattern: "rehlds-bin*.zip",
           },
@@ -27,6 +28,7 @@ components:
       sources:
         [
           {
+            kind: "github",
             url: "https://github.com/rehlds/ReGameDLL_CS",
             asset_pattern: "regamedll-bin-*.zip",
           },
@@ -46,10 +48,12 @@ components:
       sources:
         [
           {
+            kind: "http",
             url: "https://raw.githubusercontent.com/rehlds/ReGameDLL_CS/master/regamedll/extra/zBot/bot_profiles.zip",
             variant: "bot_profiles",
           },
           {
+            kind: "http",
             url: "https://raw.githubusercontent.com/rehlds/ReGameDLL_CS/master/regamedll/extra/HostageImprov/host_improv.zip",
             variant: "host_improv",
           },
@@ -80,6 +84,7 @@ components:
       sources:
         [
           {
+            kind: "github",
             url: "https://github.com/rehlds/Metamod-R",
             asset_pattern: "metamod-bin-*.zip",
           },
@@ -113,6 +118,7 @@ components:
       sources:
         [
           {
+            kind: "github",
             url: "https://github.com/rehlds/ReUnion",
             asset_pattern: "reunion-*.zip",
           },
@@ -169,21 +175,25 @@ components:
           {
             os: "linux",
             variant: "base",
+            kind: "http",
             url: "https://www.amxmodx.org/amxxdrop/1.10/amxmodx-latest-base-linux.tar.gz",
           },
           {
             os: "linux",
             variant: "cstrike",
+            kind: "http",
             url: "https://www.amxmodx.org/amxxdrop/1.10/amxmodx-latest-cstrike-linux.tar.gz",
           },
           {
             os: "win32",
             variant: "base",
+            kind: "http",
             url: "https://www.amxmodx.org/amxxdrop/1.10/amxmodx-latest-base-windows.zip",
           },
           {
             os: "win32",
             variant: "cstrike",
+            kind: "http",
             url: "https://www.amxmodx.org/amxxdrop/1.10/amxmodx-latest-cstrike-windows.zip",
           },
         ],
@@ -211,6 +221,7 @@ components:
       sources:
         [
           {
+            kind: "github",
             url: "https://github.com/rehlds/ReSemiclip",
             asset_pattern: "resemiclip-*.zip",
           },
@@ -247,6 +258,7 @@ components:
       sources:
         [
           {
+            kind: "github",
             url: "https://github.com/rehlds/ReChecker",
             asset_pattern: "rechecker_*.zip",
           },
@@ -278,6 +290,7 @@ components:
       sources:
         [
           {
+            kind: "github",
             url: "https://github.com/rehlds/ReAPI",
             asset_pattern: "reapi-bin-*.zip",
           },

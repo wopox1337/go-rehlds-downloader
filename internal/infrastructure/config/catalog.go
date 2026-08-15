@@ -69,6 +69,7 @@ type componentEntry struct {
 	SupportedOS    []string           `json:"supported_os,omitempty" yaml:"supported_os,omitempty"`
 	SupportedGames []string           `json:"supported_games,omitempty" yaml:"supported_games,omitempty"`
 	InstallPlan    entity.InstallPlan `json:"install_plan,omitempty" yaml:"install_plan,omitempty"`
+	Versions       []versionEntry     `json:"versions,omitempty" yaml:"versions,omitempty"`
 
 	// Legacy pre-install_plan keys, parsed only to reject them with a
 	// migration hint instead of silently ignoring them in old catalogs.
@@ -79,6 +80,22 @@ type componentEntry struct {
 	// Staging and output paths are owned by the application/runtime layer;
 	// component catalogs must not declare them.
 	LegacyDownloadPath string `json:"download_path,omitempty" yaml:"download_path,omitempty"`
+}
+
+// versionEntry is the catalog-level representation of one component version.
+type versionEntry struct {
+	Version      string            `json:"version" yaml:"version"`
+	Name         string            `json:"name,omitempty" yaml:"name,omitempty"`
+	Dependencies []dependencyEntry `json:"dependencies,omitempty" yaml:"dependencies,omitempty"`
+	Yanked       bool              `json:"yanked,omitempty" yaml:"yanked,omitempty"`
+	YankedReason string            `json:"yanked_reason,omitempty" yaml:"yanked_reason,omitempty"`
+	Description  string            `json:"description,omitempty" yaml:"description,omitempty"`
+}
+
+// dependencyEntry declares one version-specific dependency of a component.
+type dependencyEntry struct {
+	ID       string `json:"id" yaml:"id"`
+	Optional bool   `json:"optional,omitempty" yaml:"optional,omitempty"`
 }
 
 // legacyMapping mirrors the superseded install_mappings entry shape.
@@ -268,6 +285,31 @@ func parseCatalog(contents []byte, source string, kind entity.CatalogSourceKind)
 			return entity.Catalog{}, fmt.Errorf("%w: component %q uses superseded download_path field; configure the output directory at runtime (--output / application options) instead", entity.ErrInvalidCatalog, entry.ID)
 		}
 		c.InstallPlan = entry.InstallPlan
+
+		// map versionEntry -> entity.ComponentVersion; nil means the component
+		// keeps the legacy latest-only behavior, an explicit (even empty) list
+		// is validated and must carry at least one version.
+		if entry.Versions != nil {
+			versions := make(entity.ComponentVersions, 0, len(entry.Versions))
+			for _, v := range entry.Versions {
+				deps := make([]entity.ComponentDependency, 0, len(v.Dependencies))
+				for _, d := range v.Dependencies {
+					deps = append(deps, entity.ComponentDependency{ID: d.ID, Optional: d.Optional})
+				}
+				versions = append(versions, entity.ComponentVersion{
+					Version:      v.Version,
+					Name:         v.Name,
+					Dependencies: deps,
+					Yanked:       v.Yanked,
+					YankedReason: v.YankedReason,
+					Description:  v.Description,
+				})
+			}
+			if err := versions.Validate(); err != nil {
+				return entity.Catalog{}, fmt.Errorf("%w: component %q: invalid versions: %v", entity.ErrInvalidCatalog, entry.ID, err)
+			}
+			c.Versions = versions
+		}
 
 		// populate Sources — map sourceEntry -> entity.ComponentSource
 		if len(entry.Sources) > 0 {

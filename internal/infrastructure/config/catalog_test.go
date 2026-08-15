@@ -37,6 +37,49 @@ func TestNewCatalogParsesProvidedYAML(t *testing.T) {
 	}
 }
 
+func TestNewCatalogParsesSourceKind(t *testing.T) {
+	catalog, err := newCatalog([]byte(`components:
+  - id: custom
+    name: Custom
+    sources:
+      - kind: github
+        url: https://github.com/owner/repo
+      - url: https://example.com/archive.zip
+`))
+	if err != nil {
+		t.Fatalf("newCatalog: %v", err)
+	}
+
+	component, ok := catalog.FindByID("custom")
+	if !ok {
+		t.Fatal("expected custom component")
+	}
+	if len(component.Sources) != 2 {
+		t.Fatalf("sources = %d, want 2", len(component.Sources))
+	}
+	if got := component.Sources[0].Kind; got != "github" {
+		t.Errorf("sources[0].Kind = %q, want github", got)
+	}
+	if got := component.Sources[1].Kind; got != "" {
+		t.Errorf("sources[1].Kind = %q, want empty (untyped)", got)
+	}
+}
+
+func TestEmbeddedCatalogDeclaresKinds(t *testing.T) {
+	catalog, err := NewCatalog()
+	if err != nil {
+		t.Fatalf("NewCatalog: %v", err)
+	}
+
+	for _, comp := range catalog.List() {
+		for _, src := range comp.Sources {
+			if src.Kind == "" {
+				t.Errorf("component %s source %s has no kind", comp.ID, src.URL)
+			}
+		}
+	}
+}
+
 func TestExportEmbeddedCatalogTo(t *testing.T) {
 	path := filepath.Join(t.TempDir(), externalCatalogFilename)
 	if err := exportEmbeddedCatalogTo(path); err != nil {

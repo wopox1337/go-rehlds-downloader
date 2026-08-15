@@ -48,10 +48,13 @@ func New(opts Options) (*Application, error) {
 	} else {
 		slog.Debug("using GITHUB_TOKEN for GitHub API")
 	}
-	// create a GitHub API client and wrap it in a multi-backend resolver that
-	// understands both GitHub repositories and direct source URLs.
-	ghClient := githubclient.NewClient(token)
-	var releaseRepo port.ReleaseRepository = source.NewMultiRepo(ghClient)
+	// create a source resolver that dispatches each component source to the
+	// provider registered for its kind (GitHub Releases, direct HTTP), then
+	// wrap it in a release cache decorator.
+	resolver := source.NewResolver()
+	resolver.Register(githubclient.NewClient(token))
+	resolver.Register(source.NewDirectClient())
+	var releaseRepo port.ReleaseRepository = resolver
 	// apply cache decorator
 	ttl := opts.CacheTTL
 	if ttl <= 0 {

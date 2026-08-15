@@ -17,12 +17,18 @@ import (
 
 const defaultBaseURL = "https://api.github.com"
 
-// Client implements port.ReleaseRepository against GitHub Releases API.
+// Kind is the source kind resolved by this provider.
+const Kind entity.SourceKind = "github"
+
+// Client implements port.ReleaseProvider for GitHub Releases API.
 type Client struct {
 	httpClient *http.Client
 	baseURL    string
 	token      string
 }
+
+// Kind returns the source kind handled by this provider.
+func (c *Client) Kind() entity.SourceKind { return Kind }
 
 // NewClient creates a GitHub release API client.
 func NewClient(token string) *Client {
@@ -150,3 +156,4 @@ func IsGitHubURL(rawURL string) bool {
 }
 
 var _ port.ReleaseRepository = (*Client)(nil)
+var _ port.ReleaseProvider = (*Client)(nil)

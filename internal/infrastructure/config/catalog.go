@@ -28,6 +28,7 @@ type componentsFile struct {
 }
 
 type sourceEntry struct {
+	Kind         string `json:"kind,omitempty" yaml:"kind,omitempty"`
 	URL          string `json:"url" yaml:"url"`
 	OS           string `json:"os,omitempty" yaml:"os,omitempty"`
 	Variant      string `json:"variant,omitempty" yaml:"variant,omitempty"`
@@ -142,6 +143,7 @@ func newCatalog(contents []byte) (port.ComponentCatalog, error) {
 			sources := make([]entity.ComponentSource, 0, len(entry.Sources))
 			for _, s := range entry.Sources {
 				sources = append(sources, entity.ComponentSource{
+					Kind:         entity.SourceKind(s.Kind),
 					URL:          s.URL,
 					OS:           entity.OS(s.OS),
 					Variant:      s.Variant,

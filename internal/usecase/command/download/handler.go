@@ -9,73 +9,63 @@ import (
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
-	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getrelease"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getplan"
 	"golang.org/x/sync/errgroup"
 )
 
-// Handler orchestrates parallel component downloads.
+// Handler orchestrates component downloads against an explicit plan.
 type Handler struct {
-	getRelease *getrelease.Handler
-	storage    port.FileStorage
-	installer  port.Installer
-	patcher    port.Patcher
+	getPlan   *getplan.Handler
+	storage   port.FileStorage
+	installer port.Installer
+	patcher   port.Patcher
 }
 
 // NewHandler creates a DownloadComponents command handler.
-func NewHandler(getRelease *getrelease.Handler, storage port.FileStorage, installer port.Installer, patcher port.Patcher) *Handler {
-	return &Handler{getRelease: getRelease, storage: storage, installer: installer, patcher: patcher}
+func NewHandler(getPlan *getplan.Handler, storage port.FileStorage, installer port.Installer, patcher port.Patcher) *Handler {
+	return &Handler{getPlan: getPlan, storage: storage, installer: installer, patcher: patcher}
 }
 
 // Handle downloads all selected components and returns per-component results.
-// Each component resolves and downloads every active source for the given
-// target OS; an empty TargetOS downloads every source of every OS (the default
-// "download everything" mode).
+// It runs the explicit three-phase pipeline of the plan: build an immutable
+// plan (resolve releases, select artifacts), download every artifact
+// concurrently, then install and patch each archive serially in the exact plan
+// order.
 //
-// The run is split into two phases. All downloads run concurrently (network
-// I/O is the slow part); install mappings and config patches are then applied
-// serially, in the exact component order given in the command. This ordering
-// keeps the assembled dist/ tree deterministic: concurrent install/patch would
-// let a faster download clobber a config file a slower one already patched
-// (e.g. ReGameDLL installs cstrike/game_init.cfg while ReGameDLL Bots patches
-// bot_enable into the same file), making repeat runs non-idempotent. Failures
-// are tracked per archive so a partial run still yields useful per-component
-// status.
+// Downloads can run concurrently because they only write to per-source archive
+// files; install mappings and config patches are applied serially, in the
+// component order given in the command. This ordering keeps the assembled
+// dist/ tree deterministic: concurrent install/patch would let a faster
+// download clobber a config file a slower one already patched (e.g. ReGameDLL
+// installs cstrike/game_init.cfg while ReGameDLL Bots patches bot_enable into
+// the same file), making repeat runs non-idempotent. Failures are tracked per
+// archive so a partial run still yields useful per-component status.
 func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
-	if len(cmd.Components) == 0 {
+	plan, err := h.getPlan.Handle(ctx, getplan.Query{Components: cmd.Components, TargetOS: cmd.TargetOS})
+	if err != nil {
 		slog.Warn("download command received no components")
-		return nil, fmt.Errorf("no components selected")
+		return nil, err
 	}
 
-	results := make([]Result, len(cmd.Components))
-	for i, comp := range cmd.Components {
-		results[i].Component = comp
-	}
+	results := planToResults(plan)
 
-	// Phase 1: resolve and download every active source concurrently.
+	// Phase 1: download every artifact concurrently.
 	g, ctx := errgroup.WithContext(ctx)
-	for idx, comp := range cmd.Components {
-		// capture loop variables
-		i := idx
-		component := comp
+	for i := range results {
+		idx := i
 		g.Go(func() error {
-			sources := component.ActiveSources(cmd.TargetOS)
-			if len(sources) == 0 {
-				err := fmt.Errorf("no active sources for %s (%s)", component.ID, displayOS(cmd.TargetOS))
-				slog.Error("component has no active sources", "component", component.ID, "target_os", displayOS(cmd.TargetOS), "error", err)
-				results[i].Err = err
-				return nil
-			}
-
-			for _, src := range sources {
-				results[i].Archives = append(results[i].Archives, h.downloadSource(ctx, component, src, cmd))
-			}
-			for _, ar := range results[i].Archives {
+			for j := range results[idx].Archives {
+				ar := &results[idx].Archives[j]
 				if ar.Err != nil {
-					results[i].Err = ar.Err
-					break
+					continue
+				}
+				if err := h.downloadArtifact(ctx, results[idx].Component, ar, cmd.Reporter); err != nil {
+					slog.Error("download failed", "component", results[idx].Component.ID, "source", ar.Source.Label(), "asset", ar.Artifact.Name, "error", err)
+					ar.Err = err
+					results[idx].Err = err
 				}
 			}
-			slog.Info("component download complete", "component", component.ID, "archives", len(results[i].Archives), "err", results[i].Err)
+			slog.Info("component download complete", "component", results[idx].Component.ID, "archives", len(results[idx].Archives), "err", results[idx].Err)
 			return nil
 		})
 	}
@@ -95,7 +85,7 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 				continue
 			}
 			sourceID := entity.SourceKeyFor(results[i].Component.ID, ar.Source)
-			if err := h.postInstall(ctx, results[i].Component, ar.Source, ar.Asset, ar.SavedPath, sourceID, cmd); err != nil {
+			if err := h.postInstall(ctx, results[i].Component, ar, sourceID, cmd); err != nil {
 				ar.Err = err
 				results[i].Err = err
 				continue
@@ -114,57 +104,55 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 	return results, nil
 }
 
-// downloadSource resolves and downloads a single source of a component,
-// returning the saved archive for the later install/patch phase.
-func (h *Handler) downloadSource(ctx context.Context, component entity.Component, src entity.ComponentSource, cmd Command) ArchiveResult {
-	sourceID := entity.SourceKeyFor(component.ID, src)
-	slog.Info("resolving release for component source", "component", component.ID, "source", sourceID)
+// planToResults translates a resolved plan into per-component result slots,
+// preserving the plan order. Resolution failures become archive results with
+// their error so partial runs report per-source status.
+func planToResults(plan entity.DownloadPlan) []Result {
+	results := make([]Result, len(plan.Components))
+	for i, cp := range plan.Components {
+		results[i].Component = cp.Component
+		if cp.Err != nil {
+			results[i].Err = cp.Err
+			continue
+		}
+		for _, art := range cp.Artifacts {
+			results[i].Archives = append(results[i].Archives, ArchiveResult{Source: art.Source, Artifact: art})
+		}
+		for _, f := range cp.Failures {
+			results[i].Archives = append(results[i].Archives, ArchiveResult{Source: f.Source, Err: f.Err})
+			results[i].Err = f.Err
+		}
+	}
+	return results
+}
 
-	ar := ArchiveResult{Source: src}
-	release, err := h.getRelease.Handle(ctx, getrelease.Query{Component: component, Source: src})
-	if err != nil {
-		slog.Error("release resolution failed", "component", component.ID, "source", sourceID, "error", err)
-		ar.Err = err
-		return ar
-	}
-	ar.Release = release
-	slog.Debug("release resolved", "component", component.ID, "source", sourceID, "tag", release.TagName, "assets", release.Assets)
-
-	pattern, err := src.RenderAssetPattern(cmd.TargetOS)
-	if err != nil {
-		slog.Error("asset pattern render failed", "component", component.ID, "source", sourceID, "error", err)
-		ar.Err = err
-		return ar
-	}
-	asset, ok := release.SelectAsset(pattern)
-	if !ok {
-		err := fmt.Errorf("no binary zip asset found in release %s", release.TagName)
-		slog.Error("no binary zip asset in release", "component", component.ID, "source", sourceID, "tag", release.TagName, "pattern", pattern)
-		ar.Err = err
-		return ar
-	}
-	ar.Asset = asset
-	slog.Info("asset selected for download",
+// downloadArtifact downloads one planned artifact into the component's staging
+// directory and stores the saved path on the archive result.
+func (h *Handler) downloadArtifact(ctx context.Context, component entity.Component, ar *ArchiveResult, reporter port.ProgressReporter) error {
+	sourceID := entity.SourceKeyFor(component.ID, ar.Source)
+	slog.Info("downloading artifact",
 		"component", component.ID,
 		"source", sourceID,
-		"tag", release.TagName,
-		"asset", asset.Name,
+		"tag", ar.Artifact.Version,
+		"asset", ar.Artifact.Name,
 	)
 
-	savedPath, err := h.storage.DownloadAsset(ctx, component, asset, sourceID, cmd.Reporter)
+	asset := entity.Asset{
+		Name:               ar.Artifact.Name,
+		Size:               ar.Artifact.Size,
+		BrowserDownloadURL: ar.Artifact.URL,
+	}
+	savedPath, err := h.storage.DownloadAsset(ctx, component, asset, sourceID, reporter)
 	if err != nil {
-		slog.Error("download failed", "component", component.ID, "source", sourceID, "asset", asset.Name, "error", err)
-		ar.Err = err
-		return ar
+		return err
 	}
 	ar.SavedPath = savedPath
-
-	return ar
+	return nil
 }
 
 // postInstall applies install mappings and config patches for a downloaded
 // archive and reports the progress states along the way.
-func (h *Handler) postInstall(ctx context.Context, component entity.Component, src entity.ComponentSource, asset entity.Asset, savedPath, sourceID string, cmd Command) error {
+func (h *Handler) postInstall(ctx context.Context, component entity.Component, ar *ArchiveResult, sourceID string, cmd Command) error {
 	// After download, attempt to apply install mappings and config patches.
 	// TargetDir is the directory where files are installed. By default the
 	// tool assembles the final output inside <download_path>/dist/. An
@@ -174,16 +162,13 @@ func (h *Handler) postInstall(ctx context.Context, component entity.Component, s
 	// builds (e.g. ReGameDLL's bin/linux32 and bin/win32) in dist/.
 	installPath := component.DownloadPath
 	if installPath == "" {
-		installPath = filepath.Dir(savedPath)
+		installPath = filepath.Dir(ar.SavedPath)
 	}
 	if filepath.Base(installPath) != "dist" {
 		installPath = filepath.Join(installPath, "dist")
 	}
 
-	installOSes := []entity.OS{cmd.TargetOS}
-	if src.OS != "" {
-		installOSes = []entity.OS{src.OS}
-	}
+	installOSes := []entity.OS{ar.Artifact.OS}
 	if installOSes[0] == "" {
 		installOSes = component.SupportedOS
 		if len(installOSes) == 0 {
@@ -192,7 +177,7 @@ func (h *Handler) postInstall(ctx context.Context, component entity.Component, s
 	}
 
 	if cmd.Reporter != nil {
-		cmd.Reporter(sourceID, asset.Size, asset.Size, "Downloaded")
+		cmd.Reporter(sourceID, ar.Artifact.Size, ar.Artifact.Size, "Downloaded")
 	}
 
 	for _, targetOS := range installOSes {
@@ -208,43 +193,34 @@ func (h *Handler) postInstall(ctx context.Context, component entity.Component, s
 
 		if h.installer != nil {
 			if cmd.Reporter != nil {
-				cmd.Reporter(sourceID, asset.Size, asset.Size, "Installing...")
+				cmd.Reporter(sourceID, ar.Artifact.Size, ar.Artifact.Size, "Installing...")
 			}
-			if err := h.installer.ApplyInstallMappings(ctx, bc, component, savedPath); err != nil {
+			if err := h.installer.ApplyInstallMappings(ctx, bc, component, ar.SavedPath); err != nil {
 				slog.Error("installer failed", "component", component.ID, "source", sourceID, "target_os", targetOS, "error", err)
 				if cmd.Reporter != nil {
-					cmd.Reporter(sourceID, asset.Size, asset.Size, "Install failed")
+					cmd.Reporter(sourceID, ar.Artifact.Size, ar.Artifact.Size, "Install failed")
 				}
 				return err
 			}
 			if cmd.Reporter != nil {
-				cmd.Reporter(sourceID, asset.Size, asset.Size, "Installed")
+				cmd.Reporter(sourceID, ar.Artifact.Size, ar.Artifact.Size, "Installed")
 			}
 		}
 		if h.patcher != nil {
 			if cmd.Reporter != nil {
-				cmd.Reporter(sourceID, asset.Size, asset.Size, "Patching...")
+				cmd.Reporter(sourceID, ar.Artifact.Size, ar.Artifact.Size, "Patching...")
 			}
 			if err := h.patcher.ApplyPatches(bc, component); err != nil {
 				slog.Error("patcher failed", "component", component.ID, "source", sourceID, "target_os", targetOS, "error", err)
 				if cmd.Reporter != nil {
-					cmd.Reporter(sourceID, asset.Size, asset.Size, "Patch failed")
+					cmd.Reporter(sourceID, ar.Artifact.Size, ar.Artifact.Size, "Patch failed")
 				}
 				return err
 			}
 			if cmd.Reporter != nil {
-				cmd.Reporter(sourceID, asset.Size, asset.Size, "Patched")
+				cmd.Reporter(sourceID, ar.Artifact.Size, ar.Artifact.Size, "Patched")
 			}
 		}
 	}
 	return nil
-}
-
-// displayOS renders a target OS for logs and errors; an empty value (the
-// "download everything" mode) is shown as "all".
-func displayOS(os entity.OS) string {
-	if os == "" {
-		return "all"
-	}
-	return string(os)
 }

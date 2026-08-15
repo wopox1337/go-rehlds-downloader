@@ -12,6 +12,7 @@ import (
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getplan"
 	getrelease "github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getrelease"
 )
 
@@ -23,6 +24,19 @@ type fakeReleaseRepo struct {
 
 func (f *fakeReleaseRepo) GetLatestRelease(ctx context.Context, component entity.Component, source entity.ComponentSource) (entity.Release, error) {
 	return f.release, f.err
+}
+
+// failingReleaseRepo fails release resolution for sources matching failURL.
+type failingReleaseRepo struct {
+	release entity.Release
+	failURL string
+}
+
+func (f *failingReleaseRepo) GetLatestRelease(ctx context.Context, component entity.Component, source entity.ComponentSource) (entity.Release, error) {
+	if source.URL == f.failURL {
+		return entity.Release{}, errors.New("resolve failed")
+	}
+	return f.release, nil
 }
 
 // fakeStorage implements port.FileStorage for tests.
@@ -82,7 +96,7 @@ func TestHandler_Handle_Success(t *testing.T) {
 	ins := &fakeInstaller{}
 	pat := &fakePatcher{}
 
-	h := NewHandler(getRelHandler, storage, ins, pat)
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins, pat)
 
 	comp := entity.Component{ID: "comp", Name: "Comp", Sources: []entity.ComponentSource{{URL: "https://example.com/comp"}}, DownloadPath: "./out", Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"}}
 	cmd := Command{Components: []entity.Component{comp}}
@@ -123,7 +137,7 @@ func TestHandler_Handle_InstallerErrorRecorded(t *testing.T) {
 	ins := &fakeInstaller{err: errors.New("install failed")}
 	pat := &fakePatcher{}
 
-	h := NewHandler(getRelHandler, storage, ins, pat)
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins, pat)
 
 	comp := entity.Component{ID: "comp", Name: "Comp", Sources: []entity.ComponentSource{{URL: "https://example.com/comp"}}, DownloadPath: "./out"}
 	cmd := Command{Components: []entity.Component{comp}}
@@ -155,7 +169,7 @@ func TestHandler_Handle_InstallsIntoDistSubdirectory(t *testing.T) {
 	ins := &fakeInstaller{}
 	pat := &fakePatcher{}
 
-	h := NewHandler(getRelHandler, storage, ins, pat)
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins, pat)
 
 	comp := entity.Component{ID: "comp", Name: "Comp", Sources: []entity.ComponentSource{{URL: "https://example.com/comp"}}, DownloadPath: "./out", Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"}}
 	cmd := Command{Components: []entity.Component{comp}}
@@ -180,7 +194,7 @@ func TestHandler_Handle_MultiSourceDownloadsEverySource(t *testing.T) {
 	ins := &fakeInstaller{}
 	pat := &fakePatcher{}
 
-	h := NewHandler(getRelHandler, storage, ins, pat)
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins, pat)
 
 	comp := entity.Component{
 		ID:           "amxmodx",
@@ -229,7 +243,7 @@ func TestHandler_Handle_AllOSDownloadsEverySource(t *testing.T) {
 	ins := &fakeInstaller{}
 	pat := &fakePatcher{}
 
-	h := NewHandler(getRelHandler, storage, ins, pat)
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins, pat)
 
 	comp := entity.Component{
 		ID:           "amxmodx",
@@ -290,7 +304,7 @@ func TestHandler_Handle_AllOSInstallsEverySupportedOS(t *testing.T) {
 	ins := &fakeInstaller{}
 	pat := &fakePatcher{}
 
-	h := NewHandler(getRelHandler, storage, ins, pat)
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins, pat)
 
 	comp := entity.Component{
 		ID:           "regamedll",
@@ -333,7 +347,7 @@ func TestHandler_Handle_ExplicitTargetOSFiltersSources(t *testing.T) {
 	ins := &fakeInstaller{}
 	pat := &fakePatcher{}
 
-	h := NewHandler(getRelHandler, storage, ins, pat)
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins, pat)
 
 	comp := entity.Component{
 		ID:           "amxmodx",
@@ -366,7 +380,7 @@ func TestHandler_Handle_NoActiveSourcesReportsError(t *testing.T) {
 	repo := &fakeReleaseRepo{}
 	getRelHandler := getrelease.NewHandler(repo)
 	storage := &fakeStorage{}
-	h := NewHandler(getRelHandler, storage, nil, nil)
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, nil, nil)
 
 	comp := entity.Component{ID: "ghost", Name: "Ghost"}
 	cmd := Command{Components: []entity.Component{comp}, TargetOS: entity.OSLinux}
@@ -397,7 +411,7 @@ func TestHandler_Handle_RemovesDownloadedFileByDefault(t *testing.T) {
 	ins := &fakeInstaller{}
 	pat := &fakePatcher{}
 
-	h := NewHandler(getRelHandler, storage, ins, pat)
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins, pat)
 
 	comp := entity.Component{ID: "comp", Name: "Comp", Sources: []entity.ComponentSource{{URL: "https://example.com/comp"}}, DownloadPath: dir, Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"}}
 	cmd := Command{Components: []entity.Component{comp}}
@@ -425,7 +439,7 @@ func TestHandler_Handle_PreserveArchivesKeepsDownloadedFile(t *testing.T) {
 	}
 
 	rel := entity.Release{TagName: "v1.0.0", Assets: []entity.Asset{{Name: "comp-1.0.zip", Size: 123, BrowserDownloadURL: "http://example.com/comp-1.0.zip"}}}
-	h := NewHandler(getrelease.NewHandler(&fakeReleaseRepo{release: rel}), &fakeStorage{savedPath: archivePath}, &fakeInstaller{}, &fakePatcher{})
+	h := NewHandler(getplan.NewHandler(getrelease.NewHandler(&fakeReleaseRepo{release: rel})), &fakeStorage{savedPath: archivePath}, &fakeInstaller{}, &fakePatcher{})
 	comp := entity.Component{ID: "comp", Name: "Comp", Sources: []entity.ComponentSource{{URL: "https://example.com/comp"}}, DownloadPath: dir, Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"}}
 
 	results, err := h.Handle(context.Background(), Command{Components: []entity.Component{comp}, PreserveArchives: true})
@@ -483,6 +497,51 @@ func (r *routerStorage) DownloadAsset(ctx context.Context, component entity.Comp
 	return s.DownloadAsset(ctx, component, asset, sourceID, reporter)
 }
 
+// TestHandler_Handle_PartialSourceFailure verifies that a source whose release
+// cannot be resolved is recorded as an archive error while the healthy sources
+// of the same component are still downloaded and installed.
+func TestHandler_Handle_PartialSourceFailure(t *testing.T) {
+	rel := entity.Release{TagName: "v1.0.0", Assets: []entity.Asset{{Name: "comp-1.0.zip", Size: 123, BrowserDownloadURL: "http://example.com/comp-1.0.zip"}}}
+	repo := &failingReleaseRepo{release: rel, failURL: "https://example.com/bad"}
+	getRelHandler := getrelease.NewHandler(repo)
+	storage := &fakeStorage{savedPath: "./tmp/comp-1.0.zip"}
+	ins := &fakeInstaller{}
+	pat := &fakePatcher{}
+
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins, pat)
+
+	comp := entity.Component{
+		ID: "comp", Name: "Comp", DownloadPath: "./out", Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"},
+		Sources: []entity.ComponentSource{
+			{OS: entity.OSLinux, Variant: "base", URL: "https://example.com/good"},
+			{OS: entity.OSLinux, Variant: "cstrike", URL: "https://example.com/bad"},
+		},
+	}
+	results, err := h.Handle(context.Background(), Command{Components: []entity.Component{comp}, TargetOS: entity.OSLinux})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	res := results[0]
+	if len(res.Archives) != 2 {
+		t.Fatalf("expected 2 archive results, got %d", len(res.Archives))
+	}
+	if res.Archives[0].Err != nil {
+		t.Errorf("healthy source must not fail, got %v", res.Archives[0].Err)
+	}
+	if res.Archives[0].SavedPath != storage.savedPath {
+		t.Errorf("healthy source saved path = %q, want %q", res.Archives[0].SavedPath, storage.savedPath)
+	}
+	if res.Archives[1].Err == nil {
+		t.Errorf("failing source must record an error")
+	}
+	if res.Err == nil {
+		t.Errorf("component result must record the source failure")
+	}
+	if ins.calls != 1 || pat.calls != 1 {
+		t.Errorf("installer/patcher calls = %d/%d, want 1/1 (only the healthy source)", ins.calls, pat.calls)
+	}
+}
+
 // TestHandler_Handle_InstallsInComponentOrder verifies install/patch runs in
 // the exact component order given in the command even when a later component
 // downloads faster. The shared dist/ tree must never be mutated while another
@@ -502,7 +561,7 @@ func TestHandler_Handle_InstallsInComponentOrder(t *testing.T) {
 	ins := &fakeInstaller{}
 	pat := &fakePatcher{}
 
-	h := NewHandler(getRelHandler, storage, ins, pat)
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins, pat)
 
 	compA := entity.Component{ID: "a", Name: "A", Sources: []entity.ComponentSource{{URL: "https://example.com/a"}}, DownloadPath: "./out", Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"}}
 	compB := entity.Component{ID: "b", Name: "B", Sources: []entity.ComponentSource{{URL: "https://example.com/b"}}, DownloadPath: "./out", Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"}}

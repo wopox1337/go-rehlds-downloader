@@ -14,6 +14,10 @@ var (
 	// ErrNoBinaryAsset is returned when a release exposes no installable
 	// binary archive (no .zip/.tar.gz asset matching the asset pattern).
 	ErrNoBinaryAsset = errors.New("no binary archive asset found in release")
+	// ErrIncompatibleTarget is returned when a component is requested for a
+	// game/platform it does not support. Compatibility is evaluated before
+	// resolution so incompatible components never reach the network.
+	ErrIncompatibleTarget = errors.New("component is not compatible with the target game/platform")
 
 	// Catalog loading and composition failures.
 	//

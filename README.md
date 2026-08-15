@@ -416,6 +416,36 @@ component catalog — that is the job of the future resolver.
 The embedded `ListComponents`/`Component` API exposes the same metadata
 (`Versions`, `Dependencies`, `Yanked`) for embedders.
 
+### Semantic versions and constraints
+
+Version matching in the future resolver (tracked by the #23 roadmap) is built
+on a small standalone domain package, `internal/domain/version`, that parses
+and compares semantic versions and constraints deterministically. It has no
+component or catalog knowledge and delegates to the well-tested
+`Masterminds/semver/v3` implementation.
+
+- **Version syntax** — SemVer 2.0.0 with coercing parsing: `1.2.3`,
+  `1.2.3-beta.1+build.5`, partial forms (`1`, `1.2` → `1.0.0`, `1.2.0`) and an
+  optional lowercase `v` prefix. Build metadata is ignored for comparison;
+  prereleases sort below their release. Versions with more than three numeric
+  segments (`1.2.3.4`) and malformed prerelease/build identifiers are
+  rejected with `ErrInvalidVersion`.
+- **Constraint syntax** — exact (`1.2.3`, `=1.2.3`), comparisons
+  (`>`, `>=`, `<`, `<=`, `!=`), compatible release (`^1.2.3` →
+  `>=1.2.3, <2.0.0`), patch-compatible (`~1.2.3` → `>=1.2.3, <1.3.0`),
+  wildcards (`1.2.x`, `1.*`, `*`), inclusive hyphen ranges (`1.2.3 - 2.0.0`)
+  and AND/OR (`>=1.2.0, <2.0.0`, `^1.0.0 || ^2.0.0`). An empty constraint is
+  equivalent to `*` and matches every release version.
+- **Prereleases** — a constraint only matches a prerelease version when it
+  mentions one itself (`>=1.2.3-rc.1`) or when prerelease matching is enabled
+  explicitly (`Constraint.AllowPrerelease`); otherwise prereleases are
+  excluded.
+- **Errors** — invalid versions and constraints are typed
+  (`ErrInvalidVersion`, `ErrInvalidConstraint`) and wrap the offending input.
+
+Catalog `versions:` ids are still free-form today; constraint evaluation is
+the job of the resolver, which lands next in the #23 roadmap.
+
 ### Modular and remote catalogs
 
 The effective component catalog is **composed** from a primary catalog plus any
@@ -710,7 +740,9 @@ cmd/downloader/          — entry point; switches between TUI (no args) and CLI
 pkg/appservice/          — public embeddable application service (the app API)
 internal/
   app/                   — dependency wiring (composition root)
-  domain/                — entities and ports (pure layer)
+  domain/
+    entity/              — entities and ports (pure layer)
+    version/             — semantic versions and constraints
   usecase/               — CQS: download command + release/catalog queries
   infrastructure/        — source resolver/providers, GitHub API client, filesystem, cache, config, logging
   presentation/
@@ -719,8 +751,10 @@ internal/
 internal/infrastructure/config/components.yaml  — component catalog (source of truth)
 ```
 
-Dependencies point inward: `domain` has no imports, `usecase` depends only on
-`domain`, `infrastructure` implements the ports, and `presentation`/`app` wire
+Dependencies point inward: `domain` imports nothing from the repo (only the
+stdlib and pure third-party libraries such as the SemVer implementation used by
+`internal/domain/version`), `usecase` depends only on `domain`,
+`infrastructure` implements the ports, and `presentation`/`app` wire
 everything together. `pkg/appservice` is the only public package — the stable
 boundary other Go programs import — and talks to the same use cases the CLI and
 TUI drive.

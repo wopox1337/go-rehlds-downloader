@@ -194,7 +194,7 @@ func Run(ctx context.Context, application *app.Application, cmd *cobra.Command) 
 	for _, r := range results {
 		for _, ar := range r.Archives {
 			if ar.Err == nil {
-				slog.Info("component installed", "component", r.Component.ID, "source", ar.Source.Label(), "release", ar.Release.TagName, "saved_to", ar.SavedPath)
+				slog.Info("component installed", "component", r.Component.ID, "source", ar.Source.Label(), "release", ar.Artifact.Version, "saved_to", ar.SavedPath)
 			}
 		}
 	}

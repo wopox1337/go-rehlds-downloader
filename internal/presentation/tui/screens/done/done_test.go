@@ -29,7 +29,7 @@ func TestResultsTableRows(t *testing.T) {
 	m := newTestModel(t)
 	m.components = m.components[:2]
 	m.results = []downloadcmd.Result{
-		{Component: m.components[0], Archives: []downloadcmd.ArchiveResult{{Release: entity.Release{TagName: "1.2.3"}, SavedPath: "./rehlds_output/a.zip"}}},
+		{Component: m.components[0], Archives: []downloadcmd.ArchiveResult{{Artifact: entity.Artifact{Version: "1.2.3"}, SavedPath: "./rehlds_output/a.zip"}}},
 	}
 
 	view := m.View()
@@ -51,7 +51,7 @@ func TestResultsTablePerComponentErrors(t *testing.T) {
 	m := newTestModel(t)
 	m.components = m.components[:3]
 	m.results = []downloadcmd.Result{
-		{Component: m.components[0], Archives: []downloadcmd.ArchiveResult{{Release: entity.Release{TagName: "1.2.3"}, SavedPath: "./rehlds_output/a.zip"}}},
+		{Component: m.components[0], Archives: []downloadcmd.ArchiveResult{{Artifact: entity.Artifact{Version: "1.2.3"}, SavedPath: "./rehlds_output/a.zip"}}},
 		{Component: m.components[1], Archives: []downloadcmd.ArchiveResult{{Err: errorString("ReAPI: context canceled")}}},
 	}
 
@@ -73,7 +73,7 @@ func TestResultsTableInterrupted(t *testing.T) {
 	m := newTestModel(t)
 	m.components = m.components[:3]
 	m.results = []downloadcmd.Result{
-		{Component: m.components[0], Archives: []downloadcmd.ArchiveResult{{Release: entity.Release{TagName: "1.2.3"}, SavedPath: "./rehlds_output/a.zip"}}},
+		{Component: m.components[0], Archives: []downloadcmd.ArchiveResult{{Artifact: entity.Artifact{Version: "1.2.3"}, SavedPath: "./rehlds_output/a.zip"}}},
 		{Component: m.components[1], Archives: []downloadcmd.ArchiveResult{{Err: errorString("ReGameDLL: context canceled")}}},
 	}
 
@@ -99,7 +99,7 @@ func TestResultsTableFitsNarrowWidth(t *testing.T) {
 		{
 			Component: entity.Component{ID: "rechecker", Name: "ReChecker"},
 			Archives: []downloadcmd.ArchiveResult{
-				{Release: entity.Release{TagName: "3.8.1.0"}, SavedPath: "./rehlds_output/rechecker_3.8.1.0.zip"},
+				{Artifact: entity.Artifact{Version: "3.8.1.0"}, SavedPath: "./rehlds_output/rechecker_3.8.1.0.zip"},
 			},
 		},
 	}

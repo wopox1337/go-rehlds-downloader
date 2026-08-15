@@ -23,11 +23,12 @@ type Result struct {
 	Err       error
 }
 
-// ArchiveResult holds the outcome of a single source download.
+// ArchiveResult holds the outcome of a single source download. Artifact is the
+// concrete file this archive resolves to (the release metadata it was selected
+// from is not carried forward beyond the plan).
 type ArchiveResult struct {
 	Source    entity.ComponentSource
-	Release   entity.Release
-	Asset     entity.Asset
+	Artifact  entity.Artifact
 	SavedPath string
 	Err       error
 }

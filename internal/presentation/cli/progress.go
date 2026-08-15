@@ -169,8 +169,8 @@ func printDownloadSummary(w io.Writer, results []download.Result, elapsed time.D
 				continue
 			}
 			installed++
-			totalDownloaded += archive.Asset.Size
-			fmt.Fprintf(w, "  %s %-34s %s\n", downloadSuccessStyle.Render("✓"), label, archive.Release.TagName)
+			totalDownloaded += archive.Artifact.Size
+			fmt.Fprintf(w, "  %s %-34s %s\n", downloadSuccessStyle.Render("✓"), label, archive.Artifact.Version)
 		}
 	}
 

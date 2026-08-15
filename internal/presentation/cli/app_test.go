@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -106,6 +108,8 @@ func TestNewRootCommandFlags(t *testing.T) {
 		"--cache-ttl", "30m",
 		"--rate-limit", "500k",
 		"--log-level", "debug",
+		"--catalog", "./catalogs/csdm.yaml",
+		"--catalog", "https://example.org/re-deathmatch/components.yaml",
 	}); err != nil {
 		t.Fatalf("parse flags: %v", err)
 	}
@@ -144,6 +148,57 @@ func TestNewRootCommandFlags(t *testing.T) {
 	}
 	if ttl.String() != "30m0s" {
 		t.Errorf("cache-ttl = %s, want 30m0s", ttl)
+	}
+
+	catalogs, err := cmd.Flags().GetStringArray("catalog")
+	if err != nil {
+		t.Fatalf("GetStringArray(catalog): %v", err)
+	}
+	if len(catalogs) != 2 || catalogs[0] != "./catalogs/csdm.yaml" || catalogs[1] != "https://example.org/re-deathmatch/components.yaml" {
+		t.Errorf("catalog = %v, want the two repeatable sources", catalogs)
+	}
+}
+
+func TestRunListWithAdditionalCatalogShowsQualifiedIDs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "csdm.yaml")
+	contents := `catalog:
+  id: csdm
+  name: CSDM
+components:
+  - id: csdm_mod
+    name: CSDM
+    sources:
+      - url: https://example.com/csdm.zip
+    download_path: ./csdm_output
+`
+	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+		t.Fatalf("write catalog: %v", err)
+	}
+
+	application, err := app.New(app.Options{Catalogs: []string{path}})
+	if err != nil {
+		t.Fatalf("app.New: %v", err)
+	}
+
+	var code int
+	cmd := NewRootCommand(func(c *cobra.Command, _ []string) int {
+		code = Run(context.Background(), application, c)
+		return code
+	})
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+	cmd.SetArgs([]string{"--list"})
+
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if code != 0 {
+		t.Errorf("--list exit code = %d, want 0", code)
+	}
+	for _, want := range []string{"rehlds", "csdm:csdm_mod"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("--list output missing %q:\n%s", want, buf.String())
+		}
 	}
 }
 

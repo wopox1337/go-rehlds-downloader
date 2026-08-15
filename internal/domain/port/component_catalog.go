@@ -2,8 +2,12 @@ package port
 
 import "github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 
-// ComponentCatalog provides the list of known downloadable components.
+// ComponentCatalog provides the list of known downloadable components,
+// composed from one or more source catalogs.
 type ComponentCatalog interface {
 	List() []entity.Component
 	FindByID(id string) (entity.Component, bool)
+	// Catalogs returns the source catalogs that were composed into this
+	// effective catalog, in composition order (provenance/metadata).
+	Catalogs() []entity.Catalog
 }

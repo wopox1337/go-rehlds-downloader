@@ -50,6 +50,11 @@ type Options struct {
 	ForceRefresh         bool
 	RateLimitBytesPerSec int64
 	GitHubToken          string
+	// Catalogs are additional component catalog sources (local YAML paths or
+	// HTTPS URLs) composed on top of the default catalog. Their components are
+	// catalog-qualified ("catalogID:componentID"); see ListComponents. Empty
+	// uses the default catalog alone.
+	Catalogs []string
 }
 
 // Service is the embeddable application facade. Create one with New; every
@@ -60,14 +65,16 @@ type Service struct {
 
 // New wires the application graph and returns the public service facade. It
 // loads the component catalog (embedded components.yaml, or the user-managed
-// file beside the executable) and registers the GitHub and direct HTTP source
-// providers. Logs go to the process-wide slog default logger.
+// file beside the executable, plus any catalogs in opts.Catalogs) and
+// registers the GitHub and direct HTTP source providers. Logs go to the
+// process-wide slog default logger.
 func New(opts Options) (*Service, error) {
 	application, err := app.New(app.Options{
 		CacheTTL:             opts.CacheTTL,
 		ForceRefresh:         opts.ForceRefresh,
 		RateLimitBytesPerSec: opts.RateLimitBytesPerSec,
 		GitHubToken:          opts.GitHubToken,
+		Catalogs:             opts.Catalogs,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("appservice: init application: %w", err)
@@ -87,6 +94,19 @@ func (s *Service) ListComponents(ctx context.Context) ([]Component, error) {
 	out := make([]Component, 0, len(components))
 	for _, c := range components {
 		out = append(out, fromComponent(c))
+	}
+	return out, nil
+}
+
+// ListCatalogs returns the source catalogs composed into the effective
+// catalog, in composition order (primary first). The primary catalog uses bare
+// component IDs; every secondary catalog qualifies its IDs with Catalog.ID.
+func (s *Service) ListCatalogs(ctx context.Context) ([]Catalog, error) {
+	catalogs := s.application.Catalog.Catalogs()
+	slog.Debug("appservice: listing catalogs", "count", len(catalogs))
+	out := make([]Catalog, 0, len(catalogs))
+	for _, c := range catalogs {
+		out = append(out, fromCatalog(c))
 	}
 	return out, nil
 }

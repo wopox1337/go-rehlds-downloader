@@ -23,19 +23,22 @@ Always run `go build ./... && go vet ./... && go test ./...` after making change
 ```
 cmd/downloader/              — entry point; switches between TUI (no args) and CLI (any args)
 pkg/appservice/              — public embeddable application service (the only public package; the app API for bots/GitHub Actions/alternative CLIs)
-internal/
-  app/                       — dependency wiring (composition root): Application struct + Options
-  domain/                    — pure layer: entities and ports (interfaces)
-    entity/                  — Component, Release, Asset (+ tests)
-    port/                    — ComponentCatalog, FileStorage, ReleaseRepository, ProgressReporter
-  usecase/                   — CQS: command (download) and queries (getrelease, listcomponents)
-  infrastructure/            — adapters: github API client, cache decorator, filesystem storage, config, logging
-  presentation/
-    cli/                     — cobra root command + console mode (any CLI arg switches to this mode)
-    tui/                     — bubbletea router model + screens (The Elm Architecture)
-      screens/               — one package per screen: welcome, ostarget, selection, confirm, download, done
-      shared/                — styles, keys, geometry, tables, and typed transition messages (msg.go)
-internal/infrastructure/config/components.yaml      — component catalog source of truth
+  internal/
+    app/                       — dependency wiring (composition root): Application struct + Options
+    domain/                    — pure layer: entities and ports (interfaces)
+      entity/                  — Component, Release, Asset, Catalog (+ tests)
+      port/                    — ComponentCatalog, FileStorage, ReleaseRepository, ProgressReporter
+    usecase/                   — CQS: command (download) and queries (getrelease, listcomponents)
+    infrastructure/            — adapters: github API client, cache decorator, filesystem storage, config, logging
+    presentation/
+      cli/                     — cobra root command + console mode (any CLI arg switches to this mode)
+      tui/                     — bubbletea router model + screens (The Elm Architecture)
+        screens/               — one package per screen: welcome, ostarget, selection, confirm, download, done
+        shared/                — styles, keys, geometry, tables, and typed transition messages (msg.go)
+  internal/infrastructure/config/components.yaml      — embedded component catalog (default/primary source of truth)
+  internal/infrastructure/config/loader.go            — catalog composition: default + `--catalog` sources (local/remote)
+  internal/infrastructure/config/remote.go            — remote HTTPS catalog fetch + `.catalog-cache.json` TTL cache
+  internal/domain/entity/catalog.go                   — first-class Catalog model + ComposeCatalogs rules
 ```
 
 ## Layer rules
@@ -70,6 +73,7 @@ The TUI is the biggest layer; follow these rules when touching it.
 - Errors are wrapped with `%w` (`fmt.Errorf("...: %w", err)`).
 - Logging uses `log/slog` (stdlib) via the process-wide default logger. All logs go to `downloader.log`, truncated on each run. Level is set by `--log-level` flag or `LOG_LEVEL` env var (debug|info|warn|error). Log meaningful events in infrastructure/usecase/presentation layers (startup, release resolution, download progress/finish, screen transitions, errors). `logging.Setup` lives in `internal/infrastructure/logging`; do not import it from `domain`.
 - Component metadata defaults to the embedded catalog at `internal/infrastructure/config/components.yaml` (`go:embed`). A user-managed `components.yaml` beside the executable takes precedence; `--export-components` writes the embedded starter catalog there and refuses to overwrite an existing file.
+- The effective catalog is **composed** (see `internal/infrastructure/config/loader.go` / `internal/domain/entity/catalog.go`): the primary catalog (embedded or external `components.yaml`) keeps bare component IDs, while additional sources passed via `--catalog` / `app.Options.Catalogs` / `appservice.Options.Catalogs` (local YAML path or HTTPS URL, repeatable) must declare a `catalog: { id: ... }` header and contribute **catalog-qualified IDs** (`catalogID:componentID`). Composition is deterministic (`entity.Catalog` + `entity.ComposeCatalogs`): component order = catalog order then declaration order; errors are typed sentinels (`ErrMissingCatalogID`, `ErrDuplicateCatalogID`, `ErrDuplicateComponentID`, `ErrNoCatalogs`). Remote catalogs are fetched HTTPS-only (size-limited to 1 MiB, redirects must stay HTTPS), cached in `.catalog-cache.json` with the release-cache TTL (`--cache-ttl`/`CACHE_TTL`), and distinguish schema errors (`ErrInvalidCatalog`) from network failures (`ErrRemoteCatalogFetch`, with stale-cache fallback). `port.ComponentCatalog.Catalogs()` exposes provenance; `pkg/appservice` re-exports `ListCatalogs` and the sentinels. The CLI/TUI/appservice consume only the effective catalog — never individual source files.
 - A component exposes its download sources exclusively via `sources:` — a required list where each entry has `kind` (provider kind, `github` or `http`), `url` plus optional `os`, `variant` and `asset_pattern` (in that field order; e.g. AMX Mod X ships `base`/`cstrike` variants per OS as one component). There is no single-URL `source` fallback. The run's target OS is one of `linux`/`win32` or empty; `entity.Component.ActiveSources(targetOS)` filters the list (empty = every source of every OS, the default; `--os` in CLI / the OS step in TUI select one). `entity.Component.EffectiveOS` is only a legacy fallback for callers that pass no explicit source. Each active source is resolved and downloaded as its own archive (`entity.SourceKeyFor` / `shared.SourceKey` identify a source as `componentID:label`; sources without an OS/variant label keep the bare component ID). `port.ReleaseRepository.GetLatestRelease` takes the concrete `entity.ComponentSource`. Resolution is provider-driven: `internal/infrastructure/source.Resolver` implements `port.SourceResolver` and dispatches each source to the `port.ReleaseProvider` registered for its `entity.SourceKind` (`github` → the GitHub API client, `http` → the direct client) in `app.New`. Provider selection is **kind-driven, not URL-driven**; `classifyURL` in `internal/infrastructure/source/classify.go` is only a transitional fallback for untyped sources (legacy user catalogs). Adding a new provider = new infrastructure adapter + `kind:` in the catalog + `Register` call in `app.go` — no `domain`/`usecase` changes.
 - Only the binary `.zip` asset per release is downloaded; debug builds (`.7z`) and signatures (`.asc`) are filtered out (asset names vary per component, e.g. `rehlds-bin-*.zip` vs `reunion-*.zip`). The asset is chosen per source by its `asset_pattern` glob: `entity.ComponentSource.RenderAssetPattern(targetOS)` fills the `{{ .OS }}` variable (source `os` wins over the run's target OS) and `entity.Release.SelectAsset(pattern)` matches it against the release assets, falling back to `Release.PrimaryAsset()` (first `.zip`/`.tar.gz`) when no pattern is set. A multi-source component downloads one such asset per active source.
 - `port.ProgressReporter` and `port.FileStorage.DownloadAsset` carry a `sourceID` (the `componentID:label` key) instead of the bare component ID so multi-archive components can report progress per source.
@@ -88,6 +92,6 @@ The TUI is the biggest layer; follow these rules when touching it.
 - Build artifacts are git-ignored (`/bin/`, `/dist/`, old `/downloader`); never commit them.
 - Interrupted downloads leave `*.part` files, which are cleaned up on SIGINT/SIGTERM (`CleanupPartFiles` in `internal/infrastructure/filesystem/storage.go`).
 - Do not add `make release`/`make build-<os>` targets to the Makefile: release builds are intentionally handled by GoReleaser only.
-- `--log-level`, `--cache-ttl`, `--refresh`, and `--rate-limit` are applied during startup: the cobra root command in `internal/presentation/cli/app.go` declares them (so `--help` stays truthful) and the composition root in `cmd/downloader/main.go` reads the parsed values before wiring logging and the application graph. `--export-components` is also handled in the composition root and exits before application wiring; archives are removed by default after installation, while `--preserve-archives` is applied by `cli.Run` itself to keep them.
+- `--log-level`, `--cache-ttl`, `--refresh`, `--rate-limit`, and `--catalog` are applied during startup: the cobra root command in `internal/presentation/cli/app.go` declares them (so `--help` stays truthful) and the composition root in `cmd/downloader/main.go` reads the parsed values before wiring logging and the application graph. `--export-components` is also handled in the composition root and exits before application wiring; archives are removed by default after installation, while `--preserve-archives` is applied by `cli.Run` itself to keep them.
 - The CI workflow (`.github/workflows/ci.yml`) skips runs for docs-only changes (`**/*.md`, `docs/**`, `LICENSE` via `paths-ignore`); do not wait for CI to pass on such commits.
 - fish shell completion (Cobra) only works for commands on `PATH`. Until the project ships native packages (winget / Homebrew), the documented workaround is a symlink from a `PATH` dir into `./bin/` — see the "Shell completion" section in README.md. Remove that section once installers place the binary in `PATH`.

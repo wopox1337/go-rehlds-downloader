@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
@@ -18,12 +19,25 @@ var componentsYAML []byte
 
 const externalCatalogFilename = "components.yaml"
 
+// catalogIDPattern validates catalog namespaces used to qualify component IDs.
+var catalogIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+
 type catalog struct {
 	components []entity.Component
 	byID       map[string]entity.Component
+	catalogs   []entity.Catalog
+}
+
+// catalogMeta is the optional top-level catalog metadata block.
+type catalogMeta struct {
+	ID          string `json:"id,omitempty" yaml:"id,omitempty"`
+	Name        string `json:"name,omitempty" yaml:"name,omitempty"`
+	Version     string `json:"version,omitempty" yaml:"version,omitempty"`
+	Description string `json:"description,omitempty" yaml:"description,omitempty"`
 }
 
 type componentsFile struct {
+	Catalog    catalogMeta      `json:"catalog,omitempty" yaml:"catalog,omitempty"`
 	Components []componentEntry `json:"components" yaml:"components"`
 }
 
@@ -68,25 +82,12 @@ type legacyPatch struct {
 	OS     string `json:"os,omitempty" yaml:"os,omitempty"`
 }
 
-// NewCatalog loads components.yaml next to the executable when it exists,
-// otherwise it uses the catalog embedded in the binary.
+// NewCatalog loads the default component catalog (external components.yaml
+// next to the executable when present, otherwise the embedded one) and wraps
+// it as the primary catalog with bare component IDs. Callers that want to
+// compose multiple local/remote catalogs should use LoadCatalogs instead.
 func NewCatalog() (port.ComponentCatalog, error) {
-	path, err := externalCatalogPath()
-	if err != nil {
-		return nil, fmt.Errorf("resolve external components config path: %w", err)
-	}
-
-	contents, err := os.ReadFile(path)
-	if err == nil {
-		slog.Info("loading external component catalog", "path", path)
-		return newCatalog(contents)
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("read external components config %q: %w", path, err)
-	}
-
-	slog.Debug("loading embedded component catalog")
-	return newCatalog(componentsYAML)
+	return LoadCatalogs(nil, 0, false)
 }
 
 // ExportEmbeddedCatalog writes the catalog built into the binary next to the
@@ -126,16 +127,75 @@ func exportEmbeddedCatalogTo(path string) error {
 	return nil
 }
 
+// defaultCatalog loads the effective default catalog: the user-managed
+// components.yaml next to the executable when it exists, otherwise the catalog
+// embedded in the binary. The default catalog always acts as the primary
+// catalog (bare component IDs).
+func defaultCatalog() (entity.Catalog, error) {
+	path, err := externalCatalogPath()
+	if err != nil {
+		return entity.Catalog{}, fmt.Errorf("resolve external components config path: %w", err)
+	}
+
+	contents, err := os.ReadFile(path)
+	if err == nil {
+		slog.Info("loading external component catalog", "path", path)
+		return parseCatalog(contents, path, entity.CatalogSourceLocal)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return entity.Catalog{}, fmt.Errorf("read external components config %q: %w", path, err)
+	}
+
+	slog.Debug("loading embedded component catalog")
+	return parseCatalog(componentsYAML, "", entity.CatalogSourceEmbedded)
+}
+
+// newCatalog parses a single catalog document and wraps it as the effective
+// (primary, bare-ID) catalog. It is used by tests and single-catalog callers.
 func newCatalog(contents []byte) (port.ComponentCatalog, error) {
+	cat, err := parseCatalog(contents, "", entity.CatalogSourceEmbedded)
+	if err != nil {
+		return nil, err
+	}
+	return wrapComposed([]entity.Catalog{cat})
+}
+
+// wrapComposed builds the effective catalog from the given source catalogs,
+// applying the deterministic composition rules (see entity.ComposeCatalogs).
+func wrapComposed(catalogs []entity.Catalog) (port.ComponentCatalog, error) {
+	components, err := entity.ComposeCatalogs(catalogs)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]entity.Component, len(components))
+	for _, c := range components {
+		byID[c.ID] = c
+	}
+	return &catalog{components: components, byID: byID, catalogs: catalogs}, nil
+}
+
+// parseCatalog parses and validates one catalog document. Every schema or
+// declarative validation error is wrapped with entity.ErrInvalidCatalog so
+// callers can distinguish a bad catalog from a network/IO failure.
+func parseCatalog(contents []byte, source string, kind entity.CatalogSourceKind) (entity.Catalog, error) {
 	var file componentsFile
 	if err := yaml.Unmarshal(contents, &file); err != nil {
-		return nil, fmt.Errorf("parse components config: %w", err)
+		return entity.Catalog{}, fmt.Errorf("%w: parse catalog %q: %v", entity.ErrInvalidCatalog, source, err)
+	}
+
+	if file.Catalog.ID != "" && !catalogIDPattern.MatchString(file.Catalog.ID) {
+		return entity.Catalog{}, fmt.Errorf("%w: catalog %q declares invalid id %q (use lowercase letters, digits, '_' or '-')", entity.ErrInvalidCatalog, source, file.Catalog.ID)
 	}
 
 	components := make([]entity.Component, 0, len(file.Components))
-	byID := make(map[string]entity.Component, len(file.Components))
+	seen := make(map[string]bool, len(file.Components))
 
 	for _, entry := range file.Components {
+		if _, dup := seen[entry.ID]; dup {
+			return entity.Catalog{}, fmt.Errorf("%w: catalog %q defines duplicate component id %q", entity.ErrInvalidCatalog, source, entry.ID)
+		}
+		seen[entry.ID] = true
+
 		c := entity.Component{
 			ID:             entry.ID,
 			Name:           entry.Name,
@@ -157,12 +217,12 @@ func newCatalog(contents []byte) (port.ComponentCatalog, error) {
 		// validate the declarative install plan; a broken plan fails the whole
 		// catalog load with an actionable message instead of silently no-oping
 		if err := entry.InstallPlan.Validate(); err != nil {
-			return nil, fmt.Errorf("component %q: invalid install_plan: %w", entry.ID, err)
+			return entity.Catalog{}, fmt.Errorf("%w: component %q: invalid install_plan: %v", entity.ErrInvalidCatalog, entry.ID, err)
 		}
 		// install_mappings/config_patches are superseded by install_plan;
 		// reject them explicitly so old catalogs do not silently install nothing.
 		if len(entry.LegacyInstallMappings) > 0 || len(entry.LegacyConfigPatches) > 0 {
-			return nil, fmt.Errorf("component %q uses superseded install_mappings/config_patches fields; migrate them to a declarative install_plan (op: extract / op: patch)", entry.ID)
+			return entity.Catalog{}, fmt.Errorf("%w: component %q uses superseded install_mappings/config_patches fields; migrate them to a declarative install_plan (op: extract / op: patch)", entity.ErrInvalidCatalog, entry.ID)
 		}
 		c.InstallPlan = entry.InstallPlan
 
@@ -182,11 +242,18 @@ func newCatalog(contents []byte) (port.ComponentCatalog, error) {
 		}
 
 		components = append(components, c)
-		byID[c.ID] = c
 	}
 
-	slog.Debug("component catalog loaded", "count", len(components))
-	return &catalog{components: components, byID: byID}, nil
+	slog.Debug("catalog document parsed", "source", source, "kind", kind, "count", len(components))
+	return entity.Catalog{
+		ID:          file.Catalog.ID,
+		Name:        file.Catalog.Name,
+		Version:     file.Catalog.Version,
+		Description: file.Catalog.Description,
+		Source:      source,
+		SourceKind:  kind,
+		Components:  components,
+	}, nil
 }
 
 func (c *catalog) List() []entity.Component {
@@ -198,4 +265,10 @@ func (c *catalog) List() []entity.Component {
 func (c *catalog) FindByID(id string) (entity.Component, bool) {
 	comp, ok := c.byID[id]
 	return comp, ok
+}
+
+func (c *catalog) Catalogs() []entity.Catalog {
+	out := make([]entity.Catalog, len(c.catalogs))
+	copy(out, c.catalogs)
+	return out
 }

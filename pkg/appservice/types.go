@@ -9,7 +9,7 @@ import (
 
 // Component describes a downloadable ReHLDS ecosystem package. It mirrors the
 // catalog entry with plain types so embedded callers never need to touch
-// internal packages.
+// internal packages. ID is the effective (possibly catalog-qualified) id.
 type Component struct {
 	ID           string
 	Name         string
@@ -18,6 +18,23 @@ type Component struct {
 	SupportedOS  []string
 	DownloadPath string
 	Sources      []Source
+	// CatalogID is the namespace of the catalog that contributed this
+	// component (empty for the primary catalog).
+	CatalogID string
+}
+
+// Catalog describes one source catalog composed into the effective catalog
+// (provenance metadata for bots and alternative frontends).
+type Catalog struct {
+	// ID is the namespace that qualifies this catalog's component IDs when it
+	// is composed as a secondary catalog ("" for the primary catalog).
+	ID          string
+	Name        string
+	Version     string
+	Description string
+	// Source is the origin: a local path or HTTPS URL ("" for embedded).
+	Source     string
+	SourceKind string
 }
 
 // Source is one downloadable archive of a component (per OS and/or variant).
@@ -123,6 +140,7 @@ func fromComponent(c entity.Component) Component {
 		Games:        append([]string(nil), c.Games...),
 		SupportedOS:  make([]string, 0, len(c.SupportedOS)),
 		DownloadPath: c.DownloadPath,
+		CatalogID:    c.CatalogID,
 		Sources:      make([]Source, 0, len(c.Sources)),
 	}
 	for _, os := range c.SupportedOS {
@@ -132,6 +150,17 @@ func fromComponent(c entity.Component) Component {
 		out.Sources = append(out.Sources, fromSource(src))
 	}
 	return out
+}
+
+func fromCatalog(c entity.Catalog) Catalog {
+	return Catalog{
+		ID:          c.ID,
+		Name:        c.Name,
+		Version:     c.Version,
+		Description: c.Description,
+		Source:      c.Source,
+		SourceKind:  string(c.SourceKind),
+	}
 }
 
 func fromSource(s entity.ComponentSource) Source {

@@ -18,6 +18,19 @@ var (
 	// ErrNoBinaryAsset is returned when a release exposes no installable
 	// binary archive.
 	ErrNoBinaryAsset = entity.ErrNoBinaryAsset
+	// Catalog loading sentinels: ErrInvalidCatalog marks a catalog that failed
+	// schema validation; ErrRemoteCatalogFetch marks a network failure (the two
+	// are deliberately distinguishable); ErrUnsupportedCatalogScheme is raised
+	// for non-https remote sources; ErrMissingCatalogID / ErrDuplicateCatalogID
+	// / ErrDuplicateComponentID / ErrNoCatalogs describe composition problems.
+	ErrInvalidCatalog           = entity.ErrInvalidCatalog
+	ErrRemoteCatalogFetch       = entity.ErrRemoteCatalogFetch
+	ErrUnsupportedCatalogScheme = entity.ErrUnsupportedCatalogScheme
+	ErrMissingCatalogID         = entity.ErrMissingCatalogID
+	ErrDuplicateCatalogID       = entity.ErrDuplicateCatalogID
+	ErrDuplicateComponentID     = entity.ErrDuplicateComponentID
+	ErrNoCatalogs               = entity.ErrNoCatalogs
+	ErrRemoteCatalogTooLarge    = entity.ErrRemoteCatalogTooLarge
 )
 
 // Facade-level sentinels produced by service request validation.

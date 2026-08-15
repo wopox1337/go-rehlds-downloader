@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -100,5 +101,97 @@ func TestExportEmbeddedCatalogTo(t *testing.T) {
 	}
 	if errors.Is(err, os.ErrExist) {
 		t.Fatal("expected a descriptive error, not the raw os.ErrExist")
+	}
+}
+
+func TestNewCatalogParsesInstallPlan(t *testing.T) {
+	catalog, err := newCatalog([]byte(`components:
+  - id: custom
+    name: Custom
+    sources:
+      - url: https://example.com/archive.zip
+    install_plan:
+      - op: extract
+        from: addons/*.so
+        to: "{{ .GameDir }}/addons/"
+      - op: patch
+        file: "{{ .GameDir }}/plugins.ini"
+        action: append_unique
+        value: linux addons/custom.so
+`))
+	if err != nil {
+		t.Fatalf("newCatalog: %v", err)
+	}
+
+	component, ok := catalog.FindByID("custom")
+	if !ok {
+		t.Fatal("expected custom component")
+	}
+	ops := component.InstallPlan
+	if len(ops) != 2 {
+		t.Fatalf("install_plan ops = %d, want 2", len(ops))
+	}
+	if ops[0].Kind != "extract" || ops[0].From != "addons/*.so" {
+		t.Errorf("ops[0] = %+v, want extract op", ops[0])
+	}
+	if ops[1].Kind != "patch" || ops[1].Action != "append_unique" {
+		t.Errorf("ops[1] = %+v, want append_unique patch", ops[1])
+	}
+}
+
+func TestNewCatalogRejectsLegacyInstallFields(t *testing.T) {
+	catalog, err := newCatalog([]byte(`components:
+  - id: custom
+    name: Custom
+    sources:
+      - url: https://example.com/archive.zip
+    install_mappings:
+      - from: addons/*.so
+        to: addons/
+`))
+	if err == nil {
+		t.Fatal("expected an error for superseded install_mappings")
+	}
+	if !strings.Contains(err.Error(), "install_plan") {
+		t.Errorf("error must point to the install_plan migration, got %q", err)
+	}
+
+	if catalog != nil {
+		t.Fatal("no catalog must be returned on a legacy config")
+	}
+}
+
+func TestNewCatalogRejectsInvalidInstallPlan(t *testing.T) {
+	catalog, err := newCatalog([]byte(`components:
+  - id: custom
+    name: Custom
+    sources:
+      - url: https://example.com/archive.zip
+    install_plan:
+      - op: rmrf
+        path: /
+`))
+	if err == nil {
+		t.Fatal("expected an error for an invalid install_plan")
+	}
+	if !strings.Contains(err.Error(), "custom") || !strings.Contains(err.Error(), "unknown install op") {
+		t.Errorf("error must name the component and the bad op, got %q", err)
+	}
+
+	if catalog != nil {
+		t.Fatal("no catalog must be returned on an invalid plan")
+	}
+}
+
+func TestEmbeddedCatalogPlansAreValid(t *testing.T) {
+	catalog, err := NewCatalog()
+	if err != nil {
+		t.Fatalf("NewCatalog: %v", err)
+	}
+
+	for _, comp := range catalog.List() {
+		if err := comp.InstallPlan.Validate(); err != nil {
+			t.Errorf("component %s: invalid install_plan: %v", comp.ID, err)
+		}
 	}
 }

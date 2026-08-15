@@ -16,10 +16,10 @@ components:
       download_path: "./rehlds_output",
       supported_os: ["linux", "win32"],
       games: ["cstrike"],
-      install_mappings:
+      install_plan:
         [
-          { os: "linux", from: "bin/linux32/*", to: "./" },
-          { os: "win32", from: "bin/win32/*", to: "./" },
+          { op: "extract", os: "linux", from: "bin/linux32/*", to: "./" },
+          { op: "extract", os: "win32", from: "bin/win32/*", to: "./" },
         ],
     },
     {
@@ -36,10 +36,20 @@ components:
       download_path: "./rehlds_output",
       supported_os: ["linux", "win32"],
       games: ["cstrike"],
-      install_mappings:
+      install_plan:
         [
-          { os: "linux", from: "bin/linux32/cstrike/*", to: "{{ .GameDir }}/" },
-          { os: "win32", from: "bin/win32/cstrike/*", to: "{{ .GameDir }}/" },
+          {
+            op: "extract",
+            os: "linux",
+            from: "bin/linux32/cstrike/*",
+            to: "{{ .GameDir }}/",
+          },
+          {
+            op: "extract",
+            os: "win32",
+            from: "bin/win32/cstrike/*",
+            to: "{{ .GameDir }}/",
+          },
         ],
     },
     {
@@ -61,16 +71,18 @@ components:
       download_path: "./rehlds_output",
       supported_os: ["linux", "win32"],
       games: ["cstrike"],
-      install_mappings: [{ from: "cstrike/*", to: "{{ .GameDir }}/" }],
-      config_patches:
+      install_plan:
         [
+          { op: "extract", from: "cstrike/*", to: "{{ .GameDir }}/" },
           {
+            op: "patch",
             file: "{{ .GameDir }}/game_init.cfg",
             action: "replace_or_add",
             key: "bot_enable",
             value: '"1"',
           },
           {
+            op: "patch",
             file: "{{ .GameDir }}/game_init.cfg",
             action: "replace_or_add",
             key: "hostage_ai_enable",
@@ -92,11 +104,15 @@ components:
       download_path: "./rehlds_output",
       supported_os: ["linux", "win32"],
       games: ["cstrike", "czero"],
-      install_mappings:
-        [{ from: "addons/metamod/*", to: "{{ .GameDir }}/addons/metamod/" }],
-      config_patches:
+      install_plan:
         [
           {
+            op: "extract",
+            from: "addons/metamod/*",
+            to: "{{ .GameDir }}/addons/metamod/",
+          },
+          {
+            op: "patch",
             os: "linux",
             file: "{{ .GameDir }}/liblist.gam",
             action: "replace_or_add",
@@ -104,6 +120,7 @@ components:
             value: "addons/metamod/metamod_i386.so",
           },
           {
+            op: "patch",
             os: "win32",
             file: "{{ .GameDir }}/liblist.gam",
             action: "replace_or_add",
@@ -126,37 +143,40 @@ components:
       download_path: "./rehlds_output",
       supported_os: ["linux", "win32"],
       games: ["cstrike"],
-      install_mappings:
+      install_plan:
         [
           {
+            op: "extract",
             os: "linux",
             from: "bin/Linux/reunion_mm_i386.so",
             to: "{{ .GameDir }}/addons/reunion/reunion_mm_i386.so",
           },
           {
+            op: "extract",
             os: "win32",
             from: "bin/Windows/reunion_mm.dll",
             to: "{{ .GameDir }}/addons/reunion/reunion_mm.dll",
           },
-          { from: "reunion.cfg", to: "{{ .GameDir }}/reunion.cfg" },
+          { op: "extract", from: "reunion.cfg", to: "{{ .GameDir }}/reunion.cfg" },
           {
+            op: "extract",
             from: "amxx/*.sma",
             to: "{{ .GameDir }}/addons/amxmodx/scripting/",
           },
           {
+            op: "extract",
             from: "amxx/updatehint.txt",
             to: "{{ .GameDir }}/addons/amxmodx/data/lang/",
           },
-        ],
-      config_patches:
-        [
           {
+            op: "patch",
             os: "linux",
             file: "{{ .GameDir }}/addons/metamod/plugins.ini",
             action: "append_unique",
             value: "linux addons/reunion/reunion_mm_i386.so",
           },
           {
+            op: "patch",
             os: "win32",
             file: "{{ .GameDir }}/addons/metamod/plugins.ini",
             action: "append_unique",
@@ -197,17 +217,22 @@ components:
             url: "https://www.amxmodx.org/amxxdrop/1.10/amxmodx-latest-cstrike-windows.zip",
           },
         ],
-      install_mappings:
-        [{ from: "addons/amxmodx/*", to: "{{ .GameDir }}/addons/amxmodx/" }],
-      config_patches:
+      install_plan:
         [
           {
+            op: "extract",
+            from: "addons/amxmodx/*",
+            to: "{{ .GameDir }}/addons/amxmodx/",
+          },
+          {
+            op: "patch",
             os: "linux",
             file: "{{ .GameDir }}/addons/metamod/plugins.ini",
             action: "append_unique",
             value: "linux addons/amxmodx/dlls/amxmodx_mm_i386.so",
           },
           {
+            op: "patch",
             os: "win32",
             file: "{{ .GameDir }}/addons/metamod/plugins.ini",
             action: "append_unique",
@@ -229,22 +254,22 @@ components:
       download_path: "./rehlds_output",
       supported_os: ["linux", "win32"],
       games: ["cstrike"],
-      install_mappings:
+      install_plan:
         [
           {
+            op: "extract",
             from: "addons/resemiclip/*",
             to: "{{ .GameDir }}/addons/resemiclip/",
           },
-        ],
-      config_patches:
-        [
           {
+            op: "patch",
             os: "linux",
             file: "{{ .GameDir }}/addons/metamod/plugins.ini",
             action: "append_unique",
             value: "linux addons/resemiclip/resemiclip_mm_i386.so",
           },
           {
+            op: "patch",
             os: "win32",
             file: "{{ .GameDir }}/addons/metamod/plugins.ini",
             action: "append_unique",
@@ -266,17 +291,22 @@ components:
       download_path: "./rehlds_output",
       supported_os: ["linux", "win32"],
       games: ["cstrike"],
-      install_mappings:
-        [{ from: "rechecker/*", to: "{{ .GameDir }}/addons/rechecker/" }],
-      config_patches:
+      install_plan:
         [
           {
+            op: "extract",
+            from: "rechecker/*",
+            to: "{{ .GameDir }}/addons/rechecker/",
+          },
+          {
+            op: "patch",
             os: "linux",
             file: "{{ .GameDir }}/addons/metamod/plugins.ini",
             action: "append_unique",
             value: "linux addons/rechecker/rechecker_mm.so",
           },
           {
+            op: "patch",
             os: "win32",
             file: "{{ .GameDir }}/addons/metamod/plugins.ini",
             action: "append_unique",
@@ -298,8 +328,13 @@ components:
       download_path: "./rehlds_output",
       supported_os: ["linux", "win32"],
       games: ["cstrike"],
-      install_mappings:
-        [{ from: "addons/amxmodx/*", to: "{{ .GameDir }}/addons/amxmodx/" }],
-      config_patches: [],
+      install_plan:
+        [
+          {
+            op: "extract",
+            from: "addons/amxmodx/*",
+            to: "{{ .GameDir }}/addons/amxmodx/",
+          },
+        ],
     },
   ]

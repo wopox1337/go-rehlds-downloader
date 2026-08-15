@@ -279,7 +279,7 @@ func TestComponentRowsShowsInstallAndPatchActions(t *testing.T) {
 	m := newTestModel(t)
 	m.resolving = false
 	m.selected = map[int]bool{0: true}
-	m.components = []entity.Component{{ID: "rehlds", Name: "ReHLDS", Sources: []entity.ComponentSource{{URL: "https://example.com/rehlds"}}, InstallMappings: []entity.InstallMapping{{From: "*.zip", To: "bin"}}, ConfigPatches: []entity.ConfigPatch{{File: "liblist.gam", Action: "append_unique", Value: "mod"}}}}
+	m.components = []entity.Component{{ID: "rehlds", Name: "ReHLDS", Sources: []entity.ComponentSource{{URL: "https://example.com/rehlds"}}, InstallPlan: entity.InstallPlan{{Kind: entity.OpExtract, From: "*.zip", To: "bin"}, {Kind: entity.OpPatch, File: "liblist.gam", Action: entity.PatchAppendUnique, Value: "mod"}}}}
 
 	rows := m.componentRows()
 	if len(rows) != 1 {

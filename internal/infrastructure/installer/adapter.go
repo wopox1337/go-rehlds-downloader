@@ -7,11 +7,13 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 )
 
-// Adapter implements port.Installer by delegating to package-level functions.
+// Adapter implements port.Installer by delegating to the generic executor.
 type Adapter struct{}
 
+// NewAdapter creates the installer adapter used by the application graph.
 func NewAdapter() port.Installer { return &Adapter{} }
 
-func (a *Adapter) ApplyInstallMappings(ctx context.Context, bc entity.BuildContext, comp entity.Component, archivePath string) error {
-	return ApplyInstallMappings(ctx, bc, comp, archivePath)
+// Install runs the given install plan against the install context.
+func (a *Adapter) Install(ctx context.Context, plan entity.InstallPlan, ictx entity.InstallContext) error {
+	return Execute(ctx, plan, ictx)
 }

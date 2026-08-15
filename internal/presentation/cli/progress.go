@@ -41,7 +41,6 @@ type progressRenderer struct {
 type progressSource struct {
 	label          string
 	terminalEvents int
-	hasPatches     bool
 }
 
 func newProgressRenderer(w io.Writer, components []entity.Component, targetOS entity.OS) *progressRenderer {
@@ -62,7 +61,7 @@ func newProgressRenderer(w io.Writer, components []entity.Component, targetOS en
 			if source.OS == "" && targetOS == "" && len(component.SupportedOS) > 0 {
 				terminalEvents = len(component.SupportedOS)
 			}
-			p.sources[key] = progressSource{label: label, terminalEvents: terminalEvents, hasPatches: len(component.ConfigPatches) > 0}
+			p.sources[key] = progressSource{label: label, terminalEvents: terminalEvents}
 			p.total++
 		}
 	}
@@ -98,11 +97,7 @@ func (p *progressRenderer) isComplete(sourceID string, source progressSource, st
 	if p.completed[sourceID] {
 		return false
 	}
-	terminalStatus := "Installed"
-	if source.hasPatches {
-		terminalStatus = "Patched"
-	}
-	if status != terminalStatus {
+	if status != "Installed" {
 		return false
 	}
 	p.terminal[sourceID]++
@@ -122,9 +117,7 @@ func (p *progressRenderer) message(label string, downloaded, total int64, status
 		return fmt.Sprintf("%s %s  %s", prefix, label, formatBytes(downloaded))
 	case "Downloaded", "Installing...", "Installed":
 		return "Installing " + label
-	case "Patching...", "Patched":
-		return "Configuring " + label
-	case "Install failed", "Patch failed":
+	case "Install failed":
 		return status + ": " + label
 	default:
 		return status + ": " + label

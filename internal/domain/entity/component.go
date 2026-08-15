@@ -19,22 +19,6 @@ const (
 	OSWin32 OS = "win32"
 )
 
-// InstallMapping describes how files from an archive should be mapped into target filesystem.
-type InstallMapping struct {
-	From string `json:"from" yaml:"from"`
-	To   string `json:"to" yaml:"to"`
-	OS   string `json:"os,omitempty" yaml:"os,omitempty"`
-}
-
-// ConfigPatch describes a single patch operation to apply to a config file.
-type ConfigPatch struct {
-	File   string `json:"file" yaml:"file"`
-	Action string `json:"action" yaml:"action"` // e.g. "append_unique", "replace_or_add"
-	Key    string `json:"key,omitempty" yaml:"key,omitempty"`
-	Value  string `json:"value" yaml:"value"`
-	OS     string `json:"os,omitempty" yaml:"os,omitempty"`
-}
-
 // SourceKind identifies the provider that resolves a component source (e.g.
 // "github" for GitHub Releases or "http" for direct archive downloads). Kinds
 // are open-ended strings: adding a new provider must not require changes to
@@ -109,9 +93,8 @@ type Component struct {
 	Kind            ComponentKind     `json:"kind,omitempty" yaml:"kind,omitempty"`
 	SupportedOS     []OS              `json:"supported_os,omitempty" yaml:"supported_os,omitempty"`
 	SupportedGames  []string          `json:"supported_games,omitempty" yaml:"supported_games,omitempty"`
-	DownloadPath    string            `json:"download_path,omitempty" yaml:"download_path,omitempty"`
-	InstallMappings []InstallMapping  `json:"install_mappings,omitempty" yaml:"install_mappings,omitempty"`
-	ConfigPatches   []ConfigPatch     `json:"config_patches,omitempty" yaml:"config_patches,omitempty"`
+	DownloadPath    string        `json:"download_path,omitempty" yaml:"download_path,omitempty"`
+	InstallPlan     InstallPlan   `json:"install_plan,omitempty" yaml:"install_plan,omitempty"`
 }
 
 // ActiveSources returns the sources applicable to the given target OS, in

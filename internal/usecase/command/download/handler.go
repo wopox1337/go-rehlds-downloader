@@ -18,12 +18,11 @@ type Handler struct {
 	getPlan   *getplan.Handler
 	storage   port.FileStorage
 	installer port.Installer
-	patcher   port.Patcher
 }
 
 // NewHandler creates a DownloadComponents command handler.
-func NewHandler(getPlan *getplan.Handler, storage port.FileStorage, installer port.Installer, patcher port.Patcher) *Handler {
-	return &Handler{getPlan: getPlan, storage: storage, installer: installer, patcher: patcher}
+func NewHandler(getPlan *getplan.Handler, storage port.FileStorage, installer port.Installer) *Handler {
+	return &Handler{getPlan: getPlan, storage: storage, installer: installer}
 }
 
 // Handle downloads all selected components and returns per-component results.
@@ -33,13 +32,13 @@ func NewHandler(getPlan *getplan.Handler, storage port.FileStorage, installer po
 // order.
 //
 // Downloads can run concurrently because they only write to per-source archive
-// files; install mappings and config patches are applied serially, in the
-// component order given in the command. This ordering keeps the assembled
-// dist/ tree deterministic: concurrent install/patch would let a faster
-// download clobber a config file a slower one already patched (e.g. ReGameDLL
-// installs cstrike/game_init.cfg while ReGameDLL Bots patches bot_enable into
-// the same file), making repeat runs non-idempotent. Failures are tracked per
-// archive so a partial run still yields useful per-component status.
+// files; install plans are applied serially, in the component order given in
+// the command. This ordering keeps the assembled dist/ tree deterministic:
+// concurrent install would let a faster download clobber a config file a
+// slower one already patched (e.g. ReGameDLL installs cstrike/game_init.cfg
+// while ReGameDLL Bots patches bot_enable into the same file), making repeat
+// runs non-idempotent. Failures are tracked per archive so a partial run still
+// yields useful per-component status.
 func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 	plan, err := h.getPlan.Handle(ctx, getplan.Query{Components: cmd.Components, TargetOS: cmd.TargetOS})
 	if err != nil {
@@ -49,8 +48,10 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 
 	results := planToResults(plan)
 
-	// Phase 1: download every artifact concurrently.
-	g, ctx := errgroup.WithContext(ctx)
+	// Phase 1: download every artifact concurrently. The errgroup cancels the
+	// derived context when Wait returns, so the install phase below must keep
+	// using the original ctx.
+	g, gctx := errgroup.WithContext(ctx)
 	for i := range results {
 		idx := i
 		g.Go(func() error {
@@ -59,7 +60,7 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 				if ar.Err != nil {
 					continue
 				}
-				if err := h.downloadArtifact(ctx, results[idx].Component, ar, cmd.Reporter); err != nil {
+				if err := h.downloadArtifact(gctx, results[idx].Component, ar, cmd.Reporter); err != nil {
 					slog.Error("download failed", "component", results[idx].Component.ID, "source", ar.Source.Label(), "asset", ar.Artifact.Name, "error", err)
 					ar.Err = err
 					results[idx].Err = err
@@ -74,10 +75,10 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 		return results, err
 	}
 
-	// Phase 2: install and patch each downloaded archive serially, in the order
-	// the components were passed. Downloads only write to per-source archive
-	// files, but install/patch both mutate the shared dist/ tree, so running
-	// this phase concurrently is not idempotent.
+	// Phase 2: install each downloaded archive serially, in the order the
+	// components were passed. Downloads only write to per-source archive
+	// files, but installs mutate the shared dist/ tree, so running this phase
+	// concurrently is not idempotent.
 	for i := range results {
 		for j := range results[i].Archives {
 			ar := &results[i].Archives[j]
@@ -150,16 +151,16 @@ func (h *Handler) downloadArtifact(ctx context.Context, component entity.Compone
 	return nil
 }
 
-// postInstall applies install mappings and config patches for a downloaded
-// archive and reports the progress states along the way.
+// postInstall applies the component's install plan for a downloaded archive
+// and reports the progress states along the way.
 func (h *Handler) postInstall(ctx context.Context, component entity.Component, ar *ArchiveResult, sourceID string, cmd Command) error {
-	// After download, attempt to apply install mappings and config patches.
-	// TargetDir is the directory where files are installed. By default the
-	// tool assembles the final output inside <download_path>/dist/. An
-	// OS-specific source installs with its own OS; a run without a target OS
-	// (the "download everything" mode) installs every OS the component
-	// declares so single archives that bundle both platforms land all their
-	// builds (e.g. ReGameDLL's bin/linux32 and bin/win32) in dist/.
+	// After download, attempt to apply the component's install plan. TargetDir
+	// is the directory where files are installed. By default the tool assembles
+	// the final output inside <download_path>/dist/. An OS-specific source
+	// installs with its own OS; a run without a target OS (the "download
+	// everything" mode) installs every OS the component declares so single
+	// archives that bundle both platforms land all their builds (e.g.
+	// ReGameDLL's bin/linux32 and bin/win32) in dist/.
 	installPath := component.DownloadPath
 	if installPath == "" {
 		installPath = filepath.Dir(ar.SavedPath)
@@ -191,35 +192,19 @@ func (h *Handler) postInstall(ctx context.Context, component entity.Component, a
 		}
 		bc.GameDir = bc.TargetGame
 
-		if h.installer != nil {
-			if cmd.Reporter != nil {
-				cmd.Reporter(sourceID, ar.Artifact.Size, ar.Artifact.Size, "Installing...")
-			}
-			if err := h.installer.ApplyInstallMappings(ctx, bc, component, ar.SavedPath); err != nil {
-				slog.Error("installer failed", "component", component.ID, "source", sourceID, "target_os", targetOS, "error", err)
-				if cmd.Reporter != nil {
-					cmd.Reporter(sourceID, ar.Artifact.Size, ar.Artifact.Size, "Install failed")
-				}
-				return err
-			}
-			if cmd.Reporter != nil {
-				cmd.Reporter(sourceID, ar.Artifact.Size, ar.Artifact.Size, "Installed")
-			}
+		if cmd.Reporter != nil {
+			cmd.Reporter(sourceID, ar.Artifact.Size, ar.Artifact.Size, "Installing...")
 		}
-		if h.patcher != nil {
+		ictx := entity.InstallContext{Build: bc, ArchivePath: ar.SavedPath}
+		if err := h.installer.Install(ctx, component.InstallPlan, ictx); err != nil {
+			slog.Error("installer failed", "component", component.ID, "source", sourceID, "target_os", targetOS, "error", err)
 			if cmd.Reporter != nil {
-				cmd.Reporter(sourceID, ar.Artifact.Size, ar.Artifact.Size, "Patching...")
+				cmd.Reporter(sourceID, ar.Artifact.Size, ar.Artifact.Size, "Install failed")
 			}
-			if err := h.patcher.ApplyPatches(bc, component); err != nil {
-				slog.Error("patcher failed", "component", component.ID, "source", sourceID, "target_os", targetOS, "error", err)
-				if cmd.Reporter != nil {
-					cmd.Reporter(sourceID, ar.Artifact.Size, ar.Artifact.Size, "Patch failed")
-				}
-				return err
-			}
-			if cmd.Reporter != nil {
-				cmd.Reporter(sourceID, ar.Artifact.Size, ar.Artifact.Size, "Patched")
-			}
+			return err
+		}
+		if cmd.Reporter != nil {
+			cmd.Reporter(sourceID, ar.Artifact.Size, ar.Artifact.Size, "Installed")
 		}
 	}
 	return nil

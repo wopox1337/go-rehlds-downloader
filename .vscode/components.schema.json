@@ -56,13 +56,9 @@
           "uniqueItems": true
         },
         "download_path": { "type": "string", "minLength": 1 },
-        "install_mappings": {
+        "install_plan": {
           "type": "array",
-          "items": { "$ref": "#/$defs/installMapping" }
-        },
-        "config_patches": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/configPatch" }
+          "items": { "$ref": "#/$defs/installOp" }
         }
       }
     },
@@ -81,22 +77,19 @@
         "asset_pattern": { "type": "string", "minLength": 1 }
       }
     },
-    "installMapping": {
+    "installOp": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["from", "to"],
+      "required": ["op"],
       "properties": {
+        "op": {
+          "type": "string",
+          "enum": ["extract", "create_dir", "copy", "move", "delete", "patch"]
+        },
         "os": { "$ref": "#/$defs/os" },
         "from": { "type": "string", "minLength": 1 },
-        "to": { "type": "string", "minLength": 1 }
-      }
-    },
-    "configPatch": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["file", "action", "value"],
-      "properties": {
-        "os": { "$ref": "#/$defs/os" },
+        "to": { "type": "string", "minLength": 1 },
+        "path": { "type": "string", "minLength": 1 },
         "file": { "type": "string", "minLength": 1 },
         "action": {
           "type": "string",
@@ -108,8 +101,53 @@
       "allOf": [
         {
           "if": {
-            "properties": { "action": { "const": "replace_or_add" } },
-            "required": ["action"]
+            "properties": { "op": { "const": "extract" } },
+            "required": ["op"]
+          },
+          "then": { "required": ["from", "to"] }
+        },
+        {
+          "if": {
+            "properties": { "op": { "const": "copy" } },
+            "required": ["op"]
+          },
+          "then": { "required": ["from", "to"] }
+        },
+        {
+          "if": {
+            "properties": { "op": { "const": "move" } },
+            "required": ["op"]
+          },
+          "then": { "required": ["from", "to"] }
+        },
+        {
+          "if": {
+            "properties": { "op": { "const": "create_dir" } },
+            "required": ["op"]
+          },
+          "then": { "required": ["path"] }
+        },
+        {
+          "if": {
+            "properties": { "op": { "const": "delete" } },
+            "required": ["op"]
+          },
+          "then": { "required": ["path"] }
+        },
+        {
+          "if": {
+            "properties": { "op": { "const": "patch" } },
+            "required": ["op"]
+          },
+          "then": { "required": ["file", "action", "value"] }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": { "const": "patch" },
+              "action": { "const": "replace_or_add" }
+            },
+            "required": ["op", "action"]
           },
           "then": { "required": ["key"] }
         }

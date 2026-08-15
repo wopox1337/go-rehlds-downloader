@@ -58,45 +58,42 @@ func (f *fakeStorage) DownloadAsset(ctx context.Context, component entity.Compon
 
 // fakeInstaller records calls.
 type fakeInstaller struct {
-	called  bool
-	calls   int
-	bc      entity.BuildContext
-	bcs     []entity.BuildContext
-	compIDs []string
-	err     error
+	called   bool
+	calls    int
+	bc       entity.BuildContext
+	bcs      []entity.BuildContext
+	archives []string
+	err      error
 }
 
-func (f *fakeInstaller) ApplyInstallMappings(ctx context.Context, bc entity.BuildContext, comp entity.Component, archivePath string) error {
+func (f *fakeInstaller) Install(ctx context.Context, plan entity.InstallPlan, ictx entity.InstallContext) error {
 	f.called = true
 	f.calls++
-	f.bc = bc
-	f.bcs = append(f.bcs, bc)
-	f.compIDs = append(f.compIDs, comp.ID)
+	f.bc = ictx.Build
+	f.bcs = append(f.bcs, ictx.Build)
+	f.archives = append(f.archives, ictx.ArchivePath)
 	return f.err
 }
 
-// fakePatcher records calls.
-type fakePatcher struct {
-	called bool
-	calls  int
-	err    error
+// cancelAwareInstaller fails the install if the context handed to it is
+// already canceled. errgroup.WithContext cancels its derived context when
+// Wait returns, so the install phase must keep using the original ctx.
+type cancelAwareInstaller struct{}
+
+func (cancelAwareInstaller) Install(ctx context.Context, _ entity.InstallPlan, _ entity.InstallContext) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("install context must stay live after downloads: %w", err)
+	}
+	return nil
 }
 
-func (f *fakePatcher) ApplyPatches(bc entity.BuildContext, comp entity.Component) error {
-	f.called = true
-	f.calls++
-	return f.err
-}
-
-func TestHandler_Handle_Success(t *testing.T) {
-	rel := entity.Release{TagName: "v1.0.0", Assets: []entity.Asset{{Name: "comp-1.0.zip", Size: 123, BrowserDownloadURL: "http://example.com/comp-1.0.zip"}}}
+func TestHandler_Handle_Success(t *testing.T) {	rel := entity.Release{TagName: "v1.0.0", Assets: []entity.Asset{{Name: "comp-1.0.zip", Size: 123, BrowserDownloadURL: "http://example.com/comp-1.0.zip"}}}
 	repo := &fakeReleaseRepo{release: rel}
 	getRelHandler := getrelease.NewHandler(repo)
 	storage := &fakeStorage{savedPath: "./tmp/comp-1.0.zip"}
 	ins := &fakeInstaller{}
-	pat := &fakePatcher{}
 
-	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins, pat)
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins)
 
 	comp := entity.Component{ID: "comp", Name: "Comp", Sources: []entity.ComponentSource{{URL: "https://example.com/comp"}}, DownloadPath: "./out", Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"}}
 	cmd := Command{Components: []entity.Component{comp}}
@@ -124,8 +121,23 @@ func TestHandler_Handle_Success(t *testing.T) {
 	if !ins.called {
 		t.Fatalf("installer was not called")
 	}
-	if !pat.called {
-		t.Fatalf("patcher was not called")
+}
+
+func TestHandler_Handle_InstallPhaseUsesLiveContext(t *testing.T) {
+	rel := entity.Release{TagName: "v1.0.0", Assets: []entity.Asset{{Name: "comp-1.0.zip", Size: 123, BrowserDownloadURL: "http://example.com/comp-1.0.zip"}}}
+	h := NewHandler(
+		getplan.NewHandler(getrelease.NewHandler(&fakeReleaseRepo{release: rel})),
+		&fakeStorage{savedPath: "./tmp/comp-1.0.zip"},
+		cancelAwareInstaller{},
+	)
+	comp := entity.Component{ID: "comp", Name: "Comp", Sources: []entity.ComponentSource{{URL: "https://example.com/comp"}}, DownloadPath: "./out", Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"}}
+
+	results, err := h.Handle(context.Background(), Command{Components: []entity.Component{comp}})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(results) != 1 || results[0].Err != nil {
+		t.Fatalf("install must run with a live context, got %+v", results[0])
 	}
 }
 
@@ -135,9 +147,8 @@ func TestHandler_Handle_InstallerErrorRecorded(t *testing.T) {
 	getRelHandler := getrelease.NewHandler(repo)
 	storage := &fakeStorage{savedPath: "./tmp/comp-1.0.zip"}
 	ins := &fakeInstaller{err: errors.New("install failed")}
-	pat := &fakePatcher{}
 
-	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins, pat)
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins)
 
 	comp := entity.Component{ID: "comp", Name: "Comp", Sources: []entity.ComponentSource{{URL: "https://example.com/comp"}}, DownloadPath: "./out"}
 	cmd := Command{Components: []entity.Component{comp}}
@@ -167,9 +178,8 @@ func TestHandler_Handle_InstallsIntoDistSubdirectory(t *testing.T) {
 	getRelHandler := getrelease.NewHandler(repo)
 	storage := &fakeStorage{savedPath: "./tmp/comp-1.0.zip"}
 	ins := &fakeInstaller{}
-	pat := &fakePatcher{}
 
-	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins, pat)
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins)
 
 	comp := entity.Component{ID: "comp", Name: "Comp", Sources: []entity.ComponentSource{{URL: "https://example.com/comp"}}, DownloadPath: "./out", Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"}}
 	cmd := Command{Components: []entity.Component{comp}}
@@ -192,9 +202,8 @@ func TestHandler_Handle_MultiSourceDownloadsEverySource(t *testing.T) {
 	getRelHandler := getrelease.NewHandler(repo)
 	storage := &fakeStorage{savedPath: "./tmp/amxmodx.zip"}
 	ins := &fakeInstaller{}
-	pat := &fakePatcher{}
 
-	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins, pat)
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins)
 
 	comp := entity.Component{
 		ID:           "amxmodx",
@@ -227,8 +236,8 @@ func TestHandler_Handle_MultiSourceDownloadsEverySource(t *testing.T) {
 	if res.Err != nil {
 		t.Errorf("unexpected result error: %v", res.Err)
 	}
-	if ins.calls != 2 || pat.calls != 2 {
-		t.Errorf("installer/patcher calls = %d/%d, want 2/2", ins.calls, pat.calls)
+	if ins.calls != 2 {
+		t.Errorf("installer calls = %d, want 2", ins.calls)
 	}
 }
 
@@ -241,9 +250,8 @@ func TestHandler_Handle_AllOSDownloadsEverySource(t *testing.T) {
 	getRelHandler := getrelease.NewHandler(repo)
 	storage := &fakeStorage{savedPath: "./tmp/amxmodx.zip"}
 	ins := &fakeInstaller{}
-	pat := &fakePatcher{}
 
-	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins, pat)
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins)
 
 	comp := entity.Component{
 		ID:           "amxmodx",
@@ -281,8 +289,8 @@ func TestHandler_Handle_AllOSDownloadsEverySource(t *testing.T) {
 	if res.Err != nil {
 		t.Errorf("unexpected result error: %v", res.Err)
 	}
-	if ins.calls != 4 || pat.calls != 4 {
-		t.Errorf("installer/patcher calls = %d/%d, want 4/4", ins.calls, pat.calls)
+	if ins.calls != 4 {
+		t.Errorf("installer calls = %d, want 4", ins.calls)
 	}
 	wantOS := []entity.OS{entity.OSLinux, entity.OSLinux, entity.OSWin32, entity.OSWin32}
 	for i, want := range wantOS {
@@ -302,9 +310,8 @@ func TestHandler_Handle_AllOSInstallsEverySupportedOS(t *testing.T) {
 	getRelHandler := getrelease.NewHandler(repo)
 	storage := &fakeStorage{savedPath: "./tmp/regamedll.zip"}
 	ins := &fakeInstaller{}
-	pat := &fakePatcher{}
 
-	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins, pat)
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins)
 
 	comp := entity.Component{
 		ID:           "regamedll",
@@ -326,8 +333,8 @@ func TestHandler_Handle_AllOSInstallsEverySupportedOS(t *testing.T) {
 	if len(results[0].Archives) != 1 {
 		t.Fatalf("expected 1 archive result, got %d", len(results[0].Archives))
 	}
-	if ins.calls != 2 || pat.calls != 2 {
-		t.Fatalf("installer/patcher calls = %d/%d, want 2/2 for two supported OSes", ins.calls, pat.calls)
+	if ins.calls != 2 {
+		t.Fatalf("installer calls = %d, want 2 for two supported OSes", ins.calls)
 	}
 	wantOS := []entity.OS{entity.OSLinux, entity.OSWin32}
 	for i, want := range wantOS {
@@ -345,9 +352,8 @@ func TestHandler_Handle_ExplicitTargetOSFiltersSources(t *testing.T) {
 	getRelHandler := getrelease.NewHandler(repo)
 	storage := &fakeStorage{savedPath: "./tmp/amxmodx.zip"}
 	ins := &fakeInstaller{}
-	pat := &fakePatcher{}
 
-	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins, pat)
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins)
 
 	comp := entity.Component{
 		ID:           "amxmodx",
@@ -380,7 +386,7 @@ func TestHandler_Handle_NoActiveSourcesReportsError(t *testing.T) {
 	repo := &fakeReleaseRepo{}
 	getRelHandler := getrelease.NewHandler(repo)
 	storage := &fakeStorage{}
-	h := NewHandler(getplan.NewHandler(getRelHandler), storage, nil, nil)
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, nil)
 
 	comp := entity.Component{ID: "ghost", Name: "Ghost"}
 	cmd := Command{Components: []entity.Component{comp}, TargetOS: entity.OSLinux}
@@ -409,9 +415,8 @@ func TestHandler_Handle_RemovesDownloadedFileByDefault(t *testing.T) {
 	getRelHandler := getrelease.NewHandler(repo)
 	storage := &fakeStorage{savedPath: archivePath}
 	ins := &fakeInstaller{}
-	pat := &fakePatcher{}
 
-	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins, pat)
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins)
 
 	comp := entity.Component{ID: "comp", Name: "Comp", Sources: []entity.ComponentSource{{URL: "https://example.com/comp"}}, DownloadPath: dir, Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"}}
 	cmd := Command{Components: []entity.Component{comp}}
@@ -439,7 +444,7 @@ func TestHandler_Handle_PreserveArchivesKeepsDownloadedFile(t *testing.T) {
 	}
 
 	rel := entity.Release{TagName: "v1.0.0", Assets: []entity.Asset{{Name: "comp-1.0.zip", Size: 123, BrowserDownloadURL: "http://example.com/comp-1.0.zip"}}}
-	h := NewHandler(getplan.NewHandler(getrelease.NewHandler(&fakeReleaseRepo{release: rel})), &fakeStorage{savedPath: archivePath}, &fakeInstaller{}, &fakePatcher{})
+	h := NewHandler(getplan.NewHandler(getrelease.NewHandler(&fakeReleaseRepo{release: rel})), &fakeStorage{savedPath: archivePath}, &fakeInstaller{})
 	comp := entity.Component{ID: "comp", Name: "Comp", Sources: []entity.ComponentSource{{URL: "https://example.com/comp"}}, DownloadPath: dir, Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"}}
 
 	results, err := h.Handle(context.Background(), Command{Components: []entity.Component{comp}, PreserveArchives: true})
@@ -506,9 +511,8 @@ func TestHandler_Handle_PartialSourceFailure(t *testing.T) {
 	getRelHandler := getrelease.NewHandler(repo)
 	storage := &fakeStorage{savedPath: "./tmp/comp-1.0.zip"}
 	ins := &fakeInstaller{}
-	pat := &fakePatcher{}
 
-	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins, pat)
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins)
 
 	comp := entity.Component{
 		ID: "comp", Name: "Comp", DownloadPath: "./out", Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"},
@@ -537,13 +541,13 @@ func TestHandler_Handle_PartialSourceFailure(t *testing.T) {
 	if res.Err == nil {
 		t.Errorf("component result must record the source failure")
 	}
-	if ins.calls != 1 || pat.calls != 1 {
-		t.Errorf("installer/patcher calls = %d/%d, want 1/1 (only the healthy source)", ins.calls, pat.calls)
+	if ins.calls != 1 {
+		t.Errorf("installer calls = %d, want 1 (only the healthy source)", ins.calls)
 	}
 }
 
-// TestHandler_Handle_InstallsInComponentOrder verifies install/patch runs in
-// the exact component order given in the command even when a later component
+// TestHandler_Handle_InstallsInComponentOrder verifies install runs in the
+// exact component order given in the command even when a later component
 // downloads faster. The shared dist/ tree must never be mutated while another
 // component is still downloading (e.g. regamedll installs cstrike/game_init.cfg
 // while regamedll_bots patches bot_enable into the same file).
@@ -559,9 +563,8 @@ func TestHandler_Handle_InstallsInComponentOrder(t *testing.T) {
 		"b": &notifiedStorage{inner: &fakeStorage{savedPath: "./tmp/b.zip"}, notified: notified},
 	}}
 	ins := &fakeInstaller{}
-	pat := &fakePatcher{}
 
-	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins, pat)
+	h := NewHandler(getplan.NewHandler(getRelHandler), storage, ins)
 
 	compA := entity.Component{ID: "a", Name: "A", Sources: []entity.ComponentSource{{URL: "https://example.com/a"}}, DownloadPath: "./out", Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"}}
 	compB := entity.Component{ID: "b", Name: "B", Sources: []entity.ComponentSource{{URL: "https://example.com/b"}}, DownloadPath: "./out", Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"}}
@@ -575,7 +578,7 @@ func TestHandler_Handle_InstallsInComponentOrder(t *testing.T) {
 		errCh <- err
 	}()
 
-	// "b" downloads first, but the install/patch phase must still be waiting
+	// "b" downloads first, but the install phase must still be waiting
 	// for "a" to finish downloading.
 	<-notified
 	if ins.calls != 0 {
@@ -590,7 +593,7 @@ func TestHandler_Handle_InstallsInComponentOrder(t *testing.T) {
 	if len(results) != 2 || results[0].Err != nil || results[1].Err != nil {
 		t.Fatalf("unexpected results: %+v", results)
 	}
-	if want := []string{"a", "b"}; !slices.Equal(ins.compIDs, want) {
-		t.Fatalf("install order = %v, want %v", ins.compIDs, want)
+	if want := []string{"./tmp/a.zip", "./tmp/b.zip"}; !slices.Equal(ins.archives, want) {
+		t.Fatalf("install order = %v, want %v", ins.archives, want)
 	}
 }

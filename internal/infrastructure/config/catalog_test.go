@@ -298,3 +298,121 @@ func TestNewCatalogAllowsUndeclaredGamesWithoutRegistry(t *testing.T) {
 		t.Errorf("games = %v, want valve then cstrike", []string{games[0].ID, games[1].ID})
 	}
 }
+
+func TestNewCatalogParsesVersions(t *testing.T) {
+	catalog, err := newCatalog([]byte(`components:
+  - id: custom
+    name: Custom
+    sources:
+      - url: https://example.com/archive.zip
+    versions:
+      - version: "1.0.0"
+        name: First stable
+        description: initial release line
+        dependencies:
+          - id: metamod_r
+          - id: reapi
+            optional: true
+      - version: "2.0.0"
+        yanked: true
+        yanked_reason: broken builds, use 1.0.0
+`))
+	if err != nil {
+		t.Fatalf("newCatalog: %v", err)
+	}
+
+	component, ok := catalog.FindByID("custom")
+	if !ok {
+		t.Fatal("expected custom component")
+	}
+	if len(component.Versions) != 2 {
+		t.Fatalf("versions = %d, want 2", len(component.Versions))
+	}
+
+	v := component.Versions[0]
+	if v.Version != "1.0.0" || v.Name != "First stable" || v.Description != "initial release line" {
+		t.Errorf("versions[0] = %+v, want the 1.0.0 metadata", v)
+	}
+	if len(v.Dependencies) != 2 || v.Dependencies[0].ID != "metamod_r" || v.Dependencies[0].Optional {
+		t.Errorf("versions[0].Dependencies = %+v, want metamod_r then reapi", v.Dependencies)
+	}
+	if !v.Dependencies[1].Optional {
+		t.Error("reapi dependency must be optional")
+	}
+
+	v2 := component.Versions[1]
+	if v2.Version != "2.0.0" || !v2.Yanked || v2.YankedReason == "" {
+		t.Errorf("versions[1] = %+v, want the yanked 2.0.0", v2)
+	}
+}
+
+func TestNewCatalogRejectsEmptyVersionsList(t *testing.T) {
+	catalog, err := newCatalog([]byte(`components:
+  - id: custom
+    name: Custom
+    sources:
+      - url: https://example.com/archive.zip
+    versions: []
+`))
+	if err == nil {
+		t.Fatal("expected an error for an empty versions list")
+	}
+	if !errors.Is(err, entity.ErrInvalidCatalog) {
+		t.Errorf("err must wrap ErrInvalidCatalog, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "custom") || !strings.Contains(err.Error(), "empty versions list") {
+		t.Errorf("err must name the component and the bad versions list, got %q", err)
+	}
+	if catalog != nil {
+		t.Fatal("no catalog must be returned on invalid version metadata")
+	}
+}
+
+func TestNewCatalogRejectsDuplicateVersions(t *testing.T) {
+	catalog, err := newCatalog([]byte(`components:
+  - id: custom
+    name: Custom
+    sources:
+      - url: https://example.com/archive.zip
+    versions:
+      - version: "1.0.0"
+      - version: "1.0.0"
+`))
+	if err == nil {
+		t.Fatal("expected an error for duplicate version ids")
+	}
+	if !errors.Is(err, entity.ErrInvalidCatalog) {
+		t.Errorf("err must wrap ErrInvalidCatalog, got %v", err)
+	}
+	if !strings.Contains(err.Error(), `duplicate version id "1.0.0"`) {
+		t.Errorf("err = %q, want duplicate version error", err)
+	}
+	if catalog != nil {
+		t.Fatal("no catalog must be returned on invalid version metadata")
+	}
+}
+
+func TestNewCatalogRejectsDependencyWithoutID(t *testing.T) {
+	catalog, err := newCatalog([]byte(`components:
+  - id: custom
+    name: Custom
+    sources:
+      - url: https://example.com/archive.zip
+    versions:
+      - version: "1.0.0"
+        dependencies:
+          - optional: true
+`))
+	if err == nil {
+		t.Fatal("expected an error for a dependency without an id")
+	}
+	if !errors.Is(err, entity.ErrInvalidCatalog) {
+		t.Errorf("err must wrap ErrInvalidCatalog, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "dependency without an id") {
+		t.Errorf("err = %q, want dependency id error", err)
+	}
+	if catalog != nil {
+		t.Fatal("no catalog must be returned on invalid version metadata")
+	}
+}

@@ -94,6 +94,12 @@ type Component struct {
 	SupportedOS    []OS              `json:"supported_os,omitempty" yaml:"supported_os,omitempty"`
 	SupportedGames []string          `json:"supported_games,omitempty" yaml:"supported_games,omitempty"`
 	InstallPlan    InstallPlan       `json:"install_plan,omitempty" yaml:"install_plan,omitempty"`
+	// Versions are the version-specific metadata this component declares, in
+	// declaration order. A nil Versions keeps the legacy latest-only behavior:
+	// the component resolves its latest release and carries no version
+	// metadata. Version metadata is declarative only; no constraint evaluation
+	// or resolution happens at catalog load time.
+	Versions ComponentVersions `json:"versions,omitempty" yaml:"versions,omitempty"`
 	// CatalogID is the namespace of the catalog that contributed this
 	// component (empty for the primary catalog). It is set during catalog
 	// composition; a non-empty CatalogID means ID carries the qualified

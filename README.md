@@ -298,7 +298,10 @@ Fields:
   `action` (`append_unique` / `replace_or_add`) and `value` (and `key` for
   `replace_or_add`). Paths support the `{{ .GameDir }}` template. The
   superseded `install_mappings` / `config_patches` keys are rejected with a
-  migration error.
+  migration error;
+- `versions` — optional version-specific metadata (dependencies, yanked
+  state, notes); see [Component versions](#component-versions). A component
+  without a `versions` block keeps the legacy latest-only behavior.
 
 The staging/output directory is runtime configuration, not component metadata:
 archives are saved under `./rehlds_output/` by default (overridable with the
@@ -360,6 +363,58 @@ Example of a multi-source component:
     ],
 }
 ```
+
+### Component versions
+
+A component may declare **version-specific metadata** with an optional
+`versions:` block. Each entry carries a free-form version id (matched against
+the release source, e.g. `3.8.1.0`), an optional human-readable `name`, an
+optional `description`, version-specific `dependencies` and yanked state:
+
+```yaml
+components:
+  - id: rehlds
+    name: ReHLDS
+    sources:
+      - { kind: github, url: https://github.com/rehlds/ReHLDS }
+    versions:
+      - version: "3.8.1.0"
+        name: Latest
+        description: current stable line
+        dependencies:
+          - id: metamod_r
+      - version: "3.8.0.7"
+        yanked: true
+        yanked_reason: crashes on win32, use 3.8.1.0
+```
+
+Version metadata semantics:
+
+- `version` — required, unique per component, free-form (SemVer/constraint
+  evaluation is a separate layer);
+- `dependencies` — optional list of components this version requires. Each
+  entry has a required `id` (may be catalog-qualified, e.g.
+  `csdm:csdm_mod`) and an optional `optional: true` flag. Declarations are
+  **metadata only** — they are not resolved at load time and the downloader
+  still installs exactly the components you select;
+- `yanked` — marks the version as unavailable; it stays declared for
+  compatibility/metadata purposes but must not be installed. `yanked_reason`
+  is an optional human-readable note.
+
+**Backward compatibility.** The default/embedded catalog keeps the legacy
+latest-only form: a component **without** a `versions` block resolves its
+latest release and carries no version metadata. Adding a `versions:` block is
+opt-in — existing catalogs stay valid unchanged, and there is nothing to
+migrate.
+
+**Validation.** The catalog loader rejects malformed version metadata at load
+time (wrapped in `ErrInvalidCatalog`): an explicitly empty `versions: []`
+list, blank or duplicate version ids, and dependencies without an id or
+duplicated within a version. Dependency references are not checked against the
+component catalog — that is the job of the future resolver.
+
+The embedded `ListComponents`/`Component` API exposes the same metadata
+(`Versions`, `Dependencies`, `Yanked`) for embedders.
 
 ### Modular and remote catalogs
 
@@ -755,7 +810,9 @@ with `go run ./examples/embed`.
   jobs/callers.
 - **`ListComponents(ctx)`** returns the catalog as structured `Component`
   values (plain strings/slices — no internal imports required). Components from
-  secondary catalogs carry their qualified ids and `CatalogID`.
+  secondary catalogs carry their qualified ids and `CatalogID`. Declared
+  version metadata is exposed via `Component.Versions`
+  (`Version{ID, Name, Dependencies, Yanked, YankedReason, Description}`).
 - **`ListGames(ctx)`** returns the catalog's target games (`Game{ID, Name,
   Dir}`) in declaration order — the ids accepted by `TargetGame` /
   `Target.GameID`.

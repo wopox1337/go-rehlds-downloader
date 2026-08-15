@@ -91,7 +91,7 @@ func (m Model) resultsRows() [][]string {
 			if l := ar.Source.Label(); l != "" {
 				label = c.Name + " (" + l + ")"
 			}
-			release := ar.Release.TagName
+			release := ar.Artifact.Version
 			if release == "" {
 				release = "-"
 			}
@@ -121,7 +121,7 @@ func totalDownloadedBytes(results []downloadcmd.Result) int64 {
 	for _, r := range results {
 		for _, ar := range r.Archives {
 			if ar.Err == nil {
-				total += ar.Asset.Size
+				total += ar.Artifact.Size
 			}
 		}
 	}

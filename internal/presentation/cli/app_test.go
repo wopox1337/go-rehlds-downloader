@@ -49,8 +49,7 @@ func TestPrintDownloadSummary(t *testing.T) {
 		Component: entity.Component{ID: "amxmodx", Name: "AMX Mod X"},
 		Archives: []download.ArchiveResult{{
 			Source:    entity.ComponentSource{OS: entity.OSLinux, Variant: "base"},
-			Release:   entity.Release{TagName: "1.10.0"},
-			Asset:     entity.Asset{Size: 1536},
+			Artifact:  entity.Artifact{Version: "1.10.0", Size: 1536},
 			SavedPath: "rehlds_output/amxmodx.zip",
 		}},
 	}}

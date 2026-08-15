@@ -26,7 +26,6 @@ type Model struct {
 
 	components []entity.Component
 	selected   map[int]bool
-	outputPath string
 	targetOS   entity.OS
 
 	resolving  bool
@@ -41,7 +40,7 @@ type Model struct {
 	height int
 }
 
-func New(ctx context.Context, getRelease *getrelease.Handler, components []entity.Component, selected map[int]bool, outputPath string, targetOS entity.OS) Model {
+func New(ctx context.Context, getRelease *getrelease.Handler, components []entity.Component, selected map[int]bool, targetOS entity.OS) Model {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -54,7 +53,6 @@ func New(ctx context.Context, getRelease *getrelease.Handler, components []entit
 		getRelease: getRelease,
 		components: components,
 		selected:   selected,
-		outputPath: outputPath,
 		targetOS:   targetOS,
 		resolving:  true,
 		spinner:    sp,
@@ -233,14 +231,12 @@ func (m Model) selectedCount() int {
 	return n
 }
 
-// selectedComponents returns the selected components with the output path set.
+// selectedComponents returns the selected components in catalog order.
 func (m Model) selectedComponents() []entity.Component {
 	out := make([]entity.Component, 0, len(m.components))
 	for i, c := range m.components {
 		if m.selected[i] {
-			comp := c
-			comp.DownloadPath = m.outputPath
-			out = append(out, comp)
+			out = append(out, c)
 		}
 	}
 	return out

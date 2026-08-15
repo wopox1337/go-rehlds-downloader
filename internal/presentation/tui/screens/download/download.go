@@ -29,6 +29,7 @@ type Model struct {
 	components []entity.Component
 	releases   map[string]entity.Release
 	targetOS   entity.OS
+	outputDir  string
 	rows       []shared.SourceRow
 
 	downloads     map[string]componentProgress
@@ -46,7 +47,7 @@ type Model struct {
 	height int
 }
 
-func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, releases map[string]entity.Release, targetOS entity.OS, width int) Model {
+func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, releases map[string]entity.Release, targetOS entity.OS, width int, outputDir string) Model {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -67,6 +68,7 @@ func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.
 		components:    components,
 		releases:      releases,
 		targetOS:      targetOS,
+		outputDir:     outputDir,
 		rows:          rows,
 		downloads:     downloads,
 		order:         order,
@@ -81,7 +83,7 @@ func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.
 // Init starts the download goroutine as a command; the goroutine drives the
 // parallel download with a progress reporter that streams messages.
 func (m Model) Init() tea.Cmd {
-	return startDownloadCmd(m.ctx, m.handler, m.components, m.targetOS, m.downloadCh, m.downloadStart)
+	return startDownloadCmd(m.ctx, m.handler, m.components, m.targetOS, m.outputDir, m.downloadCh, m.downloadStart)
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -174,7 +176,7 @@ func newProgressModel(width int) progress.Model {
 // startDownloadCmd launches the download in a goroutine and returns the first
 // message from the progress channel; every progress update re-arms
 // drainDownloadCmd so the channel keeps being drained.
-func startDownloadCmd(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, targetOS entity.OS, ch chan tea.Msg, start time.Time) tea.Cmd {
+func startDownloadCmd(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, targetOS entity.OS, outputDir string, ch chan tea.Msg, start time.Time) tea.Cmd {
 	return func() tea.Msg {
 		go func() {
 			reporter := func(sourceID string, downloaded, total int64, status string) {
@@ -194,6 +196,7 @@ func startDownloadCmd(ctx context.Context, handler *downloadcmd.Handler, compone
 				Components: components,
 				TargetOS:   targetOS,
 				Reporter:   reporter,
+				OutputDir:  outputDir,
 			})
 
 			// Always deliver the completion message, even after cancellation, so

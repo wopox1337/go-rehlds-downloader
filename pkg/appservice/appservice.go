@@ -82,9 +82,11 @@ func New(opts Options) (*Service, error) {
 	return &Service{application: application}, nil
 }
 
-// DefaultOutputPath returns the default staging directory from the catalog.
+// DefaultOutputPath returns the runtime-owned default staging directory. It is
+// application configuration (not component metadata); override it per run via
+// InstallRequest.OutputPath.
 func (s *Service) DefaultOutputPath() string {
-	return s.application.DefaultOutPath
+	return s.application.DefaultOutPath()
 }
 
 // ListComponents returns every component of the catalog in catalog order.
@@ -181,16 +183,12 @@ func (s *Service) Install(ctx context.Context, req InstallRequest, reporter Prog
 	if err != nil {
 		return InstallResult{}, err
 	}
-	if req.OutputPath != "" {
-		for i := range components {
-			components[i].DownloadPath = req.OutputPath
-		}
-	}
 	results, err := s.application.Download.Handle(ctx, download.Command{
 		Components:       components,
 		TargetOS:         targetOS,
 		Reporter:         wrapReporter(reporter),
 		PreserveArchives: req.PreserveArchives,
+		OutputDir:        req.OutputPath,
 	})
 	if err != nil {
 		return InstallResult{}, err

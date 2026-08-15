@@ -20,7 +20,6 @@ components:
     name: CSDM
     sources:
       - url: https://example.com/csdm.zip
-    download_path: ./csdm_output
 `
 
 const sampleSecondaryCatalogNoID = `components:
@@ -69,9 +68,6 @@ func TestLoadCatalogsComposesLocalCatalogs(t *testing.T) {
 	}
 	if csdm.CatalogID != "csdm" {
 		t.Errorf("CatalogID = %q, want csdm", csdm.CatalogID)
-	}
-	if csdm.DownloadPath != "./csdm_output" {
-		t.Errorf("DownloadPath = %q, want ./csdm_output", csdm.DownloadPath)
 	}
 
 	byID, ok := catalog.FindByID("csdm:csdm_mod")

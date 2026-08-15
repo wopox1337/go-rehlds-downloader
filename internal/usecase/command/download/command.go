@@ -5,12 +5,21 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 )
 
+// DefaultOutputDir is the runtime-owned default staging root: downloaded
+// archives are saved there and installed files are materialized under its
+// dist/ subdirectory. It is application configuration, not component metadata.
+const DefaultOutputDir = "./rehlds_output"
+
 // Command triggers parallel download of selected components.
 type Command struct {
 	Components       []entity.Component
 	TargetOS         entity.OS
 	Reporter         port.ProgressReporter
 	PreserveArchives bool
+	// OutputDir is the runtime-owned staging root (archives are saved here and
+	// installed files are materialized under its dist/ subdirectory). Empty
+	// selects download.DefaultOutputDir.
+	OutputDir string
 }
 
 // Result holds the outcome of a component download: one ArchiveResult per

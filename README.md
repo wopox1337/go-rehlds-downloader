@@ -136,8 +136,8 @@ wheel.
 Progress bars for every component are shown while downloading. Components with
 multiple sources (like AMX Mod X) expand into one row per source, each with its
 own progress bar; multi-OS runs show one row per OS-variant. The download
-folder is fixed per the component configuration (`./rehlds_output/` by default)
-and cannot be changed inside the TUI.
+folder is the runtime output directory (`./rehlds_output/` by default) and
+cannot be changed inside the TUI (use the CLI `--output` flag).
 
 ### CLI mode
 
@@ -189,12 +189,12 @@ install and patch steps remain in `downloader.log`.
 
 ## Where files are saved
 
-- Archives are saved **flat** (no subfolders) into the folder from the
-  component configuration (default `./rehlds_output/`) while installation is
-  in progress, then removed by default.
+- Archives are saved **flat** (no subfolders) into the runtime output
+  directory (default `./rehlds_output/`) while installation is in progress,
+  then removed by default.
 - Use `--preserve-archives` to keep downloaded archives for reuse.
 - Final extracted files are assembled under a `dist/` subdirectory inside that
-  folder, e.g. `./rehlds_output/dist/`.
+  directory, e.g. `./rehlds_output/dist/`.
 - File names come from the release asset, e.g. `rehlds-bin-3.15.0.896.zip`.
 - In CLI mode the destination can be overridden with `--output` — it applies to
   all selected components, and final files appear under `<output>/dist/`.
@@ -246,8 +246,7 @@ catalogs; see [Modular and remote catalogs](#modular-and-remote-catalogs).
     {
       "id": "rehlds",
       "name": "ReHLDS",
-      "sources": [{ "kind": "github", "url": "https://github.com/rehlds/ReHLDS" }],
-      "download_path": "./rehlds_output"
+      "sources": [{ "kind": "github", "url": "https://github.com/rehlds/ReHLDS" }]
     }
   ]
 }
@@ -274,14 +273,22 @@ Fields:
 - `download_path` — folder where the archive is saved;
 - `supported_os` — which OSes the component supports;
 - `games` — target game dirs (e.g. `cstrike`);
-- `install_plan` — the declarative steps that assemble the archive into
-  `<download_path>/dist/` and patch config files after install. Each step is an
-  operation with `op` (`extract`, `create_dir`, `copy`, `move`, `delete`,
-  `patch`) and an optional `os` filter; `extract` needs `from` (glob inside the
-  archive) and `to`, `patch` needs `file` plus `action` (`append_unique` /
-  `replace_or_add`) and `value` (and `key` for `replace_or_add`). Paths support
-  the `{{ .GameDir }}` template. The superseded `install_mappings` /
-  `config_patches` keys are rejected with a migration error.
+- `install_plan` — the declarative steps that assemble the archive into the
+  output directory's `dist/` subfolder and patch config files after install.
+  Each step is an operation with `op` (`extract`, `create_dir`, `copy`,
+  `move`, `delete`, `patch`) and an optional `os` filter; `extract` needs
+  `from` (glob inside the archive) and `to`, `patch` needs `file` plus
+  `action` (`append_unique` / `replace_or_add`) and `value` (and `key` for
+  `replace_or_add`). Paths support the `{{ .GameDir }}` template. The
+  superseded `install_mappings` / `config_patches` keys are rejected with a
+  migration error.
+
+The staging/output directory is runtime configuration, not component metadata:
+archives are saved under `./rehlds_output/` by default (overridable with the
+CLI `--output` flag or the appservice `OutputPath`) and installed files are
+materialized under its `dist/` subdirectory. The legacy per-component
+`download_path` key is rejected with a migration error pointing at the runtime
+option.
 
 Example of a multi-source component:
 
@@ -289,7 +296,6 @@ Example of a multi-source component:
 {
   id: "amxmodx",
   name: "AMX Mod X",
-  download_path: "./rehlds_output",
   supported_os: ["linux", "win32"],
   sources:
     [

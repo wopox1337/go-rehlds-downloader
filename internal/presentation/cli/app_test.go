@@ -169,7 +169,6 @@ components:
     name: CSDM
     sources:
       - url: https://example.com/csdm.zip
-    download_path: ./csdm_output
 `
 	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
 		t.Fatalf("write catalog: %v", err)

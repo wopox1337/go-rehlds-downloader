@@ -152,9 +152,8 @@ func TestFromComponentMapping(t *testing.T) {
 			Variant:      "base",
 			AssetPattern: "amxmodx-{{.OS}}",
 		}},
-		SupportedOS:  []entity.OS{entity.OSLinux, entity.OSWin32},
-		Games:        []string{"cstrike"},
-		DownloadPath: "./out",
+		SupportedOS: []entity.OS{entity.OSLinux, entity.OSWin32},
+		Games:       []string{"cstrike"},
 	}
 
 	dto := fromComponent(comp)
@@ -261,7 +260,6 @@ components:
     name: CSDM
     sources:
       - url: https://example.com/csdm.zip
-    download_path: ./csdm_output
 `
 	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
 		t.Fatalf("write catalog: %v", err)

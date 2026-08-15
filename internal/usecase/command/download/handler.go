@@ -60,7 +60,7 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 				if ar.Err != nil {
 					continue
 				}
-				if err := h.downloadArtifact(gctx, results[idx].Component, ar, cmd.Reporter); err != nil {
+				if err := h.downloadArtifact(gctx, results[idx].Component, ar, cmd, cmd.Reporter); err != nil {
 					slog.Error("download failed", "component", results[idx].Component.ID, "source", ar.Source.Label(), "asset", ar.Artifact.Name, "error", err)
 					ar.Err = err
 					results[idx].Err = err
@@ -127,9 +127,18 @@ func planToResults(plan entity.DownloadPlan) []Result {
 	return results
 }
 
-// downloadArtifact downloads one planned artifact into the component's staging
+// effectiveOutputDir returns the runtime-owned staging root for a command:
+// an explicit OutputDir wins, otherwise the default staging root.
+func effectiveOutputDir(cmd Command) string {
+	if cmd.OutputDir != "" {
+		return cmd.OutputDir
+	}
+	return DefaultOutputDir
+}
+
+// downloadArtifact downloads one planned artifact into the command's staging
 // directory and stores the saved path on the archive result.
-func (h *Handler) downloadArtifact(ctx context.Context, component entity.Component, ar *ArchiveResult, reporter port.ProgressReporter) error {
+func (h *Handler) downloadArtifact(ctx context.Context, component entity.Component, ar *ArchiveResult, cmd Command, reporter port.ProgressReporter) error {
 	sourceID := entity.SourceKeyFor(component.ID, ar.Source)
 	slog.Info("downloading artifact",
 		"component", component.ID,
@@ -143,7 +152,7 @@ func (h *Handler) downloadArtifact(ctx context.Context, component entity.Compone
 		Size:               ar.Artifact.Size,
 		BrowserDownloadURL: ar.Artifact.URL,
 	}
-	savedPath, err := h.storage.DownloadAsset(ctx, component, asset, sourceID, reporter)
+	savedPath, err := h.storage.DownloadAsset(ctx, effectiveOutputDir(cmd), component.ID, asset, sourceID, reporter)
 	if err != nil {
 		return err
 	}
@@ -152,22 +161,15 @@ func (h *Handler) downloadArtifact(ctx context.Context, component entity.Compone
 }
 
 // postInstall applies the component's install plan for a downloaded archive
-// and reports the progress states along the way.
+// and reports the progress states along the way. The install destination is
+// the command's output directory: files are materialized under its dist/
+// subdirectory, which is runtime configuration, not component metadata. An
+// OS-specific source installs with its own OS; a run without a target OS (the
+// "download everything" mode) installs every OS the component declares so
+// single archives that bundle both platforms land all their builds (e.g.
+// ReGameDLL's bin/linux32 and bin/win32) in dist/.
 func (h *Handler) postInstall(ctx context.Context, component entity.Component, ar *ArchiveResult, sourceID string, cmd Command) error {
-	// After download, attempt to apply the component's install plan. TargetDir
-	// is the directory where files are installed. By default the tool assembles
-	// the final output inside <download_path>/dist/. An OS-specific source
-	// installs with its own OS; a run without a target OS (the "download
-	// everything" mode) installs every OS the component declares so single
-	// archives that bundle both platforms land all their builds (e.g.
-	// ReGameDLL's bin/linux32 and bin/win32) in dist/.
-	installPath := component.DownloadPath
-	if installPath == "" {
-		installPath = filepath.Dir(ar.SavedPath)
-	}
-	if filepath.Base(installPath) != "dist" {
-		installPath = filepath.Join(installPath, "dist")
-	}
+	installPath := filepath.Join(effectiveOutputDir(cmd), "dist")
 
 	installOSes := []entity.OS{ar.Artifact.OS}
 	if installOSes[0] == "" {

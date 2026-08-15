@@ -31,7 +31,6 @@ const (
 type Model struct {
 	components []entity.Component
 	selected   map[int]bool
-	outputPath string
 
 	table    table.Model
 	help     help.Model
@@ -41,14 +40,13 @@ type Model struct {
 	height int
 }
 
-func New(components []entity.Component, selected map[int]bool, outputPath string) Model {
+func New(components []entity.Component, selected map[int]bool) Model {
 	if selected == nil {
 		selected = make(map[int]bool, len(components))
 	}
 	m := Model{
 		components: components,
 		selected:   selected,
-		outputPath: outputPath,
 		table:      newSelectionTable(components, selected),
 		help:       help.New(),
 	}
@@ -179,14 +177,12 @@ func (m Model) selectedCount() int {
 	return n
 }
 
-// selectedComponents returns the selected components with the output path set.
+// selectedComponents returns the selected components in catalog order.
 func (m Model) selectedComponents() []entity.Component {
 	out := make([]entity.Component, 0, len(m.components))
 	for i, c := range m.components {
 		if m.selected[i] {
-			comp := c
-			comp.DownloadPath = m.outputPath
-			out = append(out, comp)
+			out = append(out, c)
 		}
 	}
 	return out

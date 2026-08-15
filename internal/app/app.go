@@ -34,13 +34,20 @@ type Options struct {
 	Catalogs []string
 }
 
+// DefaultOutPath is the runtime-owned default staging root. Downloaded
+// archives are staged there and installed files are materialized under its
+// dist/ subdirectory. It is application configuration, not component metadata:
+// the CLI --output flag / appservice.InstallRequest.OutputPath override it.
+func (a *Application) DefaultOutPath() string {
+	return download.DefaultOutputDir
+}
+
 // Application wires infrastructure adapters with use case handlers.
 type Application struct {
-	Catalog        *listcomponents.Handler
-	GetRelease     *getrelease.Handler
-	Plan           *getplan.Handler
-	Download       *download.Handler
-	DefaultOutPath string
+	Catalog    *listcomponents.Handler
+	GetRelease *getrelease.Handler
+	Plan       *getplan.Handler
+	Download   *download.Handler
 }
 
 // New builds the application dependency graph.
@@ -84,21 +91,16 @@ func New(opts Options) (*Application, error) {
 	downloadHandler := download.NewHandler(getPlanHandler, storage, installerAdapter)
 
 	components := catalog.List()
-	defaultOut := "./rehlds_output"
-	if len(components) > 0 {
-		defaultOut = components[0].DownloadPath
-	}
 
 	slog.Info("application initialized",
 		"components", len(components),
-		"default_output", defaultOut,
+		"default_output", download.DefaultOutputDir,
 	)
 
 	return &Application{
-		Catalog:        listcomponents.NewHandler(catalog),
-		GetRelease:     getReleaseHandler,
-		Plan:           getPlanHandler,
-		Download:       downloadHandler,
-		DefaultOutPath: defaultOut,
+		Catalog:    listcomponents.NewHandler(catalog),
+		GetRelease: getReleaseHandler,
+		Plan:       getPlanHandler,
+		Download:   downloadHandler,
 	}, nil
 }

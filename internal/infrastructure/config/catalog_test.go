@@ -23,18 +23,17 @@ func TestNewCatalogLoadsEmbeddedCatalog(t *testing.T) {
 	}
 }
 
-func TestNewCatalogParsesProvidedYAML(t *testing.T) {
+func TestNewCatalogRejectsDownloadPath(t *testing.T) {
 	catalog, err := newCatalog([]byte("components:\n  - id: custom\n    name: Custom\n    sources:\n      - url: https://example.com/archive.zip\n    download_path: ./custom_output\n"))
-	if err != nil {
-		t.Fatalf("newCatalog: %v", err)
+	if err == nil {
+		t.Fatal("expected an error for superseded download_path")
+	}
+	if !strings.Contains(err.Error(), "download_path") {
+		t.Errorf("error must point to the download_path migration, got %q", err)
 	}
 
-	component, ok := catalog.FindByID("custom")
-	if !ok {
-		t.Fatal("expected custom component")
-	}
-	if component.DownloadPath != "./custom_output" {
-		t.Errorf("download path = %q, want ./custom_output", component.DownloadPath)
+	if catalog != nil {
+		t.Fatal("no catalog must be returned on a legacy config")
 	}
 }
 

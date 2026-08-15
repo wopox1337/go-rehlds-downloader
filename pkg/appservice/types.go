@@ -11,13 +11,12 @@ import (
 // catalog entry with plain types so embedded callers never need to touch
 // internal packages. ID is the effective (possibly catalog-qualified) id.
 type Component struct {
-	ID           string
-	Name         string
-	Kind         string
-	Games        []string
-	SupportedOS  []string
-	DownloadPath string
-	Sources      []Source
+	ID          string
+	Name        string
+	Kind        string
+	Games       []string
+	SupportedOS []string
+	Sources     []Source
 	// CatalogID is the namespace of the catalog that contributed this
 	// component (empty for the primary catalog).
 	CatalogID string
@@ -100,7 +99,9 @@ type SourceFailure struct {
 
 // InstallRequest requests a full download+install run for the component IDs
 // given. PreserveArchives keeps downloaded archives after installation;
-// OutputPath overrides the staging directory for every component.
+// OutputPath overrides the runtime staging root (archives are saved there and
+// installed files are materialized under its dist/ subdirectory). Empty
+// OutputPath selects the service's default output directory.
 type InstallRequest struct {
 	ComponentIDs     []string
 	TargetOS         string
@@ -134,14 +135,13 @@ type ArchiveResult struct {
 
 func fromComponent(c entity.Component) Component {
 	out := Component{
-		ID:           c.ID,
-		Name:         c.Name,
-		Kind:         string(c.Kind),
-		Games:        append([]string(nil), c.Games...),
-		SupportedOS:  make([]string, 0, len(c.SupportedOS)),
-		DownloadPath: c.DownloadPath,
-		CatalogID:    c.CatalogID,
-		Sources:      make([]Source, 0, len(c.Sources)),
+		ID:          c.ID,
+		Name:        c.Name,
+		Kind:        string(c.Kind),
+		Games:       append([]string(nil), c.Games...),
+		SupportedOS: make([]string, 0, len(c.SupportedOS)),
+		CatalogID:   c.CatalogID,
+		Sources:     make([]Source, 0, len(c.Sources)),
 	}
 	for _, os := range c.SupportedOS {
 		out.SupportedOS = append(out.SupportedOS, string(os))

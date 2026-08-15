@@ -1,8 +1,10 @@
 package installer
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"io"
 	"os"
@@ -132,5 +134,40 @@ func TestExecute_OSFilterSkipsOps(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(targetDir, "addons", "x", "x.dll")); !os.IsNotExist(err) {
 		t.Errorf("windows file must be skipped by OS filter, stat err = %v", err)
+	}
+}
+
+func TestExecute_ExtractsTarGz(t *testing.T) {
+	tarPath := filepath.Join(t.TempDir(), "addons.tar.gz")
+	f, err := os.Create(tarPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw := gzip.NewWriter(f)
+	tw := tar.NewWriter(gw)
+	content := []byte("plugin content")
+	if err := tw.WriteHeader(&tar.Header{Name: "addons/amxmodx/plugins/plugin.amxx", Mode: 0o644, Size: int64(len(content))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(content); err != nil {
+		t.Fatal(err)
+	}
+	tw.Close()
+	gw.Close()
+	f.Close()
+
+	targetDir := t.TempDir()
+	bc := entity.BuildContext{TargetDir: targetDir}
+
+	plan := entity.InstallPlan{{Kind: entity.OpExtract, From: "addons/amxmodx/plugins/*", To: "{{ .GameDir }}/addons/amxmodx/plugins/"}}
+	bc.TargetGame = "cstrike"
+	bc.GameDir = "cstrike"
+	if err := runPlan(t, plan, bc, tarPath); err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+
+	want := filepath.Join(targetDir, "cstrike", "addons", "amxmodx", "plugins", "plugin.amxx")
+	if _, err := os.Stat(want); err != nil {
+		t.Fatalf("expected extracted file at %s: %v", want, err)
 	}
 }

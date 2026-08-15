@@ -36,6 +36,51 @@ type Catalog struct {
 	SourceKind string
 }
 
+// Game describes a target game the catalog knows how to install components
+// for. ID is the canonical identifier used by --game and Target.GameID.
+type Game struct {
+	ID   string
+	Name string
+	// Dir is the game directory under the server root ("" falls back to ID).
+	Dir string
+}
+
+// DisplayName returns the human-readable game name, falling back to the id.
+func (g Game) DisplayName() string {
+	if g.Name != "" {
+		return g.Name
+	}
+	return g.ID
+}
+
+// GameDir returns the install directory of the game, defaulting to its id.
+func (g Game) GameDir() string {
+	if g.Dir != "" {
+		return g.Dir
+	}
+	return g.ID
+}
+
+// Target describes the game/platform a caller wants to install for. Empty
+// fields mean "no constraint" (any game / every platform).
+type Target struct {
+	GameID   string
+	Platform string
+}
+
+// ComponentAvailability pairs a component with its compatibility against a
+// target so frontends can render unavailable components as disabled instead
+// of offering components that would fail at install time.
+type ComponentAvailability struct {
+	Component Component
+	// Compatible is false when the component cannot be installed for the
+	// target.
+	Compatible bool
+	// IncompatibilityReason explains why (e.g. "Counter-Strike 1.6 only");
+	// empty when the component is compatible.
+	IncompatibilityReason string
+}
+
 // Source is one downloadable archive of a component (per OS and/or variant).
 type Source struct {
 	Kind         string
@@ -60,9 +105,14 @@ type Asset struct {
 
 // PlanRequest requests the resolved download/install plan for the component
 // IDs given, filtered by TargetOS ("linux", "win32" or empty for every OS).
+// PlanRequest requests an explicit install plan for the given component IDs.
+// TargetOS and TargetGame are optional constraints; when set, components that
+// are not compatible with the target are rejected (ErrIncompatibleTarget)
+// instead of being resolved.
 type PlanRequest struct {
 	ComponentIDs []string
 	TargetOS     string
+	TargetGame   string
 }
 
 // Plan is an immutable description of everything a run will download and
@@ -98,13 +148,16 @@ type SourceFailure struct {
 }
 
 // InstallRequest requests a full download+install run for the component IDs
-// given. PreserveArchives keeps downloaded archives after installation;
-// OutputPath overrides the runtime staging root (archives are saved there and
-// installed files are materialized under its dist/ subdirectory). Empty
-// OutputPath selects the service's default output directory.
+// given. TargetOS and TargetGame are optional constraints; when set,
+// incompatible components are rejected up front (ErrIncompatibleTarget).
+// PreserveArchives keeps downloaded archives after installation; OutputPath
+// overrides the runtime staging root (archives are saved there and installed
+// files are materialized under its dist/ subdirectory). Empty OutputPath
+// selects the service's default output directory.
 type InstallRequest struct {
 	ComponentIDs     []string
 	TargetOS         string
+	TargetGame       string
 	PreserveArchives bool
 	OutputPath       string
 }
@@ -161,6 +214,10 @@ func fromCatalog(c entity.Catalog) Catalog {
 		Source:      c.Source,
 		SourceKind:  string(c.SourceKind),
 	}
+}
+
+func fromGame(g entity.Game) Game {
+	return Game{ID: g.ID, Name: g.Name, Dir: g.Dir}
 }
 
 func fromSource(s entity.ComponentSource) Source {

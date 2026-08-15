@@ -12,8 +12,12 @@ const DefaultOutputDir = "./rehlds_output"
 
 // Command triggers parallel download of selected components.
 type Command struct {
-	Components       []entity.Component
-	TargetOS         entity.OS
+	Components []entity.Component
+	TargetOS   entity.OS
+	// TargetGame is the target game of the run. Its GameDir drives the
+	// {{ .GameDir }} install template variable; an empty value falls back to
+	// the per-component games declaration (legacy behavior).
+	TargetGame       entity.Game
 	Reporter         port.ProgressReporter
 	PreserveArchives bool
 	// OutputDir is the runtime-owned staging root (archives are saved here and

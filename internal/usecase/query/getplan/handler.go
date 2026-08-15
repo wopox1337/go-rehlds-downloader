@@ -39,11 +39,21 @@ func (h *Handler) Handle(ctx context.Context, q Query) (entity.DownloadPlan, err
 		plan.Components[i].Component = comp
 	}
 
+	target := entity.Target{Game: q.TargetGame, Platform: q.TargetOS}
+	gameNames := entity.GameNames([]entity.Game{q.TargetGame})
+
 	g, gctx := errgroup.WithContext(ctx)
 	for i := range plan.Components {
 		idx := i
 		g.Go(func() error {
 			cp := &plan.Components[idx]
+			if !cp.Component.CompatibleWithTarget(target) {
+				reason := cp.Component.IncompatibleReason(target, gameNames)
+				err := fmt.Errorf("%w: %s (%s)", entity.ErrIncompatibleTarget, cp.Component.ID, reason)
+				slog.Error("component is not compatible with the target", "component", cp.Component.ID, "target", target.Describe(), "reason", reason)
+				cp.Err = err
+				return nil
+			}
 			sources := cp.Component.ActiveSources(q.TargetOS)
 			if len(sources) == 0 {
 				err := fmt.Errorf("%w: %s (%s)", entity.ErrNoActiveSources, cp.Component.ID, displayOS(q.TargetOS))

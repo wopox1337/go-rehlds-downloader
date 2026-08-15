@@ -185,9 +185,16 @@ func plural(word string, count int) string {
 	return word + "s"
 }
 
-func displayDownloadTarget(targetOS entity.OS) string {
-	if targetOS == "" {
-		return "all platforms"
+func displayDownloadTarget(target entity.Target) string {
+	parts := make([]string, 0, 2)
+	if target.HasGame() {
+		parts = append(parts, target.Game.DisplayName())
 	}
-	return strings.ToUpper(string(targetOS))
+	if target.HasPlatform() {
+		parts = append(parts, strings.ToUpper(string(target.Platform)))
+	}
+	if len(parts) == 0 {
+		return "all games, all platforms"
+	}
+	return strings.Join(parts, " · ")
 }

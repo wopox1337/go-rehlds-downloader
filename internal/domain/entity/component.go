@@ -146,6 +146,69 @@ func (c Component) EffectiveOS(currentOS OS) OS {
 	return c.SupportedOS[0]
 }
 
+// CompatibleWithGame reports whether the component supports the given game. A
+// component with an empty games declaration is compatible with every game.
+func (c Component) CompatibleWithGame(gameID string) bool {
+	if gameID == "" || len(c.Games) == 0 {
+		return true
+	}
+	for _, g := range c.Games {
+		if g == gameID {
+			return true
+		}
+	}
+	return false
+}
+
+// CompatibleWithPlatform reports whether the component supports the given
+// platform (OS). A component with an empty supported_os declaration is
+// compatible with every platform.
+func (c Component) CompatibleWithPlatform(os OS) bool {
+	if os == "" || len(c.SupportedOS) == 0 {
+		return true
+	}
+	for _, s := range c.SupportedOS {
+		if s == os {
+			return true
+		}
+	}
+	return false
+}
+
+// CompatibleWithTarget reports whether the component can be installed for the
+// target game/platform. Compatibility is evaluated before resolution so
+// incompatible components can be excluded or disabled ahead of selection.
+func (c Component) CompatibleWithTarget(t Target) bool {
+	return c.CompatibleWithGame(t.Game.ID) && c.CompatibleWithPlatform(t.Platform)
+}
+
+// IncompatibleReason returns a short human-readable reason why the component
+// cannot be installed for the target, or an empty string when it is
+// compatible. Game ids are looked up in gameNames (id → display name) and fall
+// back to the raw id. Examples: "Counter-Strike 1.6 only", "linux only",
+// "Counter-Strike 1.6, linux only".
+func (c Component) IncompatibleReason(t Target, gameNames map[string]string) string {
+	if c.CompatibleWithTarget(t) {
+		return ""
+	}
+	var parts []string
+	if !c.CompatibleWithGame(t.Game.ID) {
+		names := make([]string, 0, len(c.Games))
+		for _, id := range c.Games {
+			if name, ok := gameNames[id]; ok {
+				names = append(names, name)
+			} else {
+				names = append(names, id)
+			}
+		}
+		parts = append(parts, strings.Join(names, ", ")+" only")
+	}
+	if !c.CompatibleWithPlatform(t.Platform) {
+		parts = append(parts, string(t.Platform)+" only")
+	}
+	return strings.Join(parts, ", ")
+}
+
 // BuildContext holds information about the target build/install environment used when applying
 // install mappings and config patches.
 type BuildContext struct {

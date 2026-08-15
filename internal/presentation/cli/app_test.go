@@ -95,12 +95,41 @@ func TestParseTargetOS(t *testing.T) {
 	}
 }
 
+func TestParseTargetGame(t *testing.T) {
+	games := []entity.Game{
+		{ID: "cstrike", Name: "Counter-Strike 1.6"},
+		{ID: "valve", Name: "Half-Life", Dir: "valve"},
+	}
+	cases := []struct {
+		raw     string
+		want    string
+		wantErr bool
+	}{
+		{"", "", false},
+		{"  ", "", false},
+		{"cstrike", "cstrike", false},
+		{"valve", "valve", false},
+		{"quake", "", true},
+	}
+	for _, tc := range cases {
+		got, err := parseTargetGame(tc.raw, games)
+		if (err != nil) != tc.wantErr {
+			t.Errorf("parseTargetGame(%q) error = %v, wantErr %v", tc.raw, err, tc.wantErr)
+			continue
+		}
+		if err == nil && got.ID != tc.want {
+			t.Errorf("parseTargetGame(%q).ID = %q, want %q", tc.raw, got.ID, tc.want)
+		}
+	}
+}
+
 func TestNewRootCommandFlags(t *testing.T) {
 	cmd := NewRootCommand(func(*cobra.Command, []string) int { return 0 })
 	if err := cmd.Flags().Parse([]string{
 		"--all",
 		"--component", "rehlds,reapi",
 		"--os", "linux",
+		"--game", "cstrike",
 		"--output", "/tmp/out",
 		"--preserve-archives",
 		"--export-components",
@@ -128,6 +157,7 @@ func TestNewRootCommandFlags(t *testing.T) {
 	wantString := map[string]string{
 		"component":  "rehlds,reapi",
 		"os":         "linux",
+		"game":       "cstrike",
 		"output":     "/tmp/out",
 		"rate-limit": "500k",
 		"log-level":  "debug",
@@ -362,6 +392,98 @@ func TestRunList(t *testing.T) {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("--list output missing %q:\n%s", want, buf.String())
 		}
+	}
+}
+
+func TestRunListWithGameFilter(t *testing.T) {
+	application, err := app.New(app.Options{})
+	if err != nil {
+		t.Fatalf("app.New: %v", err)
+	}
+
+	var code int
+	cmd := NewRootCommand(func(c *cobra.Command, _ []string) int {
+		code = Run(context.Background(), application, c)
+		return code
+	})
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+	cmd.SetArgs([]string{"--list", "--game", "valve"})
+
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if code != 0 {
+		t.Errorf("--list exit code = %d, want 0", code)
+	}
+	// amxmodx declares valve support and survives the filter; the cstrike-only
+	// components (rehlds, reapi, ...) are hidden from the table (their names
+	// still appear in the hint line, so assert on the table cells).
+	if !strings.Contains(buf.String(), "AMX Mod X") {
+		t.Errorf("--list --game valve missing amxmodx:\n%s", buf.String())
+	}
+	for _, hidden := range []string{"ReHLDS", "ReAPI", "ReGameDLL", "Metamod-R", "ReUnion", "ReSemiclip", "ReChecker"} {
+		if strings.Contains(buf.String(), hidden) {
+			t.Errorf("--list --game valve must not show %q:\n%s", hidden, buf.String())
+		}
+	}
+}
+
+func TestRunRejectsUnknownGame(t *testing.T) {
+	application, err := app.New(app.Options{})
+	if err != nil {
+		t.Fatalf("app.New: %v", err)
+	}
+
+	var code int
+	cmd := NewRootCommand(func(c *cobra.Command, _ []string) int {
+		code = Run(context.Background(), application, c)
+		return code
+	})
+	var errBuf bytes.Buffer
+	cmd.SetErr(&errBuf)
+	cmd.SetArgs([]string{"--all", "--game", "quake"})
+
+	err = cmd.Execute()
+	var exitErr *ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("expected ExitError, got %v", err)
+	}
+	if exitErr.Code != 2 {
+		t.Errorf("exit code = %d, want 2", exitErr.Code)
+	}
+	if !strings.Contains(errBuf.String(), "unknown game") {
+		t.Errorf("stderr missing unknown game message: %q", errBuf.String())
+	}
+}
+
+func TestRunRejectsIncompatibleComponentForGame(t *testing.T) {
+	application, err := app.New(app.Options{})
+	if err != nil {
+		t.Fatalf("app.New: %v", err)
+	}
+
+	var code int
+	cmd := NewRootCommand(func(c *cobra.Command, _ []string) int {
+		code = Run(context.Background(), application, c)
+		return code
+	})
+	var errBuf bytes.Buffer
+	cmd.SetErr(&errBuf)
+	// rehlds declares games: [cstrike] only, so an explicit Half-Life request
+	// must fail before any download.
+	cmd.SetArgs([]string{"--component", "rehlds", "--game", "valve"})
+
+	err = cmd.Execute()
+	var exitErr *ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("expected ExitError, got %v", err)
+	}
+	if exitErr.Code != 1 {
+		t.Errorf("exit code = %d, want 1", exitErr.Code)
+	}
+	if !strings.Contains(errBuf.String(), "does not support game") {
+		t.Errorf("stderr missing incompatibility message: %q", errBuf.String())
 	}
 }
 

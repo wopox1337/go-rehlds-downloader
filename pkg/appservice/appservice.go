@@ -113,6 +113,51 @@ func (s *Service) ListCatalogs(ctx context.Context) ([]Catalog, error) {
 	return out, nil
 }
 
+// ListGames returns the target games the catalog knows how to install for, in
+// declaration order. The returned Game.ID values are what PlanRequest/
+// InstallRequest.TargetGame and Target.GameID accept.
+func (s *Service) ListGames(ctx context.Context) ([]Game, error) {
+	games := s.application.Catalog.Games()
+	slog.Debug("appservice: listing games", "count", len(games))
+	out := make([]Game, 0, len(games))
+	for _, g := range games {
+		out = append(out, fromGame(g))
+	}
+	return out, nil
+}
+
+// ListComponentsForTarget returns every component of the catalog paired with
+// its compatibility against a target, so frontends can render unavailable
+// components as disabled instead of silently skipping them. When Target is
+// empty every component is compatible.
+func (s *Service) ListComponentsForTarget(ctx context.Context, t Target) ([]ComponentAvailability, error) {
+	targetGame, err := s.normalizeTargetGame(t.GameID)
+	if err != nil {
+		return nil, err
+	}
+	targetOS, err := normalizeTargetOS(t.Platform)
+	if err != nil {
+		return nil, err
+	}
+	target := entity.Target{Game: targetGame, Platform: targetOS}
+	gameNames := entity.GameNames([]entity.Game{targetGame})
+	components := s.application.Catalog.Handle(listcomponents.Query{})
+	slog.Debug("appservice: listing component availability", "count", len(components), "target", target.Describe())
+	out := make([]ComponentAvailability, 0, len(components))
+	for _, c := range components {
+		avail := ComponentAvailability{
+			Component: fromComponent(c),
+			Compatible: true,
+		}
+		if !c.CompatibleWithTarget(target) {
+			avail.Compatible = false
+			avail.IncompatibilityReason = c.IncompatibleReason(target, gameNames)
+		}
+		out = append(out, avail)
+	}
+	return out, nil
+}
+
 // GetRelease resolves the latest release of one component source so a caller
 // can preview versions before planning or installing. Source optionally pins
 // the exact source to resolve; otherwise the source matching TargetOS (or the
@@ -147,10 +192,15 @@ func (s *Service) GetRelease(ctx context.Context, req GetReleaseRequest) (Releas
 // Plan resolves releases and selects artifacts for the requested components,
 // producing the immutable plan that an Install run would execute. It makes
 // network calls but never touches the filesystem, so it can feed dry-run and
-// preview flows.
+// preview flows. A component that is not compatible with the request target
+// (TargetOS/TargetGame) is rejected with ErrIncompatibleTarget.
 func (s *Service) Plan(ctx context.Context, req PlanRequest) (Plan, error) {
 	if len(req.ComponentIDs) == 0 {
 		return Plan{}, ErrNoComponents
+	}
+	targetGame, err := s.normalizeTargetGame(req.TargetGame)
+	if err != nil {
+		return Plan{}, err
 	}
 	targetOS, err := normalizeTargetOS(req.TargetOS)
 	if err != nil {
@@ -160,7 +210,10 @@ func (s *Service) Plan(ctx context.Context, req PlanRequest) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	plan, err := s.application.Plan.Handle(ctx, getplan.Query{Components: components, TargetOS: targetOS})
+	if err := validateTargetCompatibility(components, entity.Target{Game: targetGame, Platform: targetOS}); err != nil {
+		return Plan{}, err
+	}
+	plan, err := s.application.Plan.Handle(ctx, getplan.Query{Components: components, TargetOS: targetOS, TargetGame: targetGame})
 	if err != nil {
 		return Plan{}, err
 	}
@@ -170,10 +223,16 @@ func (s *Service) Plan(ctx context.Context, req PlanRequest) (Plan, error) {
 // Install runs the full download+install pipeline for the requested components
 // and reports progress through reporter. Cancelling ctx stops in-flight
 // downloads and aborts installation. Per-component/archive failures are
-// reported in the returned InstallResult (see InstallResult.Err).
+// reported in the returned InstallResult (see InstallResult.Err). A component
+// that is not compatible with the request target (TargetOS/TargetGame) is
+// rejected up front with ErrIncompatibleTarget.
 func (s *Service) Install(ctx context.Context, req InstallRequest, reporter ProgressReporter) (InstallResult, error) {
 	if len(req.ComponentIDs) == 0 {
 		return InstallResult{}, ErrNoComponents
+	}
+	targetGame, err := s.normalizeTargetGame(req.TargetGame)
+	if err != nil {
+		return InstallResult{}, err
 	}
 	targetOS, err := normalizeTargetOS(req.TargetOS)
 	if err != nil {
@@ -183,9 +242,13 @@ func (s *Service) Install(ctx context.Context, req InstallRequest, reporter Prog
 	if err != nil {
 		return InstallResult{}, err
 	}
+	if err := validateTargetCompatibility(components, entity.Target{Game: targetGame, Platform: targetOS}); err != nil {
+		return InstallResult{}, err
+	}
 	results, err := s.application.Download.Handle(ctx, download.Command{
 		Components:       components,
 		TargetOS:         targetOS,
+		TargetGame:       targetGame,
 		Reporter:         wrapReporter(reporter),
 		PreserveArchives: req.PreserveArchives,
 		OutputDir:        req.OutputPath,
@@ -247,6 +310,35 @@ func normalizeTargetOS(raw string) (entity.OS, error) {
 	default:
 		return "", fmt.Errorf("%w: %q (use linux, win32 or leave empty for every OS)", ErrInvalidTargetOS, raw)
 	}
+}
+
+// normalizeTargetGame resolves a raw game id to its catalog entry. An empty
+// value means "no game constraint". Unknown ids fail with ErrUnknownGame so
+// callers can discover the valid ids via ListGames.
+func (s *Service) normalizeTargetGame(raw string) (entity.Game, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return entity.Game{}, nil
+	}
+	for _, g := range s.application.Catalog.Games() {
+		if g.ID == raw {
+			return g, nil
+		}
+	}
+	return entity.Game{}, fmt.Errorf("%w: %q (see ListGames for the known ids)", ErrUnknownGame, raw)
+}
+
+// validateTargetCompatibility rejects components that cannot be installed for
+// the given target. It is the up-front guard behind ErrIncompatibleTarget:
+// requesting an unavailable component is a request error, not a runtime one.
+func validateTargetCompatibility(components []entity.Component, target entity.Target) error {
+	gameNames := entity.GameNames([]entity.Game{target.Game})
+	for _, c := range components {
+		if !c.CompatibleWithTarget(target) {
+			return fmt.Errorf("%w: %s (%s)", entity.ErrIncompatibleTarget, c.ID, c.IncompatibleReason(target, gameNames))
+		}
+	}
+	return nil
 }
 
 // wrapReporter adapts the public ProgressReporter to the internal

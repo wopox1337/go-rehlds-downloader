@@ -52,7 +52,10 @@ for example, is a single component whose `sources:` list carries `base` and
 `cstrike` variants for both linux and win32. By default the tool downloads
 **every active source of every OS** (so you get both linux and win32 archives);
 you can restrict a run to one OS with `--os linux` / `--os win32` (CLI) or the
-OS selection step (TUI).
+OS selection step (TUI), and to one target game with `--game cstrike` /
+`--game valve` (CLI). A component that does not support the selected target is
+skipped from `--all` runs and rejected with a clear error when named
+explicitly.
 
 ## Features
 
@@ -154,6 +157,9 @@ cannot be changed inside the TUI (use the CLI `--output` flag).
 # Download everything for Linux only
 ./bin/go-rehlds-downloader --all --os linux
 
+# Download everything for Counter-Strike 1.6 on Linux
+./bin/go-rehlds-downloader --all --game cstrike --os linux
+
 # Download selected components (comma-separated ids)
 ./bin/go-rehlds-downloader --component rehlds,reapi,metamod_r
 
@@ -167,6 +173,14 @@ cannot be changed inside the TUI (use the CLI `--output` flag).
 **Target OS** (`--os`): `linux`, `win32`, or empty for **every OS** (the
 default). With `--all` and no `--os` every OS source of every component is
 resolved and downloaded; components that only ship for one OS are unaffected.
+
+**Target game** (`--game`): restricts the run to the components that support
+the selected game, e.g. `--game cstrike` or `--game valve`. With `--all` only
+compatible components are selected; when a component is named explicitly with
+`--component` and does not support the target game, the run is rejected before
+any download (`error: component not compatible with the target`). `--list
+--game valve` shows only the components available for that game. Leave `--game`
+empty for "any game" (backward compatible default).
 
 During a CLI download, one live status line shows the current archive and its
 transfer size. When it finishes, a compact colourised summary lists installed
@@ -270,9 +284,12 @@ Fields:
   GitHub release, e.g. `*bin*.zip` or `*{{ .OS }}*.zip` (the `{{ .OS }}`
   variable is filled from the source's `os`, falling back to the run's target
   OS). When absent, the first `.zip`/`.tar.gz` asset of the release is used;
-- `download_path` — folder where the archive is saved;
+- `download_path` — **rejected** with a migration error; the staging directory
+  is runtime configuration (see below);
 - `supported_os` — which OSes the component supports;
-- `games` — target game dirs (e.g. `cstrike`);
+- `games` — the game ids the component installs for (e.g. `cstrike`). This
+  drives target-game compatibility (`--game`, the API's `TargetGame`) and, in
+  legacy mode without a games registry, the `{{ .GameDir }}` template;
 - `install_plan` — the declarative steps that assemble the archive into the
   output directory's `dist/` subfolder and patch config files after install.
   Each step is an operation with `op` (`extract`, `create_dir`, `copy`,
@@ -289,6 +306,37 @@ CLI `--output` flag or the appservice `OutputPath`) and installed files are
 materialized under its `dist/` subdirectory. The legacy per-component
 `download_path` key is rejected with a migration error pointing at the runtime
 option.
+
+### The games registry
+
+A catalog may declare a top-level `games:` block that fixes the set of target
+games the catalog knows how to install for, and gives them human-readable
+names and install directories:
+
+```yaml
+catalog:
+  id: mymod
+  name: My Mod
+games:
+  - { id: cstrike, name: Counter-Strike 1.6 }
+  - { id: valve, name: Half-Life, dir: valve }
+components:
+  - id: mymod_mod
+    name: My Mod
+    games: [cstrike, valve]
+    sources:
+      - { kind: http, url: https://example.org/mymod.zip }
+```
+
+Each entry has an `id` (canonical, used by `--game` and the API), an optional
+`name` (display name) and an optional `dir` (game directory under the server
+root; defaults to the id). A catalog that declares a games registry becomes a
+strict compatibility contract: a component referencing an undeclared game id is
+rejected at load time (`component ... references game ... which is not
+declared`). Duplicate or empty game ids are also rejected. A catalog **without**
+a games block keeps the legacy free-form behavior: any component game id is
+accepted and derived on the fly into the effective game list, so existing
+catalogs keep working unchanged.
 
 Example of a multi-source component:
 
@@ -410,6 +458,7 @@ the raw file path) over a mutable branch URL so installations stay reproducible.
 | `--component ids` | Comma-separated component ids |
 | `--catalog source` | Load an additional component catalog: a local YAML path or HTTPS URL (repeatable). Secondary catalogs qualify their component ids as `catalogID:componentID` |
 | `--os os` | Target OS: `linux`, `win32` (empty = every OS) |
+| `--game game` | Target game (e.g. `cstrike`, `valve`); restricts the run to compatible components |
 | `--output path` | Override the download directory |
 | `--list` | List available components |
 | `--export-components` | Export the embedded `components.yaml` beside the binary and exit |
@@ -707,6 +756,14 @@ with `go run ./examples/embed`.
 - **`ListComponents(ctx)`** returns the catalog as structured `Component`
   values (plain strings/slices — no internal imports required). Components from
   secondary catalogs carry their qualified ids and `CatalogID`.
+- **`ListGames(ctx)`** returns the catalog's target games (`Game{ID, Name,
+  Dir}`) in declaration order — the ids accepted by `TargetGame` /
+  `Target.GameID`.
+- **`ListComponentsForTarget(ctx, Target)`** pairs every catalog component with
+  its compatibility against a game/platform target
+  (`ComponentAvailability{Component, Compatible, IncompatibilityReason}`), so
+  frontends can render unavailable components as disabled instead of offering
+  components that would fail at install time.
 - **`ListCatalogs(ctx)`** returns the composed source catalogs in composition
   order (primary first) as `Catalog` provenance metadata (`ID`, `Name`,
   `Version`, `Description`, `Source`, `SourceKind`).
@@ -714,10 +771,13 @@ with `go run ./examples/embed`.
   component source for version previews.
 - **`Plan(ctx, PlanRequest)`** resolves releases and selects artifacts into an
   immutable `Plan` without touching the filesystem — the dry-run/preview step.
+  `PlanRequest.TargetGame` and `.TargetOS` are optional constraints;
+  incompatible components are rejected with `ErrIncompatibleTarget`.
 - **`Install(ctx, InstallRequest, ProgressReporter)`** runs download + install
   and returns a structured `InstallResult` (per-component/per-archive results
   with their own errors). `InstallRequest.OutputPath` overrides the staging
-  directory, `PreserveArchives` keeps archives after installation.
+  directory, `PreserveArchives` keeps archives after installation, and
+  `TargetGame`/`TargetOS` constrain the run like `Plan`.
 - **Cancellation:** every method takes `context.Context`; cancelling it stops
   in-flight downloads and aborts installation.
 - **Progress:** the `ProgressReporter` callback receives `ProgressEvent{SourceID,
@@ -726,7 +786,8 @@ with `go run ./examples/embed`.
 - **Typed errors:** failures can be classified with `errors.Is` against
   `appservice.ErrNoComponents`, `appservice.ErrComponentNotFound`,
   `appservice.ErrNoActiveSources`, `appservice.ErrNoBinaryAsset`,
-  `appservice.ErrInvalidTargetOS` and the catalog sentinels
+  `appservice.ErrInvalidTargetOS`, `appservice.ErrUnknownGame`,
+  `appservice.ErrIncompatibleTarget` and the catalog sentinels
   `appservice.ErrInvalidCatalog`, `appservice.ErrRemoteCatalogFetch`,
   `appservice.ErrUnsupportedCatalogScheme`, `appservice.ErrMissingCatalogID`,
   `appservice.ErrDuplicateCatalogID`, `appservice.ErrDuplicateComponentID`,

@@ -42,6 +42,11 @@ type Catalog struct {
 	Source string
 	// SourceKind classifies the origin (embedded/local/remote).
 	SourceKind CatalogSourceKind
+	// Games are the games this catalog targets, in declaration order. They
+	// give the catalog's components declarative compatibility metadata; when a
+	// catalog declares no games block, games are derived from the components'
+	// own games declarations (see ComposeGames).
+	Games []Game
 	// Components are the catalog entries in declaration order.
 	Components []Component
 }

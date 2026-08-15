@@ -39,6 +39,7 @@ Environment:
   RATE_LIMIT     download rate limit in bytes/s (default: unlimited)`,
 		Example: `  go-rehlds-downloader --all
   go-rehlds-downloader --all --os linux
+  go-rehlds-downloader --all --game cstrike --os linux
   go-rehlds-downloader --component rehlds,reapi --output ./server
   go-rehlds-downloader --list`,
 		// Errors are reported by the callbacks below (or by the CLI run
@@ -58,6 +59,7 @@ Environment:
 	flags.BoolP("all", "a", false, "download all components")
 	flags.StringP("component", "c", "", "comma-separated component ids (e.g. rehlds,reapi)")
 	flags.StringP("os", "O", "", `target OS: linux, win32 ("windows" also accepted); empty = every OS`)
+	flags.StringP("game", "g", "", "target game (e.g. cstrike, valve); restricts components to those compatible with the game")
 	flags.StringP("output", "o", "", "override download directory")
 	flags.BoolP("list", "l", false, "list available components")
 	flags.Bool("export-components", false, "export embedded components.yaml next to the binary and exit")
@@ -133,17 +135,11 @@ func Run(ctx context.Context, application *app.Application, cmd *cobra.Command) 
 	all, _ := cmd.Flags().GetBool("all")
 	componentsFlag, _ := cmd.Flags().GetString("component")
 	targetOSFlag, _ := cmd.Flags().GetString("os")
+	targetGameFlag, _ := cmd.Flags().GetString("game")
 	output, _ := cmd.Flags().GetString("output")
 	list, _ := cmd.Flags().GetBool("list")
 	preserveArchives, _ := cmd.Flags().GetBool("preserve-archives")
 	logLevel, _ := cmd.Flags().GetString("log-level")
-
-	if list {
-		components := application.Catalog.Handle(listcomponents.Query{})
-		slog.Info("listing components", "count", len(components))
-		printComponents(out, cmd.Root().Name(), components)
-		return 0
-	}
 
 	targetOS, err := parseTargetOS(targetOSFlag)
 	if err != nil {
@@ -151,8 +147,21 @@ func Run(ctx context.Context, application *app.Application, cmd *cobra.Command) 
 		fmt.Fprintf(errOut, "error: %v\n", err)
 		return 2
 	}
+	targetGame, err := parseTargetGame(targetGameFlag, application.Catalog.Games())
+	if err != nil {
+		slog.Error("invalid target game", "error", err)
+		fmt.Fprintf(errOut, "error: %v\n", err)
+		return 2
+	}
 
-	selected, err := resolveComponents(application, all, componentsFlag)
+	if list {
+		components := application.Catalog.Handle(listcomponents.Query{TargetGame: targetGame.ID, TargetOS: targetOS})
+		slog.Info("listing components", "count", len(components), "target", target(targetOS, targetGame).Describe())
+		printComponents(out, cmd.Root().Name(), components)
+		return 0
+	}
+
+	selected, err := resolveComponents(application, all, componentsFlag, targetGame.ID)
 	if err != nil {
 		slog.Error("resolve components failed", "error", err)
 		fmt.Fprintf(errOut, "error: %v\n", err)
@@ -174,15 +183,16 @@ func Run(ctx context.Context, application *app.Application, cmd *cobra.Command) 
 	if osLog == "" {
 		osLog = "all"
 	}
-	slog.Info("starting download run", "components", strings.Join(ids, ","), "target_os", osLog)
+	slog.Info("starting download run", "components", strings.Join(ids, ","), "target_os", osLog, "target_game", targetGame.ID)
 
 	progress := newProgressRenderer(errOut, selected, targetOS)
-	fmt.Fprintf(errOut, "%s %d %s · %s\n", downloadTitleStyle.Render("Preparing"), progress.total, plural("archive", progress.total), displayDownloadTarget(targetOS))
+	fmt.Fprintf(errOut, "%s %d %s · %s\n", downloadTitleStyle.Render("Preparing"), progress.total, plural("archive", progress.total), displayDownloadTarget(target(targetOS, targetGame)))
 
 	start := time.Now()
 	results, err := application.Download.Handle(ctx, download.Command{
 		Components:       selected,
 		TargetOS:         targetOS,
+		TargetGame:       targetGame,
 		Reporter:         progress.Report,
 		PreserveArchives: preserveArchives,
 		OutputDir:        outputDir,
@@ -235,18 +245,40 @@ func parseTargetOS(raw string) (entity.OS, error) {
 	}
 }
 
-func resolveComponents(application *app.Application, all bool, componentsFlag string) ([]entity.Component, error) {
-	catalog := application.Catalog.Handle(listcomponents.Query{})
+// parseTargetGame validates the --game flag value against the catalog's game
+// registry. An empty value means "any game". Unknown ids fail so typos are
+// caught before a run instead of silently installing for nothing.
+func parseTargetGame(raw string, games []entity.Game) (entity.Game, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return entity.Game{}, nil
+	}
+	for _, g := range games {
+		if g.ID == raw {
+			return g, nil
+		}
+	}
+	return entity.Game{}, fmt.Errorf("unknown game %q (use --list --game to see the ids, or leave empty for any game)", raw)
+}
+
+// target builds the run target for compatibility filtering and display.
+func target(targetOS entity.OS, targetGame entity.Game) entity.Target {
+	return entity.Target{Game: targetGame, Platform: targetOS}
+}
+
+func resolveComponents(application *app.Application, all bool, componentsFlag, targetGame string) ([]entity.Component, error) {
+	full := application.Catalog.Handle(listcomponents.Query{})
 
 	if all {
-		return catalog, nil
+		// --all + --game: only the components that support the game.
+		return application.Catalog.Handle(listcomponents.Query{TargetGame: targetGame}), nil
 	}
 
 	if componentsFlag != "" {
 		ids := strings.Split(componentsFlag, ",")
 		selected := make([]entity.Component, 0, len(ids))
-		known := make(map[string]entity.Component, len(catalog))
-		for _, c := range catalog {
+		known := make(map[string]entity.Component, len(full))
+		for _, c := range full {
 			known[c.ID] = c
 		}
 
@@ -258,6 +290,9 @@ func resolveComponents(application *app.Application, all bool, componentsFlag st
 			comp, ok := known[id]
 			if !ok {
 				return nil, fmt.Errorf("unknown component %q (use --list to see ids)", id)
+			}
+			if targetGame != "" && !comp.CompatibleWithGame(targetGame) {
+				return nil, fmt.Errorf("%w: component %q does not support game %q", entity.ErrIncompatibleTarget, id, targetGame)
 			}
 			selected = append(selected, comp)
 		}

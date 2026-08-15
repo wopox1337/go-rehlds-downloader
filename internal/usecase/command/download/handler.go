@@ -48,8 +48,10 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 
 	results := planToResults(plan)
 
-	// Phase 1: download every artifact concurrently.
-	g, ctx := errgroup.WithContext(ctx)
+	// Phase 1: download every artifact concurrently. The errgroup cancels the
+	// derived context when Wait returns, so the install phase below must keep
+	// using the original ctx.
+	g, gctx := errgroup.WithContext(ctx)
 	for i := range results {
 		idx := i
 		g.Go(func() error {
@@ -58,7 +60,7 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 				if ar.Err != nil {
 					continue
 				}
-				if err := h.downloadArtifact(ctx, results[idx].Component, ar, cmd.Reporter); err != nil {
+				if err := h.downloadArtifact(gctx, results[idx].Component, ar, cmd.Reporter); err != nil {
 					slog.Error("download failed", "component", results[idx].Component.ID, "source", ar.Source.Label(), "asset", ar.Artifact.Name, "error", err)
 					ar.Err = err
 					results[idx].Err = err

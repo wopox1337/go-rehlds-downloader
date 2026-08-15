@@ -75,8 +75,19 @@ func (f *fakeInstaller) Install(ctx context.Context, plan entity.InstallPlan, ic
 	return f.err
 }
 
-func TestHandler_Handle_Success(t *testing.T) {
-	rel := entity.Release{TagName: "v1.0.0", Assets: []entity.Asset{{Name: "comp-1.0.zip", Size: 123, BrowserDownloadURL: "http://example.com/comp-1.0.zip"}}}
+// cancelAwareInstaller fails the install if the context handed to it is
+// already canceled. errgroup.WithContext cancels its derived context when
+// Wait returns, so the install phase must keep using the original ctx.
+type cancelAwareInstaller struct{}
+
+func (cancelAwareInstaller) Install(ctx context.Context, _ entity.InstallPlan, _ entity.InstallContext) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("install context must stay live after downloads: %w", err)
+	}
+	return nil
+}
+
+func TestHandler_Handle_Success(t *testing.T) {	rel := entity.Release{TagName: "v1.0.0", Assets: []entity.Asset{{Name: "comp-1.0.zip", Size: 123, BrowserDownloadURL: "http://example.com/comp-1.0.zip"}}}
 	repo := &fakeReleaseRepo{release: rel}
 	getRelHandler := getrelease.NewHandler(repo)
 	storage := &fakeStorage{savedPath: "./tmp/comp-1.0.zip"}
@@ -109,6 +120,24 @@ func TestHandler_Handle_Success(t *testing.T) {
 	}
 	if !ins.called {
 		t.Fatalf("installer was not called")
+	}
+}
+
+func TestHandler_Handle_InstallPhaseUsesLiveContext(t *testing.T) {
+	rel := entity.Release{TagName: "v1.0.0", Assets: []entity.Asset{{Name: "comp-1.0.zip", Size: 123, BrowserDownloadURL: "http://example.com/comp-1.0.zip"}}}
+	h := NewHandler(
+		getplan.NewHandler(getrelease.NewHandler(&fakeReleaseRepo{release: rel})),
+		&fakeStorage{savedPath: "./tmp/comp-1.0.zip"},
+		cancelAwareInstaller{},
+	)
+	comp := entity.Component{ID: "comp", Name: "Comp", Sources: []entity.ComponentSource{{URL: "https://example.com/comp"}}, DownloadPath: "./out", Games: []string{"cstrike"}, SupportedOS: []entity.OS{"linux"}}
+
+	results, err := h.Handle(context.Background(), Command{Components: []entity.Component{comp}})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(results) != 1 || results[0].Err != nil {
+		t.Fatalf("install must run with a live context, got %+v", results[0])
 	}
 }
 

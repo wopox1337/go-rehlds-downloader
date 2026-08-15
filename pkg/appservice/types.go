@@ -17,9 +17,33 @@ type Component struct {
 	Games       []string
 	SupportedOS []string
 	Sources     []Source
+	// Versions are the declared version-specific metadata of the component.
+	// nil keeps the legacy latest-only behavior (the component resolves its
+	// latest release and carries no version metadata).
+	Versions []Version
 	// CatalogID is the namespace of the catalog that contributed this
 	// component (empty for the primary catalog).
 	CatalogID string
+}
+
+// Version is one supported version of a component as declared in the catalog.
+// It is metadata only — constraints and resolution happen in a later layer.
+type Version struct {
+	// ID is the version identifier used by the release source.
+	ID           string
+	Name         string
+	Dependencies []Dependency
+	// Yanked marks the version as unavailable: it must not be installed.
+	Yanked       bool
+	YankedReason string
+	Description  string
+}
+
+// Dependency is a version-specific dependency declaration: the component a
+// version requires (optionally catalog-qualified) and whether it is optional.
+type Dependency struct {
+	ID       string
+	Optional bool
 }
 
 // Catalog describes one source catalog composed into the effective catalog
@@ -201,6 +225,23 @@ func fromComponent(c entity.Component) Component {
 	}
 	for _, src := range c.Sources {
 		out.Sources = append(out.Sources, fromSource(src))
+	}
+	if len(c.Versions) > 0 {
+		out.Versions = make([]Version, 0, len(c.Versions))
+		for _, v := range c.Versions {
+			deps := make([]Dependency, 0, len(v.Dependencies))
+			for _, d := range v.Dependencies {
+				deps = append(deps, Dependency{ID: d.ID, Optional: d.Optional})
+			}
+			out.Versions = append(out.Versions, Version{
+				ID:           v.Version,
+				Name:         v.Name,
+				Dependencies: deps,
+				Yanked:       v.Yanked,
+				YankedReason: v.YankedReason,
+				Description:  v.Description,
+			})
+		}
 	}
 	return out
 }

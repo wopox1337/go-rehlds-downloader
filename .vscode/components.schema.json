@@ -58,7 +58,42 @@
         "install_plan": {
           "type": "array",
           "items": { "$ref": "#/$defs/installOp" }
+        },
+        "versions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/version" }
         }
+      }
+    },
+    "version": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version"],
+      "properties": {
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": { "type": "string", "minLength": 1 },
+        "dependencies": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/dependency" }
+        },
+        "yanked": { "type": "boolean" },
+        "yanked_reason": { "type": "string", "minLength": 1 },
+        "description": { "type": "string", "minLength": 1 }
+      }
+    },
+    "dependency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "optional": { "type": "boolean" }
       }
     },
     "source": {

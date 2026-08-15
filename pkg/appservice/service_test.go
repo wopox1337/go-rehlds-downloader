@@ -154,6 +154,15 @@ func TestFromComponentMapping(t *testing.T) {
 		}},
 		SupportedOS: []entity.OS{entity.OSLinux, entity.OSWin32},
 		Games:       []string{"cstrike"},
+		Versions: entity.ComponentVersions{{
+			Version: "1.10.0",
+			Name:    "Latest",
+			Dependencies: []entity.ComponentDependency{
+				{ID: "metamod_r"},
+				{ID: "reapi", Optional: true},
+			},
+			Description: "stable line",
+		}},
 	}
 
 	dto := fromComponent(comp)
@@ -165,6 +174,16 @@ func TestFromComponentMapping(t *testing.T) {
 	}
 	if len(dto.Games) != 1 || dto.Games[0] != "cstrike" {
 		t.Errorf("fromComponent Games = %v", dto.Games)
+	}
+	if len(dto.Versions) != 1 {
+		t.Fatalf("fromComponent Versions = %d, want 1", len(dto.Versions))
+	}
+	v := dto.Versions[0]
+	if v.ID != "1.10.0" || v.Name != "Latest" || v.Description != "stable line" {
+		t.Errorf("fromComponent version = %+v", v)
+	}
+	if len(v.Dependencies) != 2 || v.Dependencies[0].ID != "metamod_r" || !v.Dependencies[1].Optional {
+		t.Errorf("fromComponent version dependencies = %+v", v.Dependencies)
 	}
 	if len(dto.Sources) != 1 {
 		t.Fatalf("fromComponent Sources = %d, want 1", len(dto.Sources))

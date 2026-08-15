@@ -62,6 +62,7 @@ Environment:
 	flags.BoolP("list", "l", false, "list available components")
 	flags.Bool("export-components", false, "export embedded components.yaml next to the binary and exit")
 	flags.BoolP("preserve-archives", "p", false, "keep downloaded archive files after installing into dist/")
+	flags.StringArray("catalog", nil, "additional component catalog: local YAML path or https URL (repeatable); its components get catalog-qualified ids (catalog:component)")
 	// The help flag is registered with "-?" as shorthand so cobra does not add
 	// its default "-h, --help" (which would look redundant next to "-?").
 	flags.BoolP("help", "?", false, "help for go-rehlds-downloader")

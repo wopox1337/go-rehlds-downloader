@@ -3,6 +3,8 @@ package appservice
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
@@ -245,5 +247,106 @@ func TestWrapReporter(t *testing.T) {
 
 	if wrapReporter(nil) != nil {
 		t.Error("wrapReporter(nil) must return nil")
+	}
+}
+
+func TestNewWithAdditionalCatalog(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "csdm.yaml")
+	contents := `catalog:
+  id: csdm
+  name: CSDM
+  description: Counter-Strike Deathmatch
+components:
+  - id: csdm_mod
+    name: CSDM
+    sources:
+      - url: https://example.com/csdm.zip
+    download_path: ./csdm_output
+`
+	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+		t.Fatalf("write catalog: %v", err)
+	}
+
+	svc, err := New(Options{Catalogs: []string{path}})
+	if err != nil {
+		t.Fatalf("New with catalog: %v", err)
+	}
+	ctx := context.Background()
+
+	catalogs, err := svc.ListCatalogs(ctx)
+	if err != nil {
+		t.Fatalf("ListCatalogs: %v", err)
+	}
+	if len(catalogs) != 2 {
+		t.Fatalf("catalogs = %d, want 2", len(catalogs))
+	}
+	if catalogs[0].ID != "" || catalogs[0].SourceKind != "embedded" {
+		t.Errorf("primary catalog = %+v, want bare embedded catalog", catalogs[0])
+	}
+	if catalogs[1].ID != "csdm" || catalogs[1].Name != "CSDM" || catalogs[1].SourceKind != "local" {
+		t.Errorf("secondary catalog = %+v", catalogs[1])
+	}
+
+	components, err := svc.ListComponents(ctx)
+	if err != nil {
+		t.Fatalf("ListComponents: %v", err)
+	}
+	var csdm *Component
+	for i := range components {
+		if components[i].ID == "csdm:csdm_mod" {
+			csdm = &components[i]
+		}
+	}
+	if csdm == nil {
+		t.Fatalf("expected qualified component csdm:csdm_mod, got %+v", components)
+	}
+	if csdm.CatalogID != "csdm" {
+		t.Errorf("CatalogID = %q, want csdm", csdm.CatalogID)
+	}
+	// Bare primary ids stay reachable.
+	if _, err := svc.lookupComponents([]string{"rehlds"}); err != nil {
+		t.Errorf("bare primary id lookup: %v", err)
+	}
+	// Qualified secondary ids resolve through the service.
+	if _, err := svc.lookupComponents([]string{"csdm:csdm_mod"}); err != nil {
+		t.Errorf("qualified secondary id lookup: %v", err)
+	}
+}
+
+func TestNewRejectsInvalidCatalog(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bad.yaml")
+	if err := os.WriteFile(path, []byte("components: [not: valid: :::"), 0o644); err != nil {
+		t.Fatalf("write catalog: %v", err)
+	}
+
+	_, err := New(Options{Catalogs: []string{path}})
+	if !errors.Is(err, ErrInvalidCatalog) {
+		t.Fatalf("err = %v, want ErrInvalidCatalog", err)
+	}
+}
+
+func TestNewRejectsSecondaryWithoutID(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "no-id.yaml")
+	contents := `components:
+  - id: csdm_mod
+    name: CSDM
+    sources:
+      - url: https://example.com/csdm.zip
+`
+	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+		t.Fatalf("write catalog: %v", err)
+	}
+
+	_, err := New(Options{Catalogs: []string{path}})
+	if !errors.Is(err, ErrMissingCatalogID) {
+		t.Fatalf("err = %v, want ErrMissingCatalogID", err)
+	}
+}
+
+func TestFromComponentMapsCatalogID(t *testing.T) {
+	comp := entity.Component{ID: "csdm:csdm_mod", Name: "CSDM", CatalogID: "csdm"}
+	dto := fromComponent(comp)
+	if dto.ID != "csdm:csdm_mod" || dto.CatalogID != "csdm" {
+		t.Errorf("fromComponent CatalogID mapping = %+v", dto)
 	}
 }

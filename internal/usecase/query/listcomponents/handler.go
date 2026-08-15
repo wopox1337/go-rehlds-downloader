@@ -23,3 +23,9 @@ func (h *Handler) Handle(_ Query) []entity.Component {
 	slog.Debug("listing components", "count", len(components))
 	return components
 }
+
+// Catalogs returns the source catalogs composed into the effective catalog,
+// in composition order (the primary catalog first).
+func (h *Handler) Catalogs() []entity.Catalog {
+	return h.catalog.Catalogs()
+}

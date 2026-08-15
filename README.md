@@ -237,6 +237,9 @@ When a `components.yaml` file exists in the same directory as the executable,
 it takes precedence over the embedded catalog in both TUI and CLI mode. The
 export command never overwrites an existing file, so custom edits are safe.
 
+The effective catalog can also be **composed** from additional local or remote
+catalogs; see [Modular and remote catalogs](#modular-and-remote-catalogs).
+
 ```json
 {
   "components": [
@@ -304,6 +307,94 @@ Example of a multi-source component:
 }
 ```
 
+### Modular and remote catalogs
+
+The effective component catalog is **composed** from a primary catalog plus any
+number of optional secondary catalogs. The primary catalog is the embedded
+`components.yaml` (or the user-managed `components.yaml` beside the executable);
+its components keep bare IDs (`rehlds`, `regamedll`, ...) for backward
+compatibility. Every additional catalog is loaded with `--catalog` (repeatable):
+
+```sh
+./go-rehlds-downloader \
+  --catalog ./catalogs/csdm.yaml \
+  --catalog https://raw.githubusercontent.com/<owner>/re-deathmatch/main/components.yaml \
+  --list
+```
+
+A `--catalog` source is a **local YAML file path** or an **HTTPS URL**
+(`http://`, `ftp://` and other schemes are rejected). Secondary catalogs must
+declare a `catalog: { id: ... }` header; that id namespaces every component of
+the catalog as `catalogID:componentID` (e.g. the `csdm` catalog contributes
+`csdm:csdm_mod`). Qualified IDs are what `--component`, `--list` and the
+application API use. Component order follows catalog order, then declaration
+order. Duplicate component IDs, missing or duplicate catalog ids and invalid
+catalog schemas abort the run with a typed error; local IDs from different
+secondary catalogs never collide because they are namespaced.
+
+Components from all composed catalogs are listed, resolved, downloaded and
+installed exactly like primary components — the downloader needs no per-mod
+code.
+
+#### Publishing a custom mod catalog
+
+A mod repository can publish its own `components.yaml` without changing this
+project. The file declares a catalog namespace plus the components the mod
+provides:
+
+```yaml
+catalog:
+  id: redeathmatch
+  name: ReDeathmatch
+  version: "1.0"
+  description: ReDeathmatch mod components
+
+components:
+  - id: redeathmatch
+    name: ReDeathmatch
+    sources:
+      - kind: http
+        url: https://github.com/<owner>/re-deathmatch/releases/latest/download/redeathmatch.zip
+    install_plan:
+      - op: extract
+        from: addons/redeathmatch/*
+        to: "{{ .GameDir }}/addons/redeathmatch/"
+```
+
+Users then point the downloader at the raw file over HTTPS and select the
+qualified component:
+
+```sh
+./go-rehlds-downloader \
+  --catalog https://raw.githubusercontent.com/<owner>/re-deathmatch/main/components.yaml \
+  --component redeathmatch:redeathmatch
+```
+
+#### Remote catalog behavior and trust model
+
+Remote catalogs are **untrusted declarative data**: they can only describe what
+to download and how to install it, and can never execute arbitrary code (no
+shell commands, no scripts). The following safeguards apply:
+
+- **HTTPS only** — plain-HTTP URLs and redirects that downgrade to HTTP are
+  rejected.
+- **Size limit** — responses larger than 1 MiB are rejected.
+- **Schema validation** — the document is parsed and validated against the
+  catalog schema before any component is used. An invalid remote catalog fails
+  with `ErrInvalidCatalog`, deliberately distinct from a network failure
+  (`ErrRemoteCatalogFetch`).
+- **Caching/TTL** — fetched catalogs are cached in `.catalog-cache.json` (next
+  to the binary, falling back to the OS user cache dir) and refetched after the
+  cache TTL (`CACHE_TTL` / `--cache-ttl`, default `1h`); `--refresh` forces a
+  refetch. On a network error an expired entry is served as a fallback, so
+  repeat runs stay usable while offline.
+- **No implicit installation** — components from a remote catalog are installed
+  only when explicitly selected (or `--all`); nothing is fetched or installed
+  otherwise.
+
+For automation, prefer **pinned** references (a release URL or a commit SHA in
+the raw file path) over a mutable branch URL so installations stay reproducible.
+
 
 ## CLI reference
 
@@ -311,6 +402,7 @@ Example of a multi-source component:
 |------|-------------|
 | `--all` | Download all components |
 | `--component ids` | Comma-separated component ids |
+| `--catalog source` | Load an additional component catalog: a local YAML path or HTTPS URL (repeatable). Secondary catalogs qualify their component ids as `catalogID:componentID` |
 | `--os os` | Target OS: `linux`, `win32` (empty = every OS) |
 | `--output path` | Override the download directory |
 | `--list` | List available components |
@@ -601,11 +693,17 @@ with `go run ./examples/embed`.
 
 - **`New(Options)`** wires the whole application graph (catalog, source
   providers, cache, filesystem storage, installer). `Options` mirrors the CLI
-  knobs: `CacheTTL`, `ForceRefresh`, `RateLimitBytesPerSec` and `GitHubToken`
-  (empty falls back to the `GITHUB_TOKEN` environment variable). One `Service`
-  is safe for concurrent use by independent jobs/callers.
+  knobs: `CacheTTL`, `ForceRefresh`, `RateLimitBytesPerSec`, `GitHubToken`
+  (empty falls back to the `GITHUB_TOKEN` environment variable) and `Catalogs`
+  (additional local/remote catalogs composed on top of the default, as with
+  `--catalog`). One `Service` is safe for concurrent use by independent
+  jobs/callers.
 - **`ListComponents(ctx)`** returns the catalog as structured `Component`
-  values (plain strings/slices — no internal imports required).
+  values (plain strings/slices — no internal imports required). Components from
+  secondary catalogs carry their qualified ids and `CatalogID`.
+- **`ListCatalogs(ctx)`** returns the composed source catalogs in composition
+  order (primary first) as `Catalog` provenance metadata (`ID`, `Name`,
+  `Version`, `Description`, `Source`, `SourceKind`).
 - **`GetRelease(ctx, GetReleaseRequest)`** resolves the latest release of a
   component source for version previews.
 - **`Plan(ctx, PlanRequest)`** resolves releases and selects artifacts into an
@@ -621,8 +719,12 @@ with `go run ./examples/embed`.
   goroutine; buffer/forward events if you need asynchronous delivery.
 - **Typed errors:** failures can be classified with `errors.Is` against
   `appservice.ErrNoComponents`, `appservice.ErrComponentNotFound`,
-  `appservice.ErrNoActiveSources`, `appservice.ErrNoBinaryAsset` and
-  `appservice.ErrInvalidTargetOS`.
+  `appservice.ErrNoActiveSources`, `appservice.ErrNoBinaryAsset`,
+  `appservice.ErrInvalidTargetOS` and the catalog sentinels
+  `appservice.ErrInvalidCatalog`, `appservice.ErrRemoteCatalogFetch`,
+  `appservice.ErrUnsupportedCatalogScheme`, `appservice.ErrMissingCatalogID`,
+  `appservice.ErrDuplicateCatalogID`, `appservice.ErrDuplicateComponentID`,
+  `appservice.ErrNoCatalogs` and `appservice.ErrRemoteCatalogTooLarge`.
 
 Telegram/VK integration intentionally lives outside this repository: bots are
 separate applications consuming this package. See issue #18 for the target

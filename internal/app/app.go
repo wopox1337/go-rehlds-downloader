@@ -27,6 +27,11 @@ type Options struct {
 	// GitHubToken authenticates GitHub API requests. When empty, the
 	// GITHUB_TOKEN environment variable is used instead.
 	GitHubToken string
+	// Catalogs are additional component catalog sources (local YAML paths or
+	// HTTPS URLs) composed on top of the default catalog. Their components are
+	// catalog-qualified ("catalogID:componentID"). Empty uses the default
+	// catalog alone.
+	Catalogs []string
 }
 
 // Application wires infrastructure adapters with use case handlers.
@@ -40,7 +45,7 @@ type Application struct {
 
 // New builds the application dependency graph.
 func New(opts Options) (*Application, error) {
-	catalog, err := config.NewCatalog()
+	catalog, err := config.LoadCatalogs(opts.Catalogs, opts.CacheTTL, opts.ForceRefresh)
 	if err != nil {
 		slog.Error("failed to load component catalog", "error", err)
 		return nil, fmt.Errorf("init catalog: %w", err)

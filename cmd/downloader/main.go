@@ -94,6 +94,7 @@ func runCLI(ctx context.Context, cancel context.CancelFunc, cmd *cobra.Command) 
 	refresh, _ := cmd.Flags().GetBool("refresh")
 	rateLimit, _ := cmd.Flags().GetString("rate-limit")
 	exportComponents, _ := cmd.Flags().GetBool("export-components")
+	catalogs, _ := cmd.Flags().GetStringArray("catalog")
 
 	if _, err := logging.Setup(resolveLogLevel(logLevel), logging.DefaultPath); err != nil {
 		fmt.Fprintf(os.Stderr, "failed to init logger: %v\n", err)
@@ -116,6 +117,7 @@ func runCLI(ctx context.Context, cancel context.CancelFunc, cmd *cobra.Command) 
 		CacheTTL:             resolveCacheTTL(cacheTTL),
 		ForceRefresh:         refresh,
 		RateLimitBytesPerSec: resolveRateLimit(rateLimit),
+		Catalogs:             catalogs,
 	})
 	if err != nil {
 		slog.Error("failed to initialize application", "error", err)

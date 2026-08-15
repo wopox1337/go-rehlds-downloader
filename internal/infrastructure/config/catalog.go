@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
@@ -24,6 +25,7 @@ var catalogIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 type catalog struct {
 	components []entity.Component
+	games      []entity.Game
 	byID       map[string]entity.Component
 	catalogs   []entity.Catalog
 }
@@ -38,7 +40,16 @@ type catalogMeta struct {
 
 type componentsFile struct {
 	Catalog    catalogMeta      `json:"catalog,omitempty" yaml:"catalog,omitempty"`
+	Games      []gameEntry      `json:"games,omitempty" yaml:"games,omitempty"`
 	Components []componentEntry `json:"components" yaml:"components"`
+}
+
+// gameEntry is the catalog-level games registry entry: declarative metadata
+// that gives the catalog's components a known set of target games.
+type gameEntry struct {
+	ID   string `json:"id" yaml:"id"`
+	Name string `json:"name,omitempty" yaml:"name,omitempty"`
+	Dir  string `json:"dir,omitempty" yaml:"dir,omitempty"`
 }
 
 type sourceEntry struct {
@@ -175,7 +186,12 @@ func wrapComposed(catalogs []entity.Catalog) (port.ComponentCatalog, error) {
 	for _, c := range components {
 		byID[c.ID] = c
 	}
-	return &catalog{components: components, byID: byID, catalogs: catalogs}, nil
+	return &catalog{
+		components: components,
+		games:      entity.ComposeGames(catalogs, components),
+		byID:       byID,
+		catalogs:   catalogs,
+	}, nil
 }
 
 // parseCatalog parses and validates one catalog document. Every schema or
@@ -191,6 +207,15 @@ func parseCatalog(contents []byte, source string, kind entity.CatalogSourceKind)
 		return entity.Catalog{}, fmt.Errorf("%w: catalog %q declares invalid id %q (use lowercase letters, digits, '_' or '-')", entity.ErrInvalidCatalog, source, file.Catalog.ID)
 	}
 
+	games, err := parseGames(file.Games, source)
+	if err != nil {
+		return entity.Catalog{}, err
+	}
+	knownGames := make(map[string]bool, len(games))
+	for _, g := range games {
+		knownGames[g.ID] = true
+	}
+
 	components := make([]entity.Component, 0, len(file.Components))
 	seen := make(map[string]bool, len(file.Components))
 
@@ -199,6 +224,15 @@ func parseCatalog(contents []byte, source string, kind entity.CatalogSourceKind)
 			return entity.Catalog{}, fmt.Errorf("%w: catalog %q defines duplicate component id %q", entity.ErrInvalidCatalog, source, entry.ID)
 		}
 		seen[entry.ID] = true
+
+		// A games registry makes the catalog's compatibility contract
+		// explicit: every component game reference must resolve to a declared
+		// game, otherwise the component would never be offered for any target.
+		for _, g := range entry.Games {
+			if len(games) > 0 && !knownGames[g] {
+				return entity.Catalog{}, fmt.Errorf("%w: component %q references game %q which is not declared in the catalog's games block", entity.ErrInvalidCatalog, entry.ID, g)
+			}
+		}
 
 		c := entity.Component{
 			ID:             entry.ID,
@@ -261,13 +295,38 @@ func parseCatalog(contents []byte, source string, kind entity.CatalogSourceKind)
 		Description: file.Catalog.Description,
 		Source:      source,
 		SourceKind:  kind,
+		Games:       games,
 		Components:  components,
 	}, nil
+}
+
+// parseGames parses and validates a catalog-level games registry. Duplicate
+// or empty game ids are rejected with entity.ErrInvalidCatalog.
+func parseGames(entries []gameEntry, source string) ([]entity.Game, error) {
+	out := make([]entity.Game, 0, len(entries))
+	seen := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		if strings.TrimSpace(e.ID) == "" {
+			return nil, fmt.Errorf("%w: catalog %q contains a game without an id", entity.ErrInvalidCatalog, source)
+		}
+		if seen[e.ID] {
+			return nil, fmt.Errorf("%w: catalog %q defines duplicate game id %q", entity.ErrInvalidCatalog, source, e.ID)
+		}
+		seen[e.ID] = true
+		out = append(out, entity.Game{ID: e.ID, Name: e.Name, Dir: e.Dir})
+	}
+	return out, nil
 }
 
 func (c *catalog) List() []entity.Component {
 	out := make([]entity.Component, len(c.components))
 	copy(out, c.components)
+	return out
+}
+
+func (c *catalog) Games() []entity.Game {
+	out := make([]entity.Game, len(c.games))
+	copy(out, c.games)
 	return out
 }
 

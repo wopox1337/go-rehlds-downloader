@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 )
 
 func TestNewCatalogLoadsEmbeddedCatalog(t *testing.T) {
@@ -192,5 +194,107 @@ func TestEmbeddedCatalogPlansAreValid(t *testing.T) {
 		if err := comp.InstallPlan.Validate(); err != nil {
 			t.Errorf("component %s: invalid install_plan: %v", comp.ID, err)
 		}
+	}
+}
+
+func TestNewCatalogParsesGames(t *testing.T) {
+	catalog, err := newCatalog([]byte(`catalog:
+  id: custom
+  name: Custom catalog
+games:
+  - id: valve
+    name: Half-Life
+    dir: valve
+  - id: cstrike
+    name: Counter-Strike 1.6
+components:
+  - id: custom
+    name: Custom
+    games: [valve]
+    sources:
+      - url: https://example.com/archive.zip
+`))
+	if err != nil {
+		t.Fatalf("newCatalog: %v", err)
+	}
+
+	games := catalog.Games()
+	if len(games) != 2 {
+		t.Fatalf("games = %d, want 2", len(games))
+	}
+	if games[0].ID != "valve" || games[0].Name != "Half-Life" || games[0].Dir != "valve" {
+		t.Errorf("games[0] = %+v, want valve/Half-Life", games[0])
+	}
+	if games[1].ID != "cstrike" {
+		t.Errorf("games[1].ID = %q, want cstrike", games[1].ID)
+	}
+}
+
+func TestNewCatalogRejectsDuplicateGameID(t *testing.T) {
+	catalog, err := newCatalog([]byte(`games:
+  - id: valve
+  - id: valve
+components:
+  - id: custom
+    name: Custom
+    sources:
+      - url: https://example.com/archive.zip
+`))
+	if err == nil {
+		t.Fatal("expected an error for duplicate game ids")
+	}
+	if !errors.Is(err, entity.ErrInvalidCatalog) {
+		t.Errorf("error must wrap ErrInvalidCatalog, got %v", err)
+	}
+	if catalog != nil {
+		t.Fatal("no catalog must be returned on a duplicate game id")
+	}
+}
+
+func TestNewCatalogRejectsUnknownGameReference(t *testing.T) {
+	catalog, err := newCatalog([]byte(`games:
+  - id: valve
+components:
+  - id: custom
+    name: Custom
+    games: [cstrike]
+    sources:
+      - url: https://example.com/archive.zip
+`))
+	if err == nil {
+		t.Fatal("expected an error for an unknown game reference")
+	}
+	if !errors.Is(err, entity.ErrInvalidCatalog) {
+		t.Errorf("error must wrap ErrInvalidCatalog, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "cstrike") {
+		t.Errorf("error must name the unknown game, got %q", err)
+	}
+	if catalog != nil {
+		t.Fatal("no catalog must be returned on an unknown game reference")
+	}
+}
+
+func TestNewCatalogAllowsUndeclaredGamesWithoutRegistry(t *testing.T) {
+	// Without a games registry the legacy free-form behavior is kept: any
+	// component game id is accepted because no compatibility contract is
+	// declared. The effective game list derives those ids on the fly so
+	// compatibility checks and the game step still see them.
+	catalog, err := newCatalog([]byte(`components:
+  - id: custom
+    name: Custom
+    games: [valve, cstrike]
+    sources:
+      - url: https://example.com/archive.zip
+`))
+	if err != nil {
+		t.Fatalf("newCatalog: %v", err)
+	}
+	games := catalog.Games()
+	if len(games) != 2 {
+		t.Fatalf("games = %d, want 2 (derived)", len(games))
+	}
+	if games[0].ID != "valve" || games[1].ID != "cstrike" {
+		t.Errorf("games = %v, want valve then cstrike", []string{games[0].ID, games[1].ID})
 	}
 }

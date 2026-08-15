@@ -24,6 +24,9 @@ type Options struct {
 	CacheTTL             time.Duration
 	ForceRefresh         bool
 	RateLimitBytesPerSec int64
+	// GitHubToken authenticates GitHub API requests. When empty, the
+	// GITHUB_TOKEN environment variable is used instead.
+	GitHubToken string
 }
 
 // Application wires infrastructure adapters with use case handlers.
@@ -42,7 +45,10 @@ func New(opts Options) (*Application, error) {
 		return nil, fmt.Errorf("init catalog: %w", err)
 	}
 
-	token := os.Getenv("GITHUB_TOKEN")
+	token := opts.GitHubToken
+	if token == "" {
+		token = os.Getenv("GITHUB_TOKEN")
+	}
 	if token == "" {
 		slog.Warn("GITHUB_TOKEN is not set; GitHub API rate limit is 60 req/h")
 	} else {

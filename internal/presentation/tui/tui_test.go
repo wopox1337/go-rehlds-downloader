@@ -322,9 +322,9 @@ func TestScreensStayWithinFrame(t *testing.T) {
 	}{
 		{"welcome", renderScreenFramed(t, root, welcome.New())},
 		{"ostarget", renderScreenFramed(t, root, ostarget.New())},
-		{"select", renderScreenFramed(t, root, selection.New(root.components, selected, root.outputPath))},
-		{"confirm", renderScreenFramed(t, root, confirm.New(root.deps.ctx, root.deps.application.GetRelease, root.components, selected, root.outputPath, shared.EffectiveTargetOS()))},
-		{"download", renderScreenFramed(t, root, download.New(root.deps.ctx, root.deps.application.Download, root.components, releases, shared.EffectiveTargetOS(), root.width))},
+		{"select", renderScreenFramed(t, root, selection.New(root.components, selected))},
+		{"confirm", renderScreenFramed(t, root, confirm.New(root.deps.ctx, root.deps.application.GetRelease, root.components, selected, shared.EffectiveTargetOS()))},
+		{"download", renderScreenFramed(t, root, download.New(root.deps.ctx, root.deps.application.Download, root.components, releases, shared.EffectiveTargetOS(), root.width, root.outputPath))},
 		{"done", renderScreenFramed(t, root, done.New(nil, nil, root.components, 0))},
 	}
 

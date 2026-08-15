@@ -22,7 +22,7 @@ func TestStorageDownloadUnthrottled(t *testing.T) {
 	defer srv.Close()
 
 	storage := NewStorage(0)
-	path, err := storage.DownloadAsset(context.Background(), testComponent(t), testAsset(srv.URL), "test", nil)
+	path, err := storage.DownloadAsset(context.Background(), t.TempDir(), "test", testAsset(srv.URL), "test", nil)
 	if err != nil {
 		t.Fatalf("DownloadAsset: %v", err)
 	}
@@ -41,7 +41,7 @@ func TestStorageDownloadThrottled(t *testing.T) {
 	// 24 B/s over a 48 B payload must take >= 2s.
 	storage := NewStorage(24)
 	start := time.Now()
-	_, err := storage.DownloadAsset(context.Background(), testComponent(t), testAsset(srv.URL), "test", nil)
+	_, err := storage.DownloadAsset(context.Background(), t.TempDir(), "test", testAsset(srv.URL), "test", nil)
 	if err != nil {
 		t.Fatalf("DownloadAsset: %v", err)
 	}
@@ -52,9 +52,6 @@ func TestStorageDownloadThrottled(t *testing.T) {
 
 func TestStorageSkipsAlreadyDownloadedFile(t *testing.T) {
 	dir := t.TempDir()
-	component := testComponent(t)
-	component.DownloadPath = dir
-
 	path := filepath.Join(dir, "test.zip")
 	if err := os.WriteFile(path, []byte(testPayload), 0o644); err != nil {
 		t.Fatalf("write existing file: %v", err)
@@ -68,7 +65,7 @@ func TestStorageSkipsAlreadyDownloadedFile(t *testing.T) {
 	defer srv.Close()
 
 	storage := NewStorage(0)
-	savedPath, err := storage.DownloadAsset(context.Background(), component, testAsset(srv.URL), "test", nil)
+	savedPath, err := storage.DownloadAsset(context.Background(), dir, "test", testAsset(srv.URL), "test", nil)
 	if err != nil {
 		t.Fatalf("DownloadAsset: %v", err)
 	}
@@ -77,16 +74,6 @@ func TestStorageSkipsAlreadyDownloadedFile(t *testing.T) {
 	}
 	if called != 0 {
 		t.Fatalf("download request was made when file already existed")
-	}
-}
-
-func testComponent(t *testing.T) entity.Component {
-	t.Helper()
-	return entity.Component{
-		ID:           "test",
-		Name:         "Test",
-		Sources:      []entity.ComponentSource{{URL: "https://github.com/owner/repo"}},
-		DownloadPath: t.TempDir(),
 	}
 }
 

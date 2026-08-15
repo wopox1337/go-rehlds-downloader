@@ -17,7 +17,7 @@ func newTestModel(t *testing.T) Model {
 		t.Fatalf("app.New: %v", err)
 	}
 	components := a.Catalog.Handle(listcomponents.Query{})
-	m := New(components, nil, a.DefaultOutPath)
+	m := New(components, nil)
 	m.width = 100
 	m.height = 30
 	m.help.Width = 100
@@ -83,8 +83,8 @@ func TestToggleMarks(t *testing.T) {
 	}
 }
 
-// TestSelectedComponents verifies the output path is injected into selected
-// components.
+// TestSelectedComponents verifies selectedComponents returns the selected
+// components in catalog order without mutating their metadata.
 func TestSelectedComponents(t *testing.T) {
 	m := newTestModel(t)
 	m.selected[0] = true
@@ -94,11 +94,6 @@ func TestSelectedComponents(t *testing.T) {
 	got := m.selectedComponents()
 	if len(got) != 3 {
 		t.Fatalf("selectedComponents len = %d, want 3", len(got))
-	}
-	for _, c := range got {
-		if c.DownloadPath != m.outputPath {
-			t.Errorf("component %s DownloadPath = %q, want %q", c.ID, c.DownloadPath, m.outputPath)
-		}
 	}
 	if got[0].ID != m.components[0].ID {
 		t.Errorf("first selected = %q, want %q", got[0].ID, m.components[0].ID)
@@ -231,9 +226,6 @@ func TestSelectionViewLayout(t *testing.T) {
 	}
 	if !strings.Contains(view, "ReHLDS") {
 		t.Errorf("selection view missing component names")
-	}
-	if strings.Contains(view, m.outputPath) {
-		t.Errorf("selection view should not show the output path")
 	}
 	if !strings.Contains(view, "move up") {
 		t.Errorf("selection view missing help footer")

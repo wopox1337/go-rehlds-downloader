@@ -160,8 +160,9 @@ func Run(ctx context.Context, application *app.Application, cmd *cobra.Command) 
 	}
 	slog.Info("components resolved", "count", len(selected), "log_level", logLevel)
 
+	outputDir := application.DefaultOutPath()
 	if output != "" {
-		selected = applyOutputPath(selected, output)
+		outputDir = output
 		slog.Info("output directory overridden", "path", output)
 	}
 
@@ -184,6 +185,7 @@ func Run(ctx context.Context, application *app.Application, cmd *cobra.Command) 
 		TargetOS:         targetOS,
 		Reporter:         progress.Report,
 		PreserveArchives: preserveArchives,
+		OutputDir:        outputDir,
 	})
 	progress.Finish()
 	elapsed := time.Since(start)
@@ -199,11 +201,7 @@ func Run(ctx context.Context, application *app.Application, cmd *cobra.Command) 
 			}
 		}
 	}
-	outputPath := ""
-	if len(selected) > 0 {
-		outputPath = selected[0].DownloadPath
-	}
-	printDownloadSummary(out, results, elapsed, outputPath)
+	printDownloadSummary(out, results, elapsed, outputDir)
 
 	if err != nil || anyFailed(results) {
 		return 1
@@ -271,15 +269,6 @@ func resolveComponents(application *app.Application, all bool, componentsFlag st
 	}
 
 	return nil, fmt.Errorf("specify --all or --component (use --help for usage)")
-}
-
-func applyOutputPath(components []entity.Component, output string) []entity.Component {
-	out := make([]entity.Component, len(components))
-	for i, c := range components {
-		c.DownloadPath = output
-		out[i] = c
-	}
-	return out
 }
 
 // formatBytes renders a byte count with a human-friendly binary unit.

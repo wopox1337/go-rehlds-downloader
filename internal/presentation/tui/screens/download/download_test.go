@@ -21,7 +21,7 @@ func newTestModel(t *testing.T) Model {
 		t.Fatalf("app.New: %v", err)
 	}
 	components := a.Catalog.Handle(listcomponents.Query{})
-	m := New(context.Background(), a.Download, components, nil, shared.EffectiveTargetOS(), 100)
+	m := New(context.Background(), a.Download, components, nil, shared.EffectiveTargetOS(), 100, a.DefaultOutPath())
 	m.height = 30
 	return m
 }

@@ -15,7 +15,8 @@ type ProgressReporter func(sourceID string, downloaded, total int64, status stri
 type FileStorage interface {
 	DownloadAsset(
 		ctx context.Context,
-		component entity.Component,
+		dir string,
+		componentID string,
 		asset entity.Asset,
 		sourceID string,
 		reporter ProgressReporter,

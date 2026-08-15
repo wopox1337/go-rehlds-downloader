@@ -33,15 +33,16 @@ func NewStorage(rateLimitBytesPerSec int64) *Storage {
 	}
 }
 
-// DownloadAsset saves an asset to component.DownloadPath, using atomic rename from .part file.
+// DownloadAsset saves an asset into dir (the runtime-owned staging directory),
+// using atomic rename from .part file.
 func (s *Storage) DownloadAsset(
 	ctx context.Context,
-	component entity.Component,
+	dir string,
+	componentID string,
 	asset entity.Asset,
 	sourceID string,
 	reporter port.ProgressReporter,
 ) (string, error) {
-	dir := component.DownloadPath
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		slog.Error("failed to create output directory", "dir", dir, "error", err)
 		return "", fmt.Errorf("create directory %s: %w", dir, err)
@@ -52,39 +53,36 @@ func (s *Storage) DownloadAsset(
 
 	skipped, err := s.skipDownloadIfAlreadyPresent(finalPath, asset)
 	if err != nil {
-		slog.Error("failed to inspect existing asset", "component", component.ID, "asset", asset.Name, "error", err)
+		slog.Error("failed to inspect existing asset", "component", componentID, "asset", asset.Name, "error", err)
 		return "", err
 	}
 	if skipped {
 		if reporter != nil {
 			reporter(sourceID, asset.Size, asset.Size, "Skipped (cached)")
 		}
-		slog.Info("asset already exists, skipping download", "component", component.ID, "asset", asset.Name, "path", finalPath)
+		slog.Info("asset already exists, skipping download", "component", componentID, "asset", asset.Name, "path", finalPath)
 		return finalPath, nil
 	}
 
-	finalPath = filepath.Join(dir, asset.Name)
-	partPath = finalPath + partSuffix
-
 	slog.Info("downloading asset",
-		"component", component.ID,
+		"component", componentID,
 		"asset", asset.Name,
 		"size", asset.Size,
 		"to", finalPath,
 	)
 	if err := s.downloadToFile(ctx, asset, partPath, sourceID, reporter); err != nil {
-		slog.Error("asset download failed", "component", component.ID, "asset", asset.Name, "error", err)
+		slog.Error("asset download failed", "component", componentID, "asset", asset.Name, "error", err)
 		_ = os.Remove(partPath)
 		return "", err
 	}
 
 	if err := os.Rename(partPath, finalPath); err != nil {
-		slog.Error("failed to finalize download", "component", component.ID, "asset", asset.Name, "error", err)
+		slog.Error("failed to finalize download", "component", componentID, "asset", asset.Name, "error", err)
 		_ = os.Remove(partPath)
 		return "", fmt.Errorf("finalize download %s: %w", asset.Name, err)
 	}
 
-	slog.Info("asset downloaded", "component", component.ID, "saved_to", finalPath)
+	slog.Info("asset downloaded", "component", componentID, "saved_to", finalPath)
 	return finalPath, nil
 }
 

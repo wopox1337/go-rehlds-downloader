@@ -93,7 +93,6 @@ type Component struct {
 	Kind           ComponentKind     `json:"kind,omitempty" yaml:"kind,omitempty"`
 	SupportedOS    []OS              `json:"supported_os,omitempty" yaml:"supported_os,omitempty"`
 	SupportedGames []string          `json:"supported_games,omitempty" yaml:"supported_games,omitempty"`
-	DownloadPath   string            `json:"download_path,omitempty" yaml:"download_path,omitempty"`
 	InstallPlan    InstallPlan       `json:"install_plan,omitempty" yaml:"install_plan,omitempty"`
 	// CatalogID is the namespace of the catalog that contributed this
 	// component (empty for the primary catalog). It is set during catalog

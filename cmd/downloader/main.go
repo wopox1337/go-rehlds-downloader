@@ -75,7 +75,7 @@ func runTUI() int {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	setupGracefulShutdown(cancel, application.DefaultOutPath)
+	setupGracefulShutdown(cancel, application.DefaultOutPath())
 
 	if err := tui.Run(ctx, application); err != nil {
 		slog.Error("tui error", "error", err)
@@ -125,7 +125,7 @@ func runCLI(ctx context.Context, cancel context.CancelFunc, cmd *cobra.Command) 
 		return 1
 	}
 
-	setupGracefulShutdown(cancel, application.DefaultOutPath)
+	setupGracefulShutdown(cancel, application.DefaultOutPath())
 
 	return cli.Run(ctx, application, cmd)
 }

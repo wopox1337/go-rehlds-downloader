@@ -86,7 +86,7 @@ func newModel(ctx context.Context, application *app.Application) model {
 	return model{
 		deps:       deps{ctx: ctx, application: application},
 		components: components,
-		outputPath: application.DefaultOutPath,
+		outputPath: application.DefaultOutPath(),
 		screen:     welcome.New(),
 		cur:        screenWelcome,
 	}
@@ -118,17 +118,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case shared.OSConfirmedMsg:
 		m.targetOS = msg.TargetOS
 		slog.Info("target OS set", "os", string(m.targetOS))
-		return m.switchTo(screenSelect, selection.New(m.components, nil, m.outputPath)), nil
+		return m.switchTo(screenSelect, selection.New(m.components, nil)), nil
 
 	case shared.BackMsg:
-		return m.switchTo(screenSelect, selection.New(msg.Components, msg.Selected, m.outputPath)), nil
+		return m.switchTo(screenSelect, selection.New(msg.Components, msg.Selected)), nil
 
 	case shared.SelectionConfirmedMsg:
-		c := confirm.New(m.deps.ctx, m.deps.application.GetRelease, msg.Components, msg.Selected, m.outputPath, m.targetOS)
+		c := confirm.New(m.deps.ctx, m.deps.application.GetRelease, msg.Components, msg.Selected, m.targetOS)
 		return m.switchTo(screenConfirm, c), c.Init()
 
 	case shared.DownloadRequestedMsg:
-		d := download.New(m.deps.ctx, m.deps.application.Download, msg.Components, msg.Releases, msg.TargetOS, m.width)
+		d := download.New(m.deps.ctx, m.deps.application.Download, msg.Components, msg.Releases, msg.TargetOS, m.width, m.outputPath)
 		return m.switchTo(screenDownload, d), d.Init()
 
 	case download.FinishedMsg:

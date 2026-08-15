@@ -20,7 +20,7 @@ func newTestModel(t *testing.T) Model {
 		t.Fatalf("app.New: %v", err)
 	}
 	components := a.Catalog.Handle(listcomponents.Query{})
-	m := New(context.Background(), a.GetRelease, components, map[int]bool{0: true, 1: true}, a.DefaultOutPath, shared.EffectiveTargetOS())
+	m := New(context.Background(), a.GetRelease, components, map[int]bool{0: true, 1: true}, shared.EffectiveTargetOS())
 	m.width = 100
 	m.height = 30
 	m.help.Width = 100
@@ -77,7 +77,7 @@ func TestReleasesResolvedError(t *testing.T) {
 }
 
 // TestConfirmViewRenders ensures the confirmation step lists the selected
-// components and nothing of the output path.
+// components.
 func TestConfirmViewRenders(t *testing.T) {
 	m := newTestModel(t)
 	m.resolving = false
@@ -88,9 +88,6 @@ func TestConfirmViewRenders(t *testing.T) {
 	}
 	if !strings.Contains(view, m.components[1].Name) {
 		t.Errorf("confirm view missing %s", m.components[1].Name)
-	}
-	if strings.Contains(view, m.outputPath) {
-		t.Errorf("confirm view should not show the output path %q", m.outputPath)
 	}
 }
 

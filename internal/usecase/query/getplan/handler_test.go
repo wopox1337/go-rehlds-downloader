@@ -41,14 +41,14 @@ func TestHandle_PreservesComponentAndSourceOrder(t *testing.T) {
 	h := newHandler(repo)
 
 	compA := entity.Component{
-		ID: "a", Name: "A", DownloadPath: "./out",
+		ID: "a", Name: "A",
 		Sources: []entity.ComponentSource{
 			{OS: entity.OSLinux, Variant: "base", URL: "https://example.com/a-linux-base"},
 			{OS: entity.OSLinux, Variant: "cstrike", URL: "https://example.com/a-linux-cstrike"},
 		},
 	}
 	compB := entity.Component{
-		ID: "b", Name: "B", DownloadPath: "./out",
+		ID: "b", Name: "B",
 		Sources: []entity.ComponentSource{{OS: entity.OSWin32, Variant: "base", URL: "https://example.com/b-win32-base"}},
 	}
 
@@ -87,7 +87,7 @@ func TestHandle_PopulatesArtifactData(t *testing.T) {
 	h := newHandler(repo)
 
 	comp := entity.Component{
-		ID: "amxmodx", Name: "AMX Mod X", DownloadPath: "./out",
+		ID: "amxmodx", Name: "AMX Mod X",
 		Sources: []entity.ComponentSource{{OS: entity.OSLinux, Variant: "base", URL: "https://example.com/base"}},
 	}
 	plan, err := h.Handle(context.Background(), Query{Components: []entity.Component{comp}, TargetOS: entity.OSLinux})
@@ -118,7 +118,7 @@ func TestHandle_SourceOSWinsOverTargetOS(t *testing.T) {
 	h := newHandler(repo)
 
 	comp := entity.Component{
-		ID: "comp", DownloadPath: "./out",
+		ID:      "comp",
 		Sources: []entity.ComponentSource{{OS: entity.OSWin32, URL: "https://example.com/x"}},
 	}
 	// An empty TargetOS (download-everything mode) activates every source;
@@ -137,7 +137,7 @@ func TestHandle_TargetOSUsedWhenSourceHasNoOS(t *testing.T) {
 	h := newHandler(repo)
 
 	comp := entity.Component{
-		ID: "comp", DownloadPath: "./out",
+		ID:      "comp",
 		Sources: []entity.ComponentSource{{URL: "https://example.com/x"}},
 	}
 	plan, err := h.Handle(context.Background(), Query{Components: []entity.Component{comp}, TargetOS: entity.OSLinux})
@@ -154,7 +154,7 @@ func TestHandle_TargetOSFiltersSources(t *testing.T) {
 	h := newHandler(repo)
 
 	comp := entity.Component{
-		ID: "comp", DownloadPath: "./out",
+		ID: "comp",
 		Sources: []entity.ComponentSource{
 			{OS: entity.OSLinux, URL: "https://example.com/linux"},
 			{OS: entity.OSWin32, URL: "https://example.com/win32"},
@@ -185,7 +185,7 @@ func TestHandle_SelectsAssetByPattern(t *testing.T) {
 	h := newHandler(repo)
 
 	comp := entity.Component{
-		ID: "rehlds", DownloadPath: "./out",
+		ID:      "rehlds",
 		Sources: []entity.ComponentSource{{AssetPattern: "rehlds-bin-{{ .OS }}.zip", OS: entity.OSLinux, URL: "https://example.com/rehlds"}},
 	}
 	plan, err := h.Handle(context.Background(), Query{Components: []entity.Component{comp}, TargetOS: entity.OSLinux})
@@ -203,7 +203,7 @@ func TestHandle_NoMatchingAssetRecordsFailure(t *testing.T) {
 	h := newHandler(repo)
 
 	comp := entity.Component{
-		ID: "comp", DownloadPath: "./out",
+		ID:      "comp",
 		Sources: []entity.ComponentSource{{AssetPattern: "*.zip", OS: entity.OSLinux, URL: "https://example.com/comp"}},
 	}
 	plan, err := h.Handle(context.Background(), Query{Components: []entity.Component{comp}})
@@ -227,7 +227,7 @@ func TestHandle_ResolutionFailureKeepsOtherSources(t *testing.T) {
 	h := newHandler(repo)
 
 	comp := entity.Component{
-		ID: "comp", DownloadPath: "./out",
+		ID: "comp",
 		Sources: []entity.ComponentSource{
 			{OS: entity.OSLinux, URL: "https://example.com/linux"},
 			{OS: entity.OSWin32, URL: "https://example.com/win32"},

@@ -2,7 +2,6 @@ package getplan
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 
@@ -32,7 +31,7 @@ func NewHandler(getRelease *getrelease.Handler) *Handler {
 func (h *Handler) Handle(ctx context.Context, q Query) (entity.DownloadPlan, error) {
 	if len(q.Components) == 0 {
 		slog.Warn("plan query received no components")
-		return entity.DownloadPlan{}, errors.New("no components selected")
+		return entity.DownloadPlan{}, entity.ErrNoComponents
 	}
 
 	plan := entity.DownloadPlan{Components: make([]entity.ComponentPlan, len(q.Components))}
@@ -47,7 +46,7 @@ func (h *Handler) Handle(ctx context.Context, q Query) (entity.DownloadPlan, err
 			cp := &plan.Components[idx]
 			sources := cp.Component.ActiveSources(q.TargetOS)
 			if len(sources) == 0 {
-				err := fmt.Errorf("no active sources for %s (%s)", cp.Component.ID, displayOS(q.TargetOS))
+				err := fmt.Errorf("%w: %s (%s)", entity.ErrNoActiveSources, cp.Component.ID, displayOS(q.TargetOS))
 				slog.Error("component has no active sources", "component", cp.Component.ID, "target_os", displayOS(q.TargetOS), "error", err)
 				cp.Err = err
 				return nil
@@ -91,7 +90,7 @@ func (h *Handler) resolveArtifact(ctx context.Context, component entity.Componen
 	}
 	asset, ok := release.SelectAsset(pattern)
 	if !ok {
-		return entity.Artifact{}, fmt.Errorf("no binary zip asset found in release %s", release.TagName)
+		return entity.Artifact{}, fmt.Errorf("%w: %s", entity.ErrNoBinaryAsset, release.TagName)
 	}
 
 	artifactOS := targetOS

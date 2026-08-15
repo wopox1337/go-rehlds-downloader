@@ -12,7 +12,6 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/filesystem"
 	githubclient "github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/github"
 	installer "github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/installer"
-	patcher "github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/patcher"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/source"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/command/download"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getplan"
@@ -70,8 +69,7 @@ func New(opts Options) (*Application, error) {
 	getReleaseHandler := getrelease.NewHandler(releaseRepo)
 	getPlanHandler := getplan.NewHandler(getReleaseHandler)
 	installerAdapter := installer.NewAdapter()
-	patcherAdapter := patcher.NewAdapter()
-	downloadHandler := download.NewHandler(getPlanHandler, storage, installerAdapter, patcherAdapter)
+	downloadHandler := download.NewHandler(getPlanHandler, storage, installerAdapter)
 
 	components := catalog.List()
 	defaultOut := "./rehlds_output"

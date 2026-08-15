@@ -6,7 +6,9 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 )
 
-// Installer applies install mappings extracted from component archives into the target filesystem.
+// Installer executes a declarative entity.InstallPlan against the target
+// filesystem. Install runs the plan operations in order; extract operations
+// read from entity.InstallContext.ArchivePath.
 type Installer interface {
-	ApplyInstallMappings(ctx context.Context, bc entity.BuildContext, comp entity.Component, archivePath string) error
+	Install(ctx context.Context, plan entity.InstallPlan, ictx entity.InstallContext) error
 }

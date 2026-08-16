@@ -40,6 +40,9 @@ type DownloadPlan struct {
 // partial plan still reports per-source status instead of dropping them.
 type ComponentPlan struct {
 	Component Component
+	// Version is the resolved catalog version id selected for the component
+	// ("" in the legacy latest-only path that resolves no versions).
+	Version   string
 	Artifacts []Artifact
 	Failures  []SourceFailure
 	// Err is a component-level resolution failure (e.g. no active sources);

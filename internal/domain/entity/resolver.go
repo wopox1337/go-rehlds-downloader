@@ -132,6 +132,18 @@ func NewResolver(components []Component) (*Resolver, error) {
 	return &Resolver{components: m}, nil
 }
 
+// Component returns the catalog component registered under the effective
+// (possibly catalog-qualified) id, reporting whether the id is known. It is
+// used to translate a Resolution back into concrete components when building
+// plans; a resolved id is always known to the resolver that produced it.
+func (r *Resolver) Component(id string) (Component, bool) {
+	c, ok := r.components[id]
+	if !ok {
+		return Component{}, false
+	}
+	return *c, true
+}
+
 // Resolve resolves the request against the catalog into a Resolution. See the
 // Resolver type documentation for the selection policy and failure modes.
 func (r *Resolver) Resolve(req ResolutionRequest) (Resolution, error) {

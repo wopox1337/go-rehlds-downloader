@@ -494,6 +494,102 @@ func TestComponentPlatforms(t *testing.T) {
 	}
 }
 
+func TestParseComponentRequirements(t *testing.T) {
+	cases := []struct {
+		name    string
+		raw     string
+		want    []componentRequirement
+		wantErr bool
+	}{
+		{
+			name: "bare ids",
+			raw:  "rehlds,reapi",
+			want: []componentRequirement{{id: "rehlds"}, {id: "reapi"}},
+		},
+		{
+			name: "single version pin",
+			raw:  "rehlds@3.8.1.0",
+			want: []componentRequirement{{id: "rehlds", version: "3.8.1.0"}},
+		},
+		{
+			name: "mixed pinned and unpinned",
+			raw:  "rehlds@3.8.1.0,reapi",
+			want: []componentRequirement{{id: "rehlds", version: "3.8.1.0"}, {id: "reapi"}},
+		},
+		{
+			name: "whitespace around separator",
+			raw:  " rehlds @ 3.8.1.0 , metamod_r ",
+			want: []componentRequirement{{id: "rehlds", version: "3.8.1.0"}, {id: "metamod_r"}},
+		},
+		{
+			name: "catalog-qualified id pin",
+			raw:  "csdm:csdm_mod@1.0.0",
+			want: []componentRequirement{{id: "csdm:csdm_mod", version: "1.0.0"}},
+		},
+		{
+			name: "blank entries skipped",
+			raw:  "rehlds,,reapi,",
+			want: []componentRequirement{{id: "rehlds"}, {id: "reapi"}},
+		},
+		{
+			name:    "empty version rejected",
+			raw:     "rehlds@",
+			wantErr: true,
+		},
+		{
+			name:    "empty id rejected",
+			raw:     "@3.8.1.0",
+			wantErr: true,
+		},
+		{
+			name:    "multiple at signs rejected",
+			raw:     "rehlds@1.0@2.0",
+			wantErr: true,
+		},
+		{
+			name: "empty input yields no requirements",
+			raw:  "",
+			want: nil,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := parseComponentRequirements(tc.raw)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("parseComponentRequirements(%q) error = %v, wantErr %v", tc.raw, err, tc.wantErr)
+			}
+			if tc.wantErr {
+				return
+			}
+			if len(got) != len(tc.want) {
+				t.Fatalf("parseComponentRequirements(%q) = %+v, want %+v", tc.raw, got, tc.want)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Errorf("parseComponentRequirements(%q)[%d] = %+v, want %+v", tc.raw, i, got[i], tc.want[i])
+				}
+			}
+		})
+	}
+}
+
+func TestHasExplicitVersion(t *testing.T) {
+	cases := []struct {
+		name string
+		rs   []componentRequirement
+		want bool
+	}{
+		{"no requirements", nil, false},
+		{"all unpinned", []componentRequirement{{id: "rehlds"}, {id: "reapi"}}, false},
+		{"one pinned", []componentRequirement{{id: "rehlds", version: "3.8.1.0"}, {id: "reapi"}}, true},
+	}
+	for _, tc := range cases {
+		if got := hasExplicitVersion(tc.rs); got != tc.want {
+			t.Errorf("hasExplicitVersion(%s) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestRunRequiresAllOrComponent(t *testing.T) {
 	application, err := app.New(app.Options{})
 	if err != nil {

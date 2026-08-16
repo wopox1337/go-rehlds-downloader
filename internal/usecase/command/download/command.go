@@ -13,7 +13,14 @@ const DefaultOutputDir = "./rehlds_output"
 // Command triggers parallel download of selected components.
 type Command struct {
 	Components []entity.Component
-	TargetOS   entity.OS
+	// Requirements are optional explicit component version requirements
+	// (ids plus optional version pins). When set, the plan resolves the
+	// dependency graph first: the component set and the install order follow
+	// the deterministic resolution order (dependencies before dependents) and
+	// a resolution failure aborts the run before any download. An empty value
+	// keeps the legacy latest-only component-list behavior.
+	Requirements []entity.VersionRequirement
+	TargetOS     entity.OS
 	// TargetGame is the target game of the run. Its GameDir drives the
 	// {{ .GameDir }} install template variable; an empty value falls back to
 	// the per-component games declaration (legacy behavior).

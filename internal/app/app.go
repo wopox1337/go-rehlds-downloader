@@ -6,6 +6,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/cache"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/config"
@@ -86,11 +87,15 @@ func New(opts Options) (*Application, error) {
 	}
 
 	getReleaseHandler := getrelease.NewHandler(releaseRepo)
-	getPlanHandler := getplan.NewHandler(getReleaseHandler)
+	components := catalog.List()
+	versionResolver, err := entity.NewResolver(components)
+	if err != nil {
+		slog.Error("failed to build component resolver", "error", err)
+		return nil, fmt.Errorf("init resolver: %w", err)
+	}
+	getPlanHandler := getplan.NewHandler(getReleaseHandler, versionResolver)
 	installerAdapter := installer.NewAdapter()
 	downloadHandler := download.NewHandler(getPlanHandler, storage, installerAdapter)
-
-	components := catalog.List()
 
 	slog.Info("application initialized",
 		"components", len(components),

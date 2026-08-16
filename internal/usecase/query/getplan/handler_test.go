@@ -30,7 +30,17 @@ func (f *fakeRepo) GetLatestRelease(_ context.Context, _ entity.Component, sourc
 var _ port.ReleaseRepository = (*fakeRepo)(nil)
 
 func newHandler(repo port.ReleaseRepository) *Handler {
-	return NewHandler(getrelease.NewHandler(repo))
+	return NewHandler(getrelease.NewHandler(repo), nil)
+}
+
+// newResolvedHandler wraps a release repository and a component resolver so
+// requirements-driven plans can be exercised in isolation from the catalog.
+func newResolvedHandler(repo port.ReleaseRepository, components []entity.Component) (*Handler, *entity.Resolver) {
+	resolver, err := entity.NewResolver(components)
+	if err != nil {
+		panic(err)
+	}
+	return NewHandler(getrelease.NewHandler(repo), resolver), resolver
 }
 
 func TestHandle_PreservesComponentAndSourceOrder(t *testing.T) {
@@ -276,5 +286,118 @@ func TestHandle_EmptyQueryErrors(t *testing.T) {
 	h := newHandler(&fakeRepo{})
 	if _, err := h.Handle(context.Background(), Query{}); err == nil {
 		t.Fatal("expected error for empty query")
+	}
+}
+
+// resolvedComponent builds a component usable by the resolver and the plan:
+// a declared version plus a downloadable source.
+func resolvedComponent(id, version string) entity.Component {
+	return entity.Component{
+		ID:       id,
+		Name:     id,
+		Sources:  []entity.ComponentSource{{URL: "https://example.com/" + id}},
+		Versions: entity.ComponentVersions{{Version: version}},
+	}
+}
+
+func TestHandle_RequirementsOrderByDependencyOrder(t *testing.T) {
+	repo := &fakeRepo{release: entity.Release{
+		TagName: "v1.0.0",
+		Assets:  []entity.Asset{{Name: "comp-1.0.zip", Size: 1, BrowserDownloadURL: "http://example.com/x.zip"}},
+	}}
+	components := []entity.Component{
+		resolvedComponent("app", "1.0.0"),
+		resolvedComponent("dep", "1.0.0"),
+	}
+	// app depends on dep; the plan must order dep first.
+	components[0].Versions[0].Dependencies = []entity.ComponentDependency{{ID: "dep"}}
+
+	h, _ := newResolvedHandler(repo, components)
+	plan, err := h.Handle(context.Background(), Query{Requirements: []entity.VersionRequirement{{ID: "app"}}})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	var ids []string
+	for _, cp := range plan.Components {
+		ids = append(ids, cp.Component.ID)
+	}
+	if want := []string{"dep", "app"}; !slices.Equal(ids, want) {
+		t.Errorf("plan order = %v, want %v (dependencies first)", ids, want)
+	}
+	if plan.Components[0].Version != "1.0.0" {
+		t.Errorf("dep resolved version = %q, want 1.0.0", plan.Components[0].Version)
+	}
+	if plan.Components[1].Version != "1.0.0" {
+		t.Errorf("app resolved version = %q, want 1.0.0", plan.Components[1].Version)
+	}
+}
+
+func TestHandle_RequirementsFeedPinnedVersionIntoPlan(t *testing.T) {
+	repo := &fakeRepo{release: entity.Release{
+		TagName: "v2.0.0",
+		Assets:  []entity.Asset{{Name: "x.zip", Size: 1, BrowserDownloadURL: "http://example.com/x.zip"}},
+	}}
+	components := []entity.Component{
+		{ID: "comp", Name: "comp",
+			Sources:  []entity.ComponentSource{{URL: "https://example.com/comp"}},
+			Versions: entity.ComponentVersions{{Version: "1.0.0"}, {Version: "2.0.0"}},
+		},
+	}
+	h, _ := newResolvedHandler(repo, components)
+	plan, err := h.Handle(context.Background(), Query{Requirements: []entity.VersionRequirement{{ID: "comp", Version: "1.0.0"}}})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := plan.Components[0].Version; got != "1.0.0" {
+		t.Errorf("resolved version = %q, want 1.0.0 (pin)", got)
+	}
+	// The release tag is the provider's artifact version and stays untouched.
+	if got := plan.Components[0].Artifacts[0].Version; got != "v2.0.0" {
+		t.Errorf("artifact version = %q, want v2.0.0 (release tag)", got)
+	}
+}
+
+func TestHandle_RequirementsResolutionFailureAbortsPlan(t *testing.T) {
+	h, _ := newResolvedHandler(&fakeRepo{}, []entity.Component{resolvedComponent("app", "1.0.0")})
+
+	// An unknown requirement cannot produce a plan.
+	if _, err := h.Handle(context.Background(), Query{Requirements: []entity.VersionRequirement{{ID: "ghost"}}}); err == nil {
+		t.Fatal("expected an error for an unknown requirement")
+	}
+
+	// A dependency cycle cannot produce a plan either.
+	cycle := []entity.Component{
+		resolvedComponent("a", "1.0.0"),
+		resolvedComponent("b", "1.0.0"),
+	}
+	cycle[0].Versions[0].Dependencies = []entity.ComponentDependency{{ID: "b"}}
+	cycle[1].Versions[0].Dependencies = []entity.ComponentDependency{{ID: "a"}}
+	hc, _ := newResolvedHandler(&fakeRepo{}, cycle)
+	if _, err := hc.Handle(context.Background(), Query{Requirements: []entity.VersionRequirement{{ID: "a"}}}); err == nil {
+		t.Fatal("expected an error for a cyclic dependency graph")
+	}
+}
+
+func TestHandle_RequirementsWithoutResolverErrors(t *testing.T) {
+	h := newHandler(&fakeRepo{})
+	if _, err := h.Handle(context.Background(), Query{Requirements: []entity.VersionRequirement{{ID: "app"}}}); err == nil {
+		t.Fatal("expected an error when no resolver is wired")
+	}
+}
+
+func TestHandle_RequirementsTargetIncompatibilityAbortsPlan(t *testing.T) {
+	components := []entity.Component{
+		{ID: "win_only", Name: "win_only",
+			Sources:     []entity.ComponentSource{{URL: "https://example.com/win"}},
+			SupportedOS: []entity.OS{entity.OSWin32},
+			Versions:    entity.ComponentVersions{{Version: "1.0.0"}},
+		},
+	}
+	h, _ := newResolvedHandler(&fakeRepo{}, components)
+	if _, err := h.Handle(context.Background(), Query{
+		Requirements: []entity.VersionRequirement{{ID: "win_only"}},
+		TargetOS:     entity.OSLinux,
+	}); err == nil {
+		t.Fatal("expected an error for a requirement incompatible with the target")
 	}
 }

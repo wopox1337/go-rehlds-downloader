@@ -311,7 +311,9 @@ func TestNewCatalogParsesVersions(t *testing.T) {
         description: initial release line
         dependencies:
           - id: metamod_r
+            constraint: "^2.0.0"
           - id: reapi
+            constraint: ">=1.3.0"
             optional: true
       - version: "2.0.0"
         yanked: true
@@ -336,8 +338,14 @@ func TestNewCatalogParsesVersions(t *testing.T) {
 	if len(v.Dependencies) != 2 || v.Dependencies[0].ID != "metamod_r" || v.Dependencies[0].Optional {
 		t.Errorf("versions[0].Dependencies = %+v, want metamod_r then reapi", v.Dependencies)
 	}
+	if v.Dependencies[0].Constraint != "^2.0.0" {
+		t.Errorf("metamod_r constraint = %q, want the constraint reference preserved", v.Dependencies[0].Constraint)
+	}
 	if !v.Dependencies[1].Optional {
 		t.Error("reapi dependency must be optional")
+	}
+	if v.Dependencies[1].Constraint != ">=1.3.0" {
+		t.Errorf("reapi constraint = %q, want >=1.3.0", v.Dependencies[1].Constraint)
 	}
 
 	v2 := component.Versions[1]

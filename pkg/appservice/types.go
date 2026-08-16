@@ -39,11 +39,14 @@ type Version struct {
 	Description  string
 }
 
-// Dependency is a version-specific dependency declaration: the component a
-// version requires (optionally catalog-qualified) and whether it is optional.
+// Dependency is a version-specific dependency requirement: the component a
+// version requires (optionally catalog-qualified), an optional version
+// constraint reference ("" matches any version) and whether it is optional.
+// The constraint is metadata only — evaluation happens during resolution.
 type Dependency struct {
-	ID       string
-	Optional bool
+	ID         string
+	Constraint string
+	Optional   bool
 }
 
 // Catalog describes one source catalog composed into the effective catalog
@@ -231,7 +234,7 @@ func fromComponent(c entity.Component) Component {
 		for _, v := range c.Versions {
 			deps := make([]Dependency, 0, len(v.Dependencies))
 			for _, d := range v.Dependencies {
-				deps = append(deps, Dependency{ID: d.ID, Optional: d.Optional})
+				deps = append(deps, Dependency{ID: d.ID, Constraint: d.Constraint, Optional: d.Optional})
 			}
 			out.Versions = append(out.Versions, Version{
 				ID:           v.Version,

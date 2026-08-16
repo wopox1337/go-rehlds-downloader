@@ -6,16 +6,22 @@ import (
 	"strings"
 )
 
-// ComponentDependency is a version-specific dependency declaration: the
-// component a version requires (optionally catalog-qualified) and whether the
-// dependency is optional. Declarations are pure metadata at this stage — they
-// are neither constraint-evaluated nor resolved here (see the SemVer and
-// dependency-graph issues that follow).
+// ComponentDependency is a version-specific dependency requirement: the
+// component a version requires (optionally catalog-qualified), an optional
+// version constraint reference and whether the dependency is optional.
+// Declarations are pure metadata at this stage — constraints are references
+// that are neither parsed nor evaluated here; that is the job of the resolver
+// built on the dependency graph and the SemVer layer.
 type ComponentDependency struct {
 	// ID is the required component id; it may be catalog-qualified
 	// ("catalogID:componentID") when it refers to a component of another
 	// catalog.
 	ID string `json:"id" yaml:"id"`
+	// Constraint is an optional version constraint reference (e.g. ">=1.2.0",
+	// "^2.0.0") using the syntax documented by the SemVer layer. An empty
+	// constraint matches every version. It is metadata only: evaluation
+	// happens during resolution, not at catalog load time.
+	Constraint string `json:"constraint,omitempty" yaml:"constraint,omitempty"`
 	// Optional marks the dependency as recommended but not required.
 	Optional bool `json:"optional,omitempty" yaml:"optional,omitempty"`
 }

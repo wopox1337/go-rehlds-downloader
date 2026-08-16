@@ -18,6 +18,9 @@ var (
 	// game/platform it does not support. Compatibility is evaluated before
 	// resolution so incompatible components never reach the network.
 	ErrIncompatibleTarget = errors.New("component is not compatible with the target game/platform")
+	// ErrDependencyCycle is returned when a dependency graph contains a cycle
+	// and therefore no deterministic dependency order can be produced.
+	ErrDependencyCycle = errors.New("dependency cycle detected")
 
 	// Catalog loading and composition failures.
 	//

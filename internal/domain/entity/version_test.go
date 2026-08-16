@@ -28,8 +28,8 @@ func TestComponentVersionsValidate(t *testing.T) {
 		Version: "1.0.0",
 		Name:    "Stable",
 		Dependencies: []ComponentDependency{
-			{ID: "metamod_r"},
-			{ID: "reapi", Optional: true},
+			{ID: "metamod_r", Constraint: "^2.0.0"},
+			{ID: "reapi", Constraint: ">=1.3.0, <2.0.0", Optional: true},
 		},
 		Yanked:       false,
 		YankedReason: "",
@@ -41,6 +41,18 @@ func TestComponentVersionsValidate(t *testing.T) {
 	}}
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("valid versions rejected: %v", err)
+	}
+}
+
+func TestComponentVersionsValidateAllowsBlankConstraint(t *testing.T) {
+	// A constraint is a free-form reference; an empty string matches every
+	// version and must stay valid at load time.
+	versions := ComponentVersions{{
+		Version:      "1.0.0",
+		Dependencies: []ComponentDependency{{ID: "metamod_r"}},
+	}}
+	if err := versions.Validate(); err != nil {
+		t.Fatalf("blank constraint rejected: %v", err)
 	}
 }
 

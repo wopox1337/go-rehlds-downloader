@@ -94,8 +94,9 @@ type versionEntry struct {
 
 // dependencyEntry declares one version-specific dependency of a component.
 type dependencyEntry struct {
-	ID       string `json:"id" yaml:"id"`
-	Optional bool   `json:"optional,omitempty" yaml:"optional,omitempty"`
+	ID         string `json:"id" yaml:"id"`
+	Constraint string `json:"constraint,omitempty" yaml:"constraint,omitempty"`
+	Optional   bool   `json:"optional,omitempty" yaml:"optional,omitempty"`
 }
 
 // legacyMapping mirrors the superseded install_mappings entry shape.
@@ -294,7 +295,7 @@ func parseCatalog(contents []byte, source string, kind entity.CatalogSourceKind)
 			for _, v := range entry.Versions {
 				deps := make([]entity.ComponentDependency, 0, len(v.Dependencies))
 				for _, d := range v.Dependencies {
-					deps = append(deps, entity.ComponentDependency{ID: d.ID, Optional: d.Optional})
+					deps = append(deps, entity.ComponentDependency{ID: d.ID, Constraint: d.Constraint, Optional: d.Optional})
 				}
 				versions = append(versions, entity.ComponentVersion{
 					Version:      v.Version,

@@ -18,6 +18,7 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getplan"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getrelease"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/listcomponents"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/resolve"
 )
 
 // Options configures application wiring.
@@ -48,6 +49,7 @@ type Application struct {
 	Catalog    *listcomponents.Handler
 	GetRelease *getrelease.Handler
 	Plan       *getplan.Handler
+	Resolve    *resolve.Handler
 	Download   *download.Handler
 }
 
@@ -94,6 +96,7 @@ func New(opts Options) (*Application, error) {
 		return nil, fmt.Errorf("init resolver: %w", err)
 	}
 	getPlanHandler := getplan.NewHandler(getReleaseHandler, versionResolver)
+	resolveHandler := resolve.NewHandler(versionResolver)
 	installerAdapter := installer.NewAdapter()
 	downloadHandler := download.NewHandler(getPlanHandler, storage, installerAdapter)
 
@@ -106,6 +109,7 @@ func New(opts Options) (*Application, error) {
 		Catalog:    listcomponents.NewHandler(catalog),
 		GetRelease: getReleaseHandler,
 		Plan:       getPlanHandler,
+		Resolve:    resolveHandler,
 		Download:   downloadHandler,
 	}, nil
 }

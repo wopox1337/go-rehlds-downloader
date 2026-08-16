@@ -130,14 +130,89 @@ type Asset struct {
 	URL  string
 }
 
-// PlanRequest requests the resolved download/install plan for the component
-// IDs given, filtered by TargetOS ("linux", "win32" or empty for every OS).
+// ResolveRequirement is one explicit component requirement of a ResolveRequest:
+// an id (bare or catalog-qualified) plus an optional exact version pin.
+type ResolveRequirement struct {
+	// ID is the effective component id to resolve (e.g. "rehlds" or
+	// "csdm:csdm_mod").
+	ID string
+	// Version pins the exact catalog version id to select. An empty version
+	// lets the selection policy choose the latest matching version. A pin is
+	// never silently overridden: it fails the resolution when it conflicts
+	// with the merged constraints.
+	Version string
+}
+
+// ResolveRequest requests deterministic dependency resolution over the catalog.
+// Requirements are the explicit components to resolve; TargetGame and TargetOS
+// are optional compatibility filters (an empty target applies no filter).
+type ResolveRequest struct {
+	Requirements []ResolveRequirement
+	TargetGame   string
+	TargetOS     string
+}
+
+// ResolvedComponent is one component of a Resolution: the selected version and
+// the resolved requirements of that version.
+type ResolvedComponent struct {
+	// ID is the effective (possibly catalog-qualified) component id.
+	ID string
+	// Version is the selected catalog version id ("" for a latest-only
+	// component with no declared versions, whose implicit latest is selected).
+	Version string
+	// Pinned reports whether the version was fixed by an explicit request pin
+	// rather than chosen by the selection policy.
+	Pinned bool
+	// Dependencies lists the selected version's requirements resolved to their
+	// concrete versions, in declaration order. Dropped optional dependencies
+	// are absent.
+	Dependencies []ResolvedDependency
+}
+
+// ResolvedDependency is one requirement of a resolved component together with
+// the concrete version it resolved to.
+type ResolvedDependency struct {
+	// ID is the dependency's effective component id.
+	ID string
+	// Version is the version selected for the dependency ("" for a
+	// latest-only dependency).
+	Version string
+	// Constraint is the constraint reference that was applied ("" = any).
+	Constraint string
+	// Optional reports whether the dependency is optional.
+	Optional bool
+}
+
+// Resolution is the deterministic outcome of Service.Resolve: every component
+// required by the request — directly or transitively — with its concrete
+// selected version, plus an install-friendly component order.
+type Resolution struct {
+	// Components maps every resolved component id to its resolved version.
+	Components map[string]ResolvedComponent
+	// Order lists the resolved component ids in install order (dependencies
+	// before dependents), deterministic and free of cycles.
+	Order []string
+}
+
 // PlanRequest requests an explicit install plan for the given component IDs.
 // TargetOS and TargetGame are optional constraints; when set, components that
 // are not compatible with the target are rejected (ErrIncompatibleTarget)
 // instead of being resolved.
+//
+// Requirements and ComponentIDs are two alternative inputs: Requirements
+// resolves explicit version requirements through the dependency resolver first
+// so the plan follows the deterministic resolved graph (dependencies first,
+// each component carrying its selected version); ComponentIDs selects
+// components directly (legacy latest-only behavior). When Requirements is set,
+// ComponentIDs is ignored.
 type PlanRequest struct {
 	ComponentIDs []string
+	// Requirements are explicit component requirements (ids plus optional
+	// version pins) resolved through the dependency resolver before the plan
+	// is built. The resolved set — including transitive dependencies — drives
+	// the plan; a resolution failure aborts it (ErrUnknownComponent,
+	// ErrUnsatisfiable, ErrDependencyCycle, ...).
+	Requirements []ResolveRequirement
 	TargetOS     string
 	TargetGame   string
 }
@@ -181,8 +256,16 @@ type SourceFailure struct {
 // overrides the runtime staging root (archives are saved there and installed
 // files are materialized under its dist/ subdirectory). Empty OutputPath
 // selects the service's default output directory.
+//
+// Requirements and ComponentIDs are two alternative inputs with the same
+// semantics as PlanRequest.Requirements: when Requirements is set, ComponentIDs
+// is ignored and the run follows the deterministic resolution order.
 type InstallRequest struct {
-	ComponentIDs     []string
+	ComponentIDs []string
+	// Requirements are explicit component requirements (ids plus optional
+	// version pins) resolved through the dependency resolver before the plan
+	// is built; see PlanRequest.Requirements.
+	Requirements     []ResolveRequirement
 	TargetOS         string
 	TargetGame       string
 	PreserveArchives bool
@@ -349,6 +432,26 @@ func fromResults(results []download.Result) InstallResult {
 	}
 	if len(errs) > 0 {
 		out.Err = errors.Join(errs...)
+	}
+	return out
+}
+
+func fromResolution(r entity.Resolution) Resolution {
+	out := Resolution{
+		Components: make(map[string]ResolvedComponent, len(r.Components)),
+		Order:      append([]string(nil), r.Order...),
+	}
+	for id, rc := range r.Components {
+		deps := make([]ResolvedDependency, 0, len(rc.Dependencies))
+		for _, d := range rc.Dependencies {
+			deps = append(deps, ResolvedDependency{
+				ID:         d.ID,
+				Version:    d.Version,
+				Constraint: d.Constraint,
+				Optional:   d.Optional,
+			})
+		}
+		out.Components[id] = ResolvedComponent{ID: rc.ID, Version: rc.Version, Pinned: rc.Pinned, Dependencies: deps}
 	}
 	return out
 }

@@ -65,7 +65,7 @@ explicitly.
 - Parallel downloads — every component downloads at the same time
 - Live progress bars with percentages for each component
 - Cancel anytime with `ESC` / `q` / `Ctrl+C`
-- CLI mode for scripts and automation (`--all`, `--component rehlds,reapi`, `--os linux`)
+- CLI mode for scripts and automation (`--all`, `--component rehlds,reapi`, `--os linux`), with explicit version pins (`--component rehlds@3.8.1.0`)
 - Release caching — repeat runs make **zero** GitHub API calls while the cache
   is fresh (default `1h`)
 - Optional rate limiting for testing (`--rate-limit 500k`)
@@ -163,6 +163,9 @@ cannot be changed inside the TUI (use the CLI `--output` flag).
 # Download selected components (comma-separated ids)
 ./bin/go-rehlds-downloader --component rehlds,reapi,metamod_r
 
+# Pin explicit versions for some components (latest for the rest)
+./bin/go-rehlds-downloader --component rehlds@3.8.1.0,reapi
+
 # Choose a destination folder and keep archives after install
 ./bin/go-rehlds-downloader --all --output ./my_server --preserve-archives
 
@@ -181,6 +184,31 @@ compatible components are selected; when a component is named explicitly with
 any download (`error: component not compatible with the target`). `--list
 --game valve` shows only the components available for that game. Leave `--game`
 empty for "any game" (backward compatible default).
+
+**Version selection** (`--component id@version`): an entry may pin an explicit
+catalog version with an `@` suffix. Pinning at least one component routes the
+**whole** selection through the shared dependency resolver (the same
+application service `appservice.Resolve`/`Install` expose), so the resolved
+set and the install order follow the deterministic resolution graph —
+dependencies first — and every pin is validated and never silently overridden:
+
+```sh
+# pin one version, keep latest for the others
+./bin/go-rehlds-downloader --component rehlds@3.8.1.0,reapi
+
+# a pinned version's required dependencies are pulled in automatically
+./bin/go-rehlds-downloader --component amxmodx@1.10.0
+```
+
+Malformed requests (empty ids or versions, multiple `@`) and resolution
+failures (unknown component, incompatible game/platform, unknown or yanked
+version, unsatisfiable constraints, dependency cycles) are reported to stderr
+**before any download**, with exit code `1`. An unpinned `--component` keeps
+the legacy latest-release behavior exactly. Version selection requires
+`versions:` metadata in the catalog — the default embedded catalog declares
+none, so a pin there fails with "version is not declared"; enable it by
+[exporting and editing the catalog](#configuration) or loading a
+[custom catalog](#modular-and-remote-catalogs).
 
 During a CLI download, one live status line shows the current archive and its
 transfer size. When it finishes, a compact colourised summary lists installed
@@ -514,8 +542,8 @@ compatibility.
   (version id, resolved dependency list) and a deterministic `Order` where every
   dependency precedes its dependents.
 
-The resolver is foundational: it is consumed by the plan builder (#112) and is
-not yet wired into any usecase or presentation layer.
+The resolver is foundational: it is consumed by the plan builder (#112), the
+public application service (#113) and the CLI version selection (#114).
 
 ### Modular and remote catalogs
 
@@ -611,7 +639,7 @@ the raw file path) over a mutable branch URL so installations stay reproducible.
 | Flag | Description |
 |------|-------------|
 | `--all` | Download all components |
-| `--component ids` | Comma-separated component ids |
+| `--component ids` | Comma-separated component ids; `id@version` pins an explicit version (e.g. `rehlds,reapi@3.8.1.0`) |
 | `--catalog source` | Load an additional component catalog: a local YAML path or HTTPS URL (repeatable). Secondary catalogs qualify their component ids as `catalogID:componentID` |
 | `--os os` | Target OS: `linux`, `win32` (empty = every OS) |
 | `--game game` | Target game (e.g. `cstrike`, `valve`); restricts the run to compatible components |

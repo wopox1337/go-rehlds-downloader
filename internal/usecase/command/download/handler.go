@@ -27,9 +27,10 @@ func NewHandler(getPlan *getplan.Handler, storage port.FileStorage, installer po
 
 // Handle downloads all selected components and returns per-component results.
 // It runs the explicit three-phase pipeline of the plan: build an immutable
-// plan (resolve releases, select artifacts), download every artifact
+// plan (resolve the dependency graph when the command carries requirements,
+// then resolve releases and select artifacts), download every artifact
 // concurrently, then install and patch each archive serially in the exact plan
-// order.
+// order. A failed dependency resolution aborts the run before any download.
 //
 // Downloads can run concurrently because they only write to per-source archive
 // files; install plans are applied serially, in the component order given in
@@ -40,9 +41,9 @@ func NewHandler(getPlan *getplan.Handler, storage port.FileStorage, installer po
 // runs non-idempotent. Failures are tracked per archive so a partial run still
 // yields useful per-component status.
 func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
-	plan, err := h.getPlan.Handle(ctx, getplan.Query{Components: cmd.Components, TargetOS: cmd.TargetOS, TargetGame: cmd.TargetGame})
+	plan, err := h.getPlan.Handle(ctx, getplan.Query{Components: cmd.Components, Requirements: cmd.Requirements, TargetOS: cmd.TargetOS, TargetGame: cmd.TargetGame})
 	if err != nil {
-		slog.Warn("download command received no components")
+		slog.Warn("download plan build failed", "error", err)
 		return nil, err
 	}
 

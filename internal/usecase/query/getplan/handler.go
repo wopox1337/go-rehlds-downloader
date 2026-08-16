@@ -2,6 +2,7 @@ package getplan
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -16,35 +17,97 @@ import (
 // filesystem mutation so the plan can also feed dry-run and preview flows.
 type Handler struct {
 	getRelease *getrelease.Handler
+	resolver   *entity.Resolver
 }
 
-// NewHandler creates a BuildPlan query handler.
-func NewHandler(getRelease *getrelease.Handler) *Handler {
-	return &Handler{getRelease: getRelease}
+// NewHandler creates a BuildPlan query handler. resolver is optional: when it
+// is nil only the legacy component-list input (Query.Components) is available
+// and a query carrying Requirements fails.
+func NewHandler(getRelease *getrelease.Handler, resolver *entity.Resolver) *Handler {
+	return &Handler{getRelease: getRelease, resolver: resolver}
 }
 
-// Handle builds the plan in the exact component order of the query, with the
-// sources of each component in catalog order. Release resolution for every
-// source runs concurrently (network I/O), but the produced plan preserves
-// deterministic ordering; failures are recorded per source/component instead of
-// aborting the whole run.
+// Handle builds the plan from the query. Two inputs are supported:
+//
+//   - Query.Components (legacy): the plan preserves the query order and no
+//     version is resolved.
+//   - Query.Requirements: the dependency resolver selects the concrete
+//     versions and the transitive component set first; the plan then follows
+//     the deterministic resolution order (dependencies before dependents) and
+//     every component plan carries its selected version. A failed resolution
+//     aborts the plan, so an unresolved or incompatible graph can never
+//     produce a download/install plan.
+//
+// Release resolution for every source runs concurrently (network I/O), but the
+// produced plan preserves deterministic ordering; failures are recorded per
+// source/component instead of aborting the whole run.
 func (h *Handler) Handle(ctx context.Context, q Query) (entity.DownloadPlan, error) {
+	if len(q.Requirements) > 0 {
+		return h.handleRequirements(ctx, q)
+	}
+	return h.handleComponents(ctx, q)
+}
+
+// planComponent is one planned component together with the catalog version id
+// the resolver selected for it ("" when no version was resolved).
+type planComponent struct {
+	component entity.Component
+	version   string
+}
+
+// handleComponents builds the plan for the legacy component-list input,
+// preserving the query order.
+func (h *Handler) handleComponents(ctx context.Context, q Query) (entity.DownloadPlan, error) {
 	if len(q.Components) == 0 {
 		slog.Warn("plan query received no components")
 		return entity.DownloadPlan{}, entity.ErrNoComponents
 	}
-
-	plan := entity.DownloadPlan{Components: make([]entity.ComponentPlan, len(q.Components))}
+	items := make([]planComponent, len(q.Components))
 	for i, comp := range q.Components {
-		plan.Components[i].Component = comp
+		items[i].component = comp
 	}
+	return h.buildPlan(ctx, q, items)
+}
 
+// handleRequirements resolves the explicit requirements through the resolver
+// and builds the plan over the resolved graph, in resolution order. Resolution
+// failures abort the plan so an unresolved or incompatible graph can never
+// produce a download/install plan.
+func (h *Handler) handleRequirements(ctx context.Context, q Query) (entity.DownloadPlan, error) {
+	if h.resolver == nil {
+		return entity.DownloadPlan{}, errors.New("dependency resolution is not available")
+	}
+	target := entity.Target{Game: q.TargetGame, Platform: q.TargetOS}
+	resolution, err := h.resolver.Resolve(entity.ResolutionRequest{Requirements: q.Requirements, Target: target})
+	if err != nil {
+		slog.Error("dependency resolution failed", "requirements", len(q.Requirements), "error", err)
+		return entity.DownloadPlan{}, err
+	}
+	items := make([]planComponent, 0, len(resolution.Order))
+	for _, id := range resolution.Order {
+		comp, ok := h.resolver.Component(id)
+		if !ok {
+			continue
+		}
+		items = append(items, planComponent{component: comp, version: resolution.Components[id].Version})
+	}
+	slog.Info("resolved component set", "components", len(items), "requirements", len(q.Requirements))
+	return h.buildPlan(ctx, q, items)
+}
+
+// buildPlan resolves the artifacts of every planned component concurrently
+// (network I/O) and assembles the plan in the given — already deterministic —
+// component order.
+func (h *Handler) buildPlan(ctx context.Context, q Query, items []planComponent) (entity.DownloadPlan, error) {
+	plan := entity.DownloadPlan{Components: make([]entity.ComponentPlan, len(items))}
 	target := entity.Target{Game: q.TargetGame, Platform: q.TargetOS}
 	gameNames := entity.GameNames([]entity.Game{q.TargetGame})
 
 	g, gctx := errgroup.WithContext(ctx)
 	for i := range plan.Components {
 		idx := i
+		plan.Components[idx].Component = items[idx].component
+		plan.Components[idx].Version = items[idx].version
 		g.Go(func() error {
 			cp := &plan.Components[idx]
 			if !cp.Component.CompatibleWithTarget(target) {
@@ -71,7 +134,7 @@ func (h *Handler) Handle(ctx context.Context, q Query) (entity.DownloadPlan, err
 				}
 				cp.Artifacts = append(cp.Artifacts, artifact)
 			}
-			slog.Info("component plan resolved", "component", cp.Component.ID, "artifacts", len(cp.Artifacts), "failures", len(cp.Failures))
+			slog.Info("component plan resolved", "component", cp.Component.ID, "version", cp.Version, "artifacts", len(cp.Artifacts), "failures", len(cp.Failures))
 			return nil
 		})
 	}

@@ -22,6 +22,22 @@ var (
 	// and therefore no deterministic dependency order can be produced.
 	ErrDependencyCycle = errors.New("dependency cycle detected")
 
+	// Resolution failures.
+	//
+	// ErrUnknownComponent is returned when a requirement or a dependency
+	// references a component id that no catalog provides.
+	ErrUnknownComponent = errors.New("unknown component")
+	// ErrVersionNotFound is returned when a pinned version is not declared by
+	// its component.
+	ErrVersionNotFound = errors.New("version is not declared by its component")
+	// ErrVersionYanked is returned when the selected or pinned version is
+	// yanked and therefore must not be installed.
+	ErrVersionYanked = errors.New("version is yanked")
+	// ErrUnsatisfiable is returned when no version of a component satisfies
+	// the merged version constraints (or a pinned version conflicts with them,
+	// or the constraint system admits no consistent assignment).
+	ErrUnsatisfiable = errors.New("no version satisfies the version constraints")
+
 	// Catalog loading and composition failures.
 	//
 	// ErrNoCatalogs is returned when catalog composition receives no catalog.

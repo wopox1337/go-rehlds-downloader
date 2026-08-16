@@ -414,17 +414,17 @@ migrate.
 time (wrapped in `ErrInvalidCatalog`): an explicitly empty `versions: []`
 list, blank or duplicate version ids, and dependencies without an id or
 duplicated within a version. Dependency references are not checked against the
-component catalog — that is the job of the future resolver.
+component catalog — that is the job of the resolver below.
 
 The embedded `ListComponents`/`Component` API exposes the same metadata
 (`Versions`, `Dependencies`, `Yanked`) for embedders.
 
 ### Semantic versions and constraints
 
-Version matching in the future resolver (tracked by the #23 roadmap) is built
-on a small standalone domain package, `internal/domain/version`, that parses
-and compares semantic versions and constraints deterministically. It has no
-component or catalog knowledge and delegates to the well-tested
+Version matching (tracked by the #23 roadmap) is built on a small standalone
+domain package, `internal/domain/version`, that parses and compares semantic
+versions and constraints deterministically. It has no component or catalog
+knowledge and delegates to the well-tested
 `Masterminds/semver/v3` implementation.
 
 - **Version syntax** — SemVer 2.0.0 with coercing parsing: `1.2.3`,
@@ -446,8 +446,8 @@ component or catalog knowledge and delegates to the well-tested
 - **Errors** — invalid versions and constraints are typed
   (`ErrInvalidVersion`, `ErrInvalidConstraint`) and wrap the offending input.
 
-Catalog `versions:` ids are still free-form today; constraint evaluation is
-the job of the resolver, which lands next in the #23 roadmap.
+Catalog `versions:` ids are still free-form today; the resolver described below
+evaluates constraints and selects versions, and lands next in the #23 roadmap.
 
 ### Component dependency graph model
 
@@ -478,6 +478,44 @@ selects versions or evaluates constraints (that is the resolver's job).
 
 The graph model has no network, filesystem or presentation knowledge and is
 the traversal/cycle foundation the resolver (#111) builds on.
+
+### Version and dependency resolver
+
+The domain layer resolves component requirements into concrete versions and an
+install-friendly order — `entity.Resolver` in `internal/domain/entity`. It is
+pure domain logic (no network or filesystem side effects) consuming the
+catalog, the `versions:` metadata, SemVer constraints and target
+compatibility.
+
+- **Request** — `entity.Resolve` takes a `ResolutionRequest`: an ordered list of
+  `VersionRequirement`s (component id + optional exact `Version` pin) and an
+  optional `Target` (game + platform). An empty request fails with
+  `ErrNoComponents`; a duplicate id fails with `ErrDuplicateComponentID`.
+- **Constraint merging** — requirements on the same component merge into a
+  single constraint (`>=1.0.0, <2.0.0`), deduplicated; contributions accumulate
+  monotonically across selections (mirroring the dependency graph's edge union),
+  so constraints are never silently dropped.
+- **Selection policy** — the highest-ranked non-yanked version satisfying the
+  merged constraint wins: SemVer precedence first, then declaration order;
+  unparseable version ids rank below parseable ones (latest declared wins
+  among equals). Components without a `versions:` block resolve to an implicit
+  latest version and are assumed to satisfy any constraint.
+- **Pins** — an exact `Version` requirement is never overridden; undeclared,
+  yanked and conflicting pins fail with `ErrVersionNotFound`,
+  `ErrVersionYanked` and `ErrUnsatisfiable`.
+- **Dependencies** — required dependencies must resolve (unknown, incompatible
+  or unsatisfiable → `ErrUnknownComponent`, `ErrIncompatibleTarget`,
+  `ErrUnsatisfiable`); optional dependencies are attempted and silently dropped
+  when their subtree cannot resolve.
+- **Cycles** — resolution itself converges on cyclic graphs; only computing the
+  install-friendly `Order` fails, with `ErrDependencyCycle` wrapping a cycle
+  path.
+- **Result** — `entity.Resolution` carries the per-component `ResolvedComponent`
+  (version id, resolved dependency list) and a deterministic `Order` where every
+  dependency precedes its dependents.
+
+The resolver is foundational: it is consumed by the plan builder (#112) and is
+not yet wired into any usecase or presentation layer.
 
 ### Modular and remote catalogs
 

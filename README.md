@@ -394,9 +394,12 @@ Version metadata semantics:
   evaluation is a separate layer);
 - `dependencies` — optional list of components this version requires. Each
   entry has a required `id` (may be catalog-qualified, e.g.
-  `csdm:csdm_mod`) and an optional `optional: true` flag. Declarations are
-  **metadata only** — they are not resolved at load time and the downloader
-  still installs exactly the components you select;
+  `csdm:csdm_mod`), an optional `constraint` — a version constraint
+  *reference* using the syntax documented under "Semantic versions and
+  constraints" (e.g. `>=1.2.0`, `^2.0.0`; empty matches any version) — and an
+  optional `optional: true` flag. Declarations are **metadata only** — they
+  are not resolved at load time and the downloader still installs exactly the
+  components you select;
 - `yanked` — marks the version as unavailable; it stays declared for
   compatibility/metadata purposes but must not be installed. `yanked_reason`
   is an optional human-readable note.
@@ -445,6 +448,36 @@ component or catalog knowledge and delegates to the well-tested
 
 Catalog `versions:` ids are still free-form today; constraint evaluation is
 the job of the resolver, which lands next in the #23 roadmap.
+
+### Component dependency graph model
+
+The domain layer also owns a deterministic **dependency graph** model
+(`internal/domain/entity`): a structural directed graph whose nodes are
+component ids (possibly catalog-qualified) and whose edges are the dependency
+requirements declared by the components' versions. It is pure data — ids and
+constraint references are opaque strings preserved verbatim, so it never
+selects versions or evaluates constraints (that is the resolver's job).
+
+- **Build** — `entity.NewDependencyGraph(components)` assembles a
+  component-level graph from a catalog: nodes follow the given order and every
+  declared dependency of every declared version becomes an edge, deduplicated
+  by (target, constraint, optional). Duplicate or empty component ids are
+  rejected.
+- **Direct dependencies** — `Dependencies(id)` returns the declared
+  requirements in declaration order, carrying `ID`, `Constraint` and
+  `Optional`.
+- **Transitive traversal** — `TransitiveDependencies(id)` walks the graph in
+  deterministic pre-order without duplicates (unknown targets are kept as
+  leaves).
+- **Ordering** — `TopologicalOrder()` returns an install-friendly order where
+  every dependency precedes its dependent; it fails with `ErrDependencyCycle`
+  when the graph contains a cycle.
+- **Cycle detection** — `Cycles()` returns every elementary cycle exactly once
+  as a path (e.g. `["a","b","a"]` for `a→b→a`; self-dependencies surface as
+  `["a","a"]`), deterministically ordered by the smallest node.
+
+The graph model has no network, filesystem or presentation knowledge and is
+the traversal/cycle foundation the resolver (#111) builds on.
 
 ### Modular and remote catalogs
 

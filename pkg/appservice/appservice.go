@@ -40,6 +40,7 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getplan"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getrelease"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/listcomponents"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/resolve"
 )
 
 // Options configures the embedded application service. Zero values select the
@@ -146,7 +147,7 @@ func (s *Service) ListComponentsForTarget(ctx context.Context, t Target) ([]Comp
 	out := make([]ComponentAvailability, 0, len(components))
 	for _, c := range components {
 		avail := ComponentAvailability{
-			Component: fromComponent(c),
+			Component:  fromComponent(c),
 			Compatible: true,
 		}
 		if !c.CompatibleWithTarget(target) {
@@ -189,13 +190,51 @@ func (s *Service) GetRelease(ctx context.Context, req GetReleaseRequest) (Releas
 	return fromRelease(release), nil
 }
 
+// Resolve resolves explicit version requirements against the catalog into a
+// deterministic graph of concrete versions, including transitive dependencies.
+// It is pure catalog/domain work — no network or filesystem access — so it is
+// safe for preview, dry-run and audit flows. Each requirement is an id (bare or
+// catalog-qualified) plus an optional exact version pin; TargetGame/TargetOS
+// optionally filter by compatibility. The returned Resolution carries every
+// resolved component with its selected version, its resolved dependencies and
+// the install-friendly order (dependencies first). Cancelling ctx aborts the
+// call. Failures are the typed resolver sentinels re-exported by this package
+// (ErrUnknownComponent, ErrIncompatibleTarget, ErrVersionNotFound,
+// ErrVersionYanked, ErrUnsatisfiable, ErrDependencyCycle).
+func (s *Service) Resolve(ctx context.Context, req ResolveRequest) (Resolution, error) {
+	if len(req.Requirements) == 0 {
+		return Resolution{}, ErrNoComponents
+	}
+	targetGame, err := s.normalizeTargetGame(req.TargetGame)
+	if err != nil {
+		return Resolution{}, err
+	}
+	targetOS, err := normalizeTargetOS(req.TargetOS)
+	if err != nil {
+		return Resolution{}, err
+	}
+	requirements, err := validateRequirements(req.Requirements)
+	if err != nil {
+		return Resolution{}, err
+	}
+	res, err := s.application.Resolve.Handle(ctx, resolve.Query{
+		Requirements: requirements,
+		Target:       entity.Target{Game: targetGame, Platform: targetOS},
+	})
+	if err != nil {
+		return Resolution{}, err
+	}
+	slog.Debug("appservice: resolved dependency graph", "components", len(res.Components))
+	return fromResolution(res), nil
+}
+
 // Plan resolves releases and selects artifacts for the requested components,
 // producing the immutable plan that an Install run would execute. It makes
 // network calls but never touches the filesystem, so it can feed dry-run and
 // preview flows. A component that is not compatible with the request target
 // (TargetOS/TargetGame) is rejected with ErrIncompatibleTarget.
 func (s *Service) Plan(ctx context.Context, req PlanRequest) (Plan, error) {
-	if len(req.ComponentIDs) == 0 {
+	if len(req.ComponentIDs) == 0 && len(req.Requirements) == 0 {
 		return Plan{}, ErrNoComponents
 	}
 	targetGame, err := s.normalizeTargetGame(req.TargetGame)
@@ -205,6 +244,21 @@ func (s *Service) Plan(ctx context.Context, req PlanRequest) (Plan, error) {
 	targetOS, err := normalizeTargetOS(req.TargetOS)
 	if err != nil {
 		return Plan{}, err
+	}
+	if len(req.Requirements) > 0 {
+		requirements, err := validateRequirements(req.Requirements)
+		if err != nil {
+			return Plan{}, err
+		}
+		plan, err := s.application.Plan.Handle(ctx, getplan.Query{
+			Requirements: requirements,
+			TargetOS:     targetOS,
+			TargetGame:   targetGame,
+		})
+		if err != nil {
+			return Plan{}, err
+		}
+		return fromPlan(plan), nil
 	}
 	components, err := s.lookupComponents(req.ComponentIDs)
 	if err != nil {
@@ -227,7 +281,7 @@ func (s *Service) Plan(ctx context.Context, req PlanRequest) (Plan, error) {
 // that is not compatible with the request target (TargetOS/TargetGame) is
 // rejected up front with ErrIncompatibleTarget.
 func (s *Service) Install(ctx context.Context, req InstallRequest, reporter ProgressReporter) (InstallResult, error) {
-	if len(req.ComponentIDs) == 0 {
+	if len(req.ComponentIDs) == 0 && len(req.Requirements) == 0 {
 		return InstallResult{}, ErrNoComponents
 	}
 	targetGame, err := s.normalizeTargetGame(req.TargetGame)
@@ -238,21 +292,30 @@ func (s *Service) Install(ctx context.Context, req InstallRequest, reporter Prog
 	if err != nil {
 		return InstallResult{}, err
 	}
-	components, err := s.lookupComponents(req.ComponentIDs)
-	if err != nil {
-		return InstallResult{}, err
-	}
-	if err := validateTargetCompatibility(components, entity.Target{Game: targetGame, Platform: targetOS}); err != nil {
-		return InstallResult{}, err
-	}
-	results, err := s.application.Download.Handle(ctx, download.Command{
-		Components:       components,
+	command := download.Command{
 		TargetOS:         targetOS,
 		TargetGame:       targetGame,
 		Reporter:         wrapReporter(reporter),
 		PreserveArchives: req.PreserveArchives,
 		OutputDir:        req.OutputPath,
-	})
+	}
+	if len(req.Requirements) > 0 {
+		requirements, err := validateRequirements(req.Requirements)
+		if err != nil {
+			return InstallResult{}, err
+		}
+		command.Requirements = requirements
+	} else {
+		components, err := s.lookupComponents(req.ComponentIDs)
+		if err != nil {
+			return InstallResult{}, err
+		}
+		if err := validateTargetCompatibility(components, entity.Target{Game: targetGame, Platform: targetOS}); err != nil {
+			return InstallResult{}, err
+		}
+		command.Components = components
+	}
+	results, err := s.application.Download.Handle(ctx, command)
 	if err != nil {
 		return InstallResult{}, err
 	}
@@ -290,6 +353,24 @@ func (s *Service) lookupComponents(ids []string) ([]entity.Component, error) {
 			return nil, fmt.Errorf("%w: %s", ErrComponentNotFound, id)
 		}
 		out = append(out, c)
+	}
+	if len(out) == 0 {
+		return nil, ErrNoComponents
+	}
+	return out, nil
+}
+
+// validateRequirements canonicalizes a request's resolve requirements:
+// whitespace is trimmed from ids and blank ids are rejected. It returns the
+// entity requirements the resolver consumes.
+func validateRequirements(rs []ResolveRequirement) ([]entity.VersionRequirement, error) {
+	out := make([]entity.VersionRequirement, 0, len(rs))
+	for i, r := range rs {
+		id := strings.TrimSpace(r.ID)
+		if id == "" {
+			return nil, fmt.Errorf("requirement #%d has an empty component id", i)
+		}
+		out = append(out, entity.VersionRequirement{ID: id, Version: r.Version})
 	}
 	if len(out) == 0 {
 		return nil, ErrNoComponents

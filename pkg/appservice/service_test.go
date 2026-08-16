@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
@@ -494,5 +495,266 @@ func TestInstallRejectsIncompatibleTarget(t *testing.T) {
 	}, nil)
 	if !errors.Is(err, ErrIncompatibleTarget) {
 		t.Errorf("Install error = %v, want ErrIncompatibleTarget", err)
+	}
+}
+
+// writeVersionedCatalog writes a secondary catalog with version metadata so
+// resolution can be exercised in isolation from the network.
+func writeVersionedCatalog(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "testmods.yaml")
+	contents := `catalog:
+  id: testmods
+  name: Test Mods
+components:
+  - id: app
+    name: App
+    sources:
+      - url: https://example.com/app.zip
+    versions:
+      - version: "1.0.0"
+      - version: "2.0.0"
+        dependencies:
+          - id: testmods:lib
+            constraint: "^2.0.0"
+      - version: "3.0.0"
+        dependencies:
+          - id: testmods:lib
+            constraint: ">=2.0.0"
+  - id: lib
+    name: Lib
+    sources:
+      - url: https://example.com/lib.zip
+    versions:
+      - version: "1.5.0"
+      - version: "2.0.0"
+      - version: "2.5.0"
+      - version: "9.9.9"
+        yanked: true
+        yanked_reason: broken builds
+  - id: lonely
+    name: Lonely
+    sources:
+      - url: https://example.com/lonely.zip
+    versions:
+      - version: "1.0.0"
+      - version: "2.0.0"
+  - id: cycle_a
+    name: Cycle A
+    sources:
+      - url: https://example.com/cycle_a.zip
+    versions:
+      - version: "1.0.0"
+        dependencies:
+          - id: testmods:cycle_b
+  - id: cycle_b
+    name: Cycle B
+    sources:
+      - url: https://example.com/cycle_b.zip
+    versions:
+      - version: "1.0.0"
+        dependencies:
+          - id: testmods:cycle_a
+`
+	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+		t.Fatalf("write catalog: %v", err)
+	}
+	return path
+}
+
+func newVersionedService(t *testing.T) *Service {
+	t.Helper()
+	svc, err := New(Options{Catalogs: []string{writeVersionedCatalog(t)}})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	return svc
+}
+
+func TestResolveValidation(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+
+	cases := []struct {
+		name    string
+		req     ResolveRequest
+		want    error
+		wantErr bool
+	}{
+		{"empty requirements", ResolveRequest{}, ErrNoComponents, false},
+		{"whitespace requirement id", ResolveRequest{Requirements: []ResolveRequirement{{ID: "  "}}}, nil, true},
+		{"unknown game", ResolveRequest{Requirements: []ResolveRequirement{{ID: "rehlds"}}, TargetGame: "quake"}, ErrUnknownGame, false},
+		{"invalid OS", ResolveRequest{Requirements: []ResolveRequirement{{ID: "rehlds"}}, TargetOS: "plan9"}, ErrInvalidTargetOS, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := svc.Resolve(ctx, tc.req)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("Resolve(%+v): expected an error, got nil", tc.req)
+				}
+				return
+			}
+			if !errors.Is(err, tc.want) {
+				t.Errorf("Resolve(%+v) error = %v, want %v", tc.req, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestResolveLatestOnlyComponent(t *testing.T) {
+	svc := newTestService(t)
+	res, err := svc.Resolve(context.Background(), ResolveRequest{
+		Requirements: []ResolveRequirement{{ID: "  rehlds  "}},
+	})
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if len(res.Components) != 1 || len(res.Order) != 1 || res.Order[0] != "rehlds" {
+		t.Errorf("Resolution = %+v, want a single rehlds entry", res)
+	}
+	rc := res.Components["rehlds"]
+	if rc.Version != "" || rc.Pinned {
+		t.Errorf("rehlds = %+v, want the implicit latest unpinned", rc)
+	}
+}
+
+func TestResolveWithVersionsAndDependencies(t *testing.T) {
+	svc := newVersionedService(t)
+	res, err := svc.Resolve(context.Background(), ResolveRequest{
+		Requirements: []ResolveRequirement{{ID: "testmods:app"}},
+	})
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+
+	// app selects the highest non-yanked version (3.0.0), which requires lib
+	// >=2.0.0; lib selects its highest matching version (2.5.0, the yanked
+	// 9.9.9 is skipped). Dependencies come before dependents in Order.
+	if want := []string{"testmods:lib", "testmods:app"}; !reflect.DeepEqual(res.Order, want) {
+		t.Errorf("Order = %v, want %v", res.Order, want)
+	}
+	app := res.Components["testmods:app"]
+	if app.Version != "3.0.0" || app.Pinned {
+		t.Errorf("app = %+v, want 3.0.0 unpinned", app)
+	}
+	lib := res.Components["testmods:lib"]
+	if lib.Version != "2.5.0" {
+		t.Errorf("lib = %+v, want 2.5.0", lib)
+	}
+	if len(app.Dependencies) != 1 {
+		t.Fatalf("app.Dependencies = %+v, want one resolved dependency", app.Dependencies)
+	}
+	dep := app.Dependencies[0]
+	if dep.ID != "testmods:lib" || dep.Version != "2.5.0" || dep.Constraint != ">=2.0.0" || dep.Optional {
+		t.Errorf("app.Dependencies[0] = %+v", dep)
+	}
+}
+
+func TestResolveWithPinnedVersion(t *testing.T) {
+	svc := newVersionedService(t)
+	res, err := svc.Resolve(context.Background(), ResolveRequest{
+		Requirements: []ResolveRequirement{{ID: "testmods:app", Version: "2.0.0"}},
+	})
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	app := res.Components["testmods:app"]
+	if app.Version != "2.0.0" || !app.Pinned {
+		t.Errorf("app = %+v, want pinned 2.0.0", app)
+	}
+	// ^2.0.0 admits 2.0.0 and 2.5.0; the highest wins.
+	if lib := res.Components["testmods:lib"]; lib.Version != "2.5.0" {
+		t.Errorf("lib = %+v, want 2.5.0", lib)
+	}
+}
+
+func TestResolveFailures(t *testing.T) {
+	svc := newVersionedService(t)
+	ctx := context.Background()
+
+	cases := []struct {
+		name string
+		req  ResolveRequest
+		want error
+	}{
+		{"unknown component", ResolveRequest{Requirements: []ResolveRequirement{{ID: "ghost"}}}, ErrUnknownComponent},
+		{"unknown qualified component", ResolveRequest{Requirements: []ResolveRequirement{{ID: "testmods:ghost"}}}, ErrUnknownComponent},
+		{"version not found", ResolveRequest{Requirements: []ResolveRequirement{{ID: "testmods:app", Version: "5.0.0"}}}, ErrVersionNotFound},
+		{"yanked version", ResolveRequest{Requirements: []ResolveRequirement{{ID: "testmods:lib", Version: "9.9.9"}}}, ErrVersionYanked},
+		{"conflicting constraints", ResolveRequest{Requirements: []ResolveRequirement{
+			{ID: "testmods:app", Version: "2.0.0"},
+			{ID: "testmods:lib", Version: "1.5.0"},
+		}}, ErrUnsatisfiable},
+		{"dependency cycle", ResolveRequest{Requirements: []ResolveRequirement{{ID: "testmods:cycle_a"}}}, ErrDependencyCycle},
+		{"incompatible target", ResolveRequest{Requirements: []ResolveRequirement{{ID: "rehlds"}}, TargetGame: "valve"}, ErrIncompatibleTarget},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := svc.Resolve(ctx, tc.req)
+			if !errors.Is(err, tc.want) {
+				t.Errorf("Resolve(%+v) error = %v, want %v", tc.req, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestResolveCancellation(t *testing.T) {
+	svc := newTestService(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := svc.Resolve(ctx, ResolveRequest{Requirements: []ResolveRequirement{{ID: "rehlds"}}})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("Resolve error = %v, want context.Canceled", err)
+	}
+}
+
+func TestPlanWithRequirementsValidation(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+
+	cases := []struct {
+		name    string
+		req     PlanRequest
+		want    error
+		wantErr bool
+	}{
+		{"no input", PlanRequest{}, ErrNoComponents, false},
+		{"empty requirements", PlanRequest{Requirements: []ResolveRequirement{}}, ErrNoComponents, false},
+		{"blank requirement id", PlanRequest{Requirements: []ResolveRequirement{{ID: "  "}}}, nil, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := svc.Plan(ctx, tc.req)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("Plan(%+v): expected an error, got nil", tc.req)
+				}
+				return
+			}
+			if !errors.Is(err, tc.want) {
+				t.Errorf("Plan(%+v) error = %v, want %v", tc.req, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestPlanWithRequirementsRejectsUnknownBeforeNetwork(t *testing.T) {
+	svc := newTestService(t)
+	_, err := svc.Plan(context.Background(), PlanRequest{
+		Requirements: []ResolveRequirement{{ID: "ghost"}},
+	})
+	if !errors.Is(err, ErrUnknownComponent) {
+		t.Errorf("Plan error = %v, want ErrUnknownComponent (no network)", err)
+	}
+}
+
+func TestInstallWithRequirementsRejectsUnknownBeforeNetwork(t *testing.T) {
+	svc := newTestService(t)
+	_, err := svc.Install(context.Background(), InstallRequest{
+		Requirements: []ResolveRequirement{{ID: "ghost"}},
+	}, nil)
+	if !errors.Is(err, ErrUnknownComponent) {
+		t.Errorf("Install error = %v, want ErrUnknownComponent (no network)", err)
 	}
 }

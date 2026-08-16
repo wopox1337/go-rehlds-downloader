@@ -21,6 +21,17 @@ var (
 	// ErrIncompatibleTarget is returned when a requested component is not
 	// compatible with the target game/platform of a plan or install request.
 	ErrIncompatibleTarget = entity.ErrIncompatibleTarget
+	// Resolution sentinels: ErrUnknownComponent marks a requirement or
+	// dependency referencing a component no catalog provides;
+	// ErrVersionNotFound / ErrVersionYanked mark a missing or yanked pinned
+	// version; ErrUnsatisfiable marks a component with no version satisfying
+	// the merged constraints; ErrDependencyCycle marks a resolved graph with
+	// no install order.
+	ErrUnknownComponent = entity.ErrUnknownComponent
+	ErrVersionNotFound  = entity.ErrVersionNotFound
+	ErrVersionYanked    = entity.ErrVersionYanked
+	ErrUnsatisfiable    = entity.ErrUnsatisfiable
+	ErrDependencyCycle  = entity.ErrDependencyCycle
 	// Catalog loading sentinels: ErrInvalidCatalog marks a catalog that failed
 	// schema validation; ErrRemoteCatalogFetch marks a network failure (the two
 	// are deliberately distinguishable); ErrUnsupportedCatalogScheme is raised

@@ -35,6 +35,17 @@ func main() {
 
 	ids := []string{"rehlds", "reapi"}
 
+	res, err := svc.Resolve(ctx, appservice.ResolveRequest{
+		Requirements: []appservice.ResolveRequirement{{ID: "rehlds"}},
+		TargetOS:     "linux",
+	})
+	if err != nil {
+		log.Fatalf("resolve: %v", err)
+	}
+	for _, id := range res.Order {
+		fmt.Printf("resolve: %s @ %q\n", id, res.Components[id].Version)
+	}
+
 	plan, err := svc.Plan(ctx, appservice.PlanRequest{ComponentIDs: ids, TargetOS: "linux"})
 	if err != nil {
 		log.Fatalf("plan: %v", err)

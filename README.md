@@ -898,6 +898,17 @@ func main() {
 	if result.Err != nil {
 		log.Printf("partial failures: %v", result.Err)
 	}
+
+	res, err := svc.Resolve(ctx, appservice.ResolveRequest{
+		Requirements: []appservice.ResolveRequirement{{ID: "rehlds", Version: "3.8.1.0"}},
+		TargetOS:     "linux",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, id := range res.Order {
+		fmt.Printf("resolved %s @ %s\n", id, res.Components[id].Version)
+	}
 }
 ```
 
@@ -931,15 +942,31 @@ with `go run ./examples/embed`.
   `Version`, `Description`, `Source`, `SourceKind`).
 - **`GetRelease(ctx, GetReleaseRequest)`** resolves the latest release of a
   component source for version previews.
+- **`Resolve(ctx, ResolveRequest)`** resolves explicit version requirements
+  against the catalog into a deterministic `Resolution` — every component
+  required directly or transitively with its selected catalog version, its
+  resolved dependencies and the install-friendly order. Each
+  `ResolveRequirement` is an id plus an optional exact version pin;
+  `TargetGame`/`TargetOS` filter by compatibility. It is pure catalog/domain
+  work (no network or filesystem access), so it is safe for preview, dry-run
+  and audit flows. Failures are typed: `ErrUnknownComponent`,
+  `ErrVersionNotFound`, `ErrVersionYanked`, `ErrUnsatisfiable`,
+  `ErrDependencyCycle`, `ErrIncompatibleTarget`.
 - **`Plan(ctx, PlanRequest)`** resolves releases and selects artifacts into an
   immutable `Plan` without touching the filesystem — the dry-run/preview step.
   `PlanRequest.TargetGame` and `.TargetOS` are optional constraints;
-  incompatible components are rejected with `ErrIncompatibleTarget`.
+  incompatible components are rejected with `ErrIncompatibleTarget`. Besides
+  `ComponentIDs` (legacy latest-only selection), a `PlanRequest` can carry
+  `Requirements` (same shape as `ResolveRequest.Requirements`): the plan then
+  follows the deterministic resolution order — dependencies first, each
+  component carrying its selected version — and a resolution failure aborts
+  the plan before any release lookup.
 - **`Install(ctx, InstallRequest, ProgressReporter)`** runs download + install
   and returns a structured `InstallResult` (per-component/per-archive results
   with their own errors). `InstallRequest.OutputPath` overrides the staging
-  directory, `PreserveArchives` keeps archives after installation, and
-  `TargetGame`/`TargetOS` constrain the run like `Plan`.
+  directory, `PreserveArchives` keeps archives after installation,
+  `TargetGame`/`TargetOS` constrain the run like `Plan`, and `Requirements`
+  select the component set through the resolver exactly as in `PlanRequest`.
 - **Cancellation:** every method takes `context.Context`; cancelling it stops
   in-flight downloads and aborts installation.
 - **Progress:** the `ProgressReporter` callback receives `ProgressEvent{SourceID,
@@ -949,7 +976,10 @@ with `go run ./examples/embed`.
   `appservice.ErrNoComponents`, `appservice.ErrComponentNotFound`,
   `appservice.ErrNoActiveSources`, `appservice.ErrNoBinaryAsset`,
   `appservice.ErrInvalidTargetOS`, `appservice.ErrUnknownGame`,
-  `appservice.ErrIncompatibleTarget` and the catalog sentinels
+  `appservice.ErrIncompatibleTarget`, the resolver sentinels
+  `appservice.ErrUnknownComponent`, `appservice.ErrVersionNotFound`,
+  `appservice.ErrVersionYanked`, `appservice.ErrUnsatisfiable`,
+  `appservice.ErrDependencyCycle`, and the catalog sentinels
   `appservice.ErrInvalidCatalog`, `appservice.ErrRemoteCatalogFetch`,
   `appservice.ErrUnsupportedCatalogScheme`, `appservice.ErrMissingCatalogID`,
   `appservice.ErrDuplicateCatalogID`, `appservice.ErrDuplicateComponentID`,

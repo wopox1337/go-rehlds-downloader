@@ -590,6 +590,212 @@ func TestHasExplicitVersion(t *testing.T) {
 	}
 }
 
+// versionsCatalogPath writes a temporary secondary catalog whose components
+// declare version metadata, so the CLI resolver path can be exercised without
+// network access.
+func versionsCatalogPath(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "versions.yaml")
+	contents := `catalog:
+  id: v
+  name: Versions
+components:
+  - id: mod
+    name: Mod
+    games: ["cstrike"]
+    sources:
+      - url: https://example.com/mod.zip
+    versions:
+      - version: "1.0.0"
+      - version: "2.0.0"
+        dependencies:
+          - id: v:dep
+      - version: "1.5.0"
+        yanked: true
+        yanked_reason: broken
+  - id: dep
+    name: Dep
+    sources:
+      - url: https://example.com/dep.zip
+    versions:
+      - version: "0.1.0"
+`
+	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+		t.Fatalf("write versions catalog: %v", err)
+	}
+	return path
+}
+
+func newVersionsApp(t *testing.T) *app.Application {
+	t.Helper()
+	application, err := app.New(app.Options{Catalogs: []string{versionsCatalogPath(t)}})
+	if err != nil {
+		t.Fatalf("app.New: %v", err)
+	}
+	return application
+}
+
+func TestResolveComponentsLegacyAndPinned(t *testing.T) {
+	application := newVersionsApp(t)
+
+	// Unpinned selection keeps the legacy latest-only component list.
+	sel, err := resolveComponents(application, false, "v:mod,v:dep", entity.Game{})
+	if err != nil {
+		t.Fatalf("resolveComponents(unpinned): %v", err)
+	}
+	if len(sel.requirements) != 0 || len(sel.components) != 2 {
+		t.Errorf("unpinned selection = %d components / %d requirements, want 2/0", len(sel.components), len(sel.requirements))
+	}
+
+	// A pinned selection carries requirements for the shared resolver.
+	sel, err = resolveComponents(application, false, "v:mod@1.0.0,v:dep", entity.Game{})
+	if err != nil {
+		t.Fatalf("resolveComponents(pinned): %v", err)
+	}
+	if len(sel.components) != 0 || len(sel.requirements) != 2 {
+		t.Errorf("pinned selection = %d components / %d requirements, want 0/2", len(sel.components), len(sel.requirements))
+	}
+	if sel.requirements[0] != (entity.VersionRequirement{ID: "v:mod", Version: "1.0.0"}) {
+		t.Errorf("requirement[0] = %+v, want v:mod@1.0.0", sel.requirements[0])
+	}
+	if sel.requirements[1] != (entity.VersionRequirement{ID: "v:dep"}) {
+		t.Errorf("requirement[1] = %+v, want unpinned v:dep", sel.requirements[1])
+	}
+}
+
+func TestResolvePinnedSelection(t *testing.T) {
+	application := newVersionsApp(t)
+	ctx := context.Background()
+
+	// A pinned version without dependencies resolves alone.
+	components, err := resolvePinnedSelection(ctx, application, []entity.VersionRequirement{{ID: "v:mod", Version: "1.0.0"}}, "", entity.Game{})
+	if err != nil {
+		t.Fatalf("resolvePinnedSelection(1.0.0): %v", err)
+	}
+	if len(components) != 1 || components[0].ID != "v:mod" {
+		t.Errorf("resolved components = %v, want [v:mod]", componentIDs(components))
+	}
+
+	// A version with a required dependency pulls it in, dependencies first.
+	components, err = resolvePinnedSelection(ctx, application, []entity.VersionRequirement{{ID: "v:mod", Version: "2.0.0"}}, "", entity.Game{})
+	if err != nil {
+		t.Fatalf("resolvePinnedSelection(2.0.0): %v", err)
+	}
+	if len(components) != 2 || components[0].ID != "v:dep" || components[1].ID != "v:mod" {
+		t.Errorf("resolved components = %v, want [v:dep v:mod]", componentIDs(components))
+	}
+}
+
+func TestResolvePinnedSelectionFailures(t *testing.T) {
+	application := newVersionsApp(t)
+	ctx := context.Background()
+
+	cases := []struct {
+		name    string
+		req     entity.VersionRequirement
+		wantErr string
+	}{
+		{"unknown version", entity.VersionRequirement{ID: "v:mod", Version: "9.9.9"}, "version is not declared"},
+		{"yanked version", entity.VersionRequirement{ID: "v:mod", Version: "1.5.0"}, "version is yanked"},
+		{"unknown component", entity.VersionRequirement{ID: "v:nope", Version: "1.0.0"}, "unknown component"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := resolvePinnedSelection(ctx, application, []entity.VersionRequirement{tc.req}, "", entity.Game{})
+			if err == nil {
+				t.Fatal("expected an error, got nil")
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("error %q missing %q", err.Error(), tc.wantErr)
+			}
+		})
+	}
+}
+
+// runCLIForTest executes the root command with a wired application and returns
+// the process exit code plus everything written to stderr.
+func runCLIForTest(t *testing.T, application *app.Application, args []string) (int, string) {
+	t.Helper()
+	var code int
+	cmd := NewRootCommand(func(c *cobra.Command, _ []string) int {
+		code = Run(context.Background(), application, c)
+		return code
+	})
+	var errBuf bytes.Buffer
+	cmd.SetErr(&errBuf)
+	cmd.SetArgs(args)
+
+	err := cmd.Execute()
+	var exitErr *ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("expected ExitError, got %v", err)
+	}
+	if exitErr.Code != code {
+		t.Errorf("ExitError code %d != runner code %d", exitErr.Code, code)
+	}
+	return code, errBuf.String()
+}
+
+func TestRunRejectsPinnedUnknownVersion(t *testing.T) {
+	code, errOut := runCLIForTest(t, newVersionsApp(t), []string{"--component", "v:mod@9.9.9"})
+	if code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
+	}
+	if !strings.Contains(errOut, "version is not declared") {
+		t.Errorf("stderr missing version message: %q", errOut)
+	}
+}
+
+func TestRunRejectsPinnedYankedVersion(t *testing.T) {
+	code, errOut := runCLIForTest(t, newVersionsApp(t), []string{"--component", "v:mod@1.5.0"})
+	if code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
+	}
+	if !strings.Contains(errOut, "version is yanked") {
+		t.Errorf("stderr missing yanked message: %q", errOut)
+	}
+}
+
+func TestRunRejectsMalformedVersion(t *testing.T) {
+	code, errOut := runCLIForTest(t, newVersionsApp(t), []string{"--component", "v:mod@"})
+	if code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
+	}
+	if !strings.Contains(errOut, "empty version") {
+		t.Errorf("stderr missing malformed version message: %q", errOut)
+	}
+}
+
+func TestRunRejectsPinnedUnknownComponent(t *testing.T) {
+	code, errOut := runCLIForTest(t, newVersionsApp(t), []string{"--component", "v:nope@1.0.0"})
+	if code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
+	}
+	if !strings.Contains(errOut, "unknown component") {
+		t.Errorf("stderr missing unknown component message: %q", errOut)
+	}
+}
+
+func TestRunRejectsPinnedIncompatibleGame(t *testing.T) {
+	// v:mod declares games: [cstrike] only, so an explicit valve pin must fail
+	// before any download.
+	code, errOut := runCLIForTest(t, newVersionsApp(t), []string{"--component", "v:mod@1.0.0", "--game", "valve"})
+	if code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
+	}
+	if !strings.Contains(errOut, "not compatible") {
+		t.Errorf("stderr missing incompatibility message: %q", errOut)
+	}
+}
+
+func componentIDs(components []entity.Component) []string {
+	out := make([]string, 0, len(components))
+	for _, c := range components {
+		out = append(out, c.ID)
+	}
+	return out
+}
+
 func TestRunRequiresAllOrComponent(t *testing.T) {
 	application, err := app.New(app.Options{})
 	if err != nil {

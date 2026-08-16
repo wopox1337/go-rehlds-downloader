@@ -16,6 +16,7 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/command/download"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/listcomponents"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/resolve"
 )
 
 // NewRootCommand builds the CLI root command. The runner callback receives the
@@ -161,13 +162,34 @@ func Run(ctx context.Context, application *app.Application, cmd *cobra.Command) 
 		return 0
 	}
 
-	selected, err := resolveComponents(application, all, componentsFlag, targetGame.ID)
+	sel, err := resolveComponents(application, all, componentsFlag, targetGame)
 	if err != nil {
 		slog.Error("resolve components failed", "error", err)
 		fmt.Fprintf(errOut, "error: %v\n", err)
 		return 1
 	}
-	slog.Info("components resolved", "count", len(selected), "log_level", logLevel)
+
+	var (
+		selected     []entity.Component
+		requirements []entity.VersionRequirement
+	)
+	if len(sel.requirements) > 0 {
+		// Explicit version selection: resolve through the shared resolver so
+		// pins, constraints and compatibility fail before any download, then
+		// hand the requirements to the download command (which follows the
+		// deterministic resolution order, dependencies first).
+		selected, err = resolvePinnedSelection(ctx, application, sel.requirements, targetOS, targetGame)
+		if err != nil {
+			slog.Error("version resolution failed", "error", err)
+			fmt.Fprintf(errOut, "error: %v\n", err)
+			return 1
+		}
+		requirements = sel.requirements
+		slog.Info("version selection resolved", "components", len(selected), "log_level", logLevel)
+	} else {
+		selected = sel.components
+		slog.Info("components resolved", "count", len(selected), "log_level", logLevel)
+	}
 
 	outputDir := application.DefaultOutPath()
 	if output != "" {
@@ -189,14 +211,19 @@ func Run(ctx context.Context, application *app.Application, cmd *cobra.Command) 
 	fmt.Fprintf(errOut, "%s %d %s · %s\n", downloadTitleStyle.Render("Preparing"), progress.total, plural("archive", progress.total), displayDownloadTarget(target(targetOS, targetGame)))
 
 	start := time.Now()
-	results, err := application.Download.Handle(ctx, download.Command{
-		Components:       selected,
+	command := download.Command{
 		TargetOS:         targetOS,
 		TargetGame:       targetGame,
 		Reporter:         progress.Report,
 		PreserveArchives: preserveArchives,
 		OutputDir:        outputDir,
-	})
+	}
+	if len(requirements) > 0 {
+		command.Requirements = requirements
+	} else {
+		command.Components = selected
+	}
+	results, err := application.Download.Handle(ctx, command)
 	progress.Finish()
 	elapsed := time.Since(start)
 
@@ -266,44 +293,105 @@ func target(targetOS entity.OS, targetGame entity.Game) entity.Target {
 	return entity.Target{Game: targetGame, Platform: targetOS}
 }
 
-func resolveComponents(application *app.Application, all bool, componentsFlag, targetGame string) ([]entity.Component, error) {
-	full := application.Catalog.Handle(listcomponents.Query{})
+// selection is the outcome of parsing the run flags: either a legacy component
+// list (latest releases, no version metadata) or an explicit requirement set
+// routed through the shared resolver. Exactly one of the two is populated.
+type selection struct {
+	components   []entity.Component
+	requirements []entity.VersionRequirement
+}
 
+// resolveComponents translates the --all/--component flags into a selection.
+// An unpinned selection keeps the legacy latest-only behavior; as soon as one
+// component pins an explicit version the whole selection is routed through the
+// shared resolver (see resolvePinnedSelection) so pins are validated and never
+// silently overridden.
+func resolveComponents(application *app.Application, all bool, componentsFlag string, targetGame entity.Game) (selection, error) {
 	if all {
-		// --all + --game: only the components that support the game.
-		return application.Catalog.Handle(listcomponents.Query{TargetGame: targetGame}), nil
+		return selection{components: application.Catalog.Handle(listcomponents.Query{TargetGame: targetGame.ID})}, nil
 	}
 
-	if componentsFlag != "" {
-		ids := strings.Split(componentsFlag, ",")
-		selected := make([]entity.Component, 0, len(ids))
-		known := make(map[string]entity.Component, len(full))
-		for _, c := range full {
-			known[c.ID] = c
-		}
+	if componentsFlag == "" {
+		return selection{}, fmt.Errorf("specify --all or --component (use --help for usage)")
+	}
 
-		for _, raw := range ids {
-			id := strings.TrimSpace(raw)
-			if id == "" {
-				continue
-			}
-			comp, ok := known[id]
+	requirements, err := parseComponentRequirements(componentsFlag)
+	if err != nil {
+		return selection{}, err
+	}
+
+	full := application.Catalog.Handle(listcomponents.Query{})
+	known := make(map[string]entity.Component, len(full))
+	for _, c := range full {
+		known[c.ID] = c
+	}
+
+	if !hasExplicitVersion(requirements) {
+		selected := make([]entity.Component, 0, len(requirements))
+		for _, req := range requirements {
+			comp, ok := known[req.id]
 			if !ok {
-				return nil, fmt.Errorf("unknown component %q (use --list to see ids)", id)
+				return selection{}, fmt.Errorf("unknown component %q (use --list to see ids)", req.id)
 			}
-			if targetGame != "" && !comp.CompatibleWithGame(targetGame) {
-				return nil, fmt.Errorf("%w: component %q does not support game %q", entity.ErrIncompatibleTarget, id, targetGame)
+			if targetGame.ID != "" && !comp.CompatibleWithGame(targetGame.ID) {
+				return selection{}, fmt.Errorf("%w: component %q does not support game %q", entity.ErrIncompatibleTarget, req.id, targetGame.ID)
 			}
 			selected = append(selected, comp)
 		}
 
 		if len(selected) == 0 {
-			return nil, fmt.Errorf("no valid components in --component flag")
+			return selection{}, fmt.Errorf("no valid components in --component flag")
 		}
-		return selected, nil
+		return selection{components: selected}, nil
 	}
 
-	return nil, fmt.Errorf("specify --all or --component (use --help for usage)")
+	out := make([]entity.VersionRequirement, 0, len(requirements))
+	for _, req := range requirements {
+		if _, ok := known[req.id]; !ok {
+			return selection{}, fmt.Errorf("unknown component %q (use --list to see ids)", req.id)
+		}
+		out = append(out, entity.VersionRequirement{ID: req.id, Version: req.version})
+	}
+	return selection{requirements: out}, nil
+}
+
+// resolvePinnedSelection resolves an explicit version selection through the
+// shared resolver (the same handler pkg/appservice wraps) and maps the
+// deterministic resolution order back to catalog components. Resolution
+// failures — unknown component, incompatible target, unknown or yanked version,
+// unsatisfiable constraints, dependency cycles — abort the run before any
+// download, and the resolver never overrides an explicit pin.
+func resolvePinnedSelection(ctx context.Context, application *app.Application, requirements []entity.VersionRequirement, targetOS entity.OS, targetGame entity.Game) ([]entity.Component, error) {
+	resolution, err := application.Resolve.Handle(ctx, resolve.Query{
+		Requirements: requirements,
+		Target:       entity.Target{Game: targetGame, Platform: targetOS},
+	})
+	if err != nil {
+		return nil, err
+	}
+	selected := orderComponents(application, resolution.Order)
+	if len(selected) == 0 {
+		return nil, fmt.Errorf("resolution produced no installable components")
+	}
+	return selected, nil
+}
+
+// orderComponents maps a resolution order (component ids) back to catalog
+// components, preserving the order, so a resolved run renders progress over the
+// same component set the download plan installs.
+func orderComponents(application *app.Application, order []string) []entity.Component {
+	full := application.Catalog.Handle(listcomponents.Query{})
+	byID := make(map[string]entity.Component, len(full))
+	for _, c := range full {
+		byID[c.ID] = c
+	}
+	out := make([]entity.Component, 0, len(order))
+	for _, id := range order {
+		if c, ok := byID[id]; ok {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // formatBytes renders a byte count with a human-friendly binary unit.

@@ -42,6 +42,7 @@ Environment:
   go-rehlds-downloader --all --os linux
   go-rehlds-downloader --all --game cstrike --os linux
   go-rehlds-downloader --component rehlds,reapi --output ./server
+  go-rehlds-downloader --component rehlds@3.8.1.0,reapi
   go-rehlds-downloader --list`,
 		// Errors are reported by the callbacks below (or by the CLI run
 		// itself); a failed download must not dump the usage text again.
@@ -58,7 +59,7 @@ Environment:
 
 	flags := cmd.Flags()
 	flags.BoolP("all", "a", false, "download all components")
-	flags.StringP("component", "c", "", "comma-separated component ids (e.g. rehlds,reapi)")
+	flags.StringP("component", "c", "", `comma-separated component ids; "id@version" pins an explicit version (e.g. rehlds,reapi@3.8.1.0)`)
 	flags.StringP("os", "O", "", `target OS: linux, win32 ("windows" also accepted); empty = every OS`)
 	flags.StringP("game", "g", "", "target game (e.g. cstrike, valve); restricts components to those compatible with the game")
 	flags.StringP("output", "o", "", "override download directory")

@@ -125,8 +125,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.switchTo(screenSelect, selection.New(m.components, nil, m.versionRequirements)), nil
 
 	case shared.BackMsg:
-		m.versionRequirements = msg.VersionRequirements
-		return m.switchTo(screenSelect, selection.New(msg.Components, msg.Selected, msg.VersionRequirements)), nil
+		if msg.VersionRequirements != nil {
+			m.versionRequirements = msg.VersionRequirements
+		}
+		return m.switchTo(screenSelect, selection.New(msg.Components, msg.Selected, m.versionRequirements)), nil
 
 	case shared.SelectionConfirmedMsg:
 		m.versionRequirements = msg.VersionRequirements

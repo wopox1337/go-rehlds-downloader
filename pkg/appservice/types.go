@@ -29,8 +29,11 @@ type Component struct {
 // Version is one supported version of a component as declared in the catalog.
 // It is metadata only — constraints and resolution happen in a later layer.
 type Version struct {
-	// ID is the version identifier used by the release source.
-	ID           string
+	// ID is the logical version identifier declared in the catalog.
+	ID string
+	// Tag is the provider-specific release reference (e.g. a GitHub release
+	// tag). When empty, ID is used as the tag for backwards compatibility.
+	Tag           string
 	Name         string
 	Dependencies []Dependency
 	// Yanked marks the version as unavailable: it must not be installed.
@@ -321,6 +324,7 @@ func fromComponent(c entity.Component) Component {
 			}
 			out.Versions = append(out.Versions, Version{
 				ID:           v.Version,
+				Tag:          v.Tag,
 				Name:         v.Name,
 				Dependencies: deps,
 				Yanked:       v.Yanked,

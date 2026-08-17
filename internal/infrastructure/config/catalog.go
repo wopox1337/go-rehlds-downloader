@@ -85,6 +85,7 @@ type componentEntry struct {
 // versionEntry is the catalog-level representation of one component version.
 type versionEntry struct {
 	Version      string            `json:"version" yaml:"version"`
+	Tag          string            `json:"tag,omitempty" yaml:"tag,omitempty"`
 	Name         string            `json:"name,omitempty" yaml:"name,omitempty"`
 	Dependencies []dependencyEntry `json:"dependencies,omitempty" yaml:"dependencies,omitempty"`
 	Yanked       bool              `json:"yanked,omitempty" yaml:"yanked,omitempty"`
@@ -299,6 +300,7 @@ func parseCatalog(contents []byte, source string, kind entity.CatalogSourceKind)
 				}
 				versions = append(versions, entity.ComponentVersion{
 					Version:      v.Version,
+					Tag:          v.Tag,
 					Name:         v.Name,
 					Dependencies: deps,
 					Yanked:       v.Yanked,

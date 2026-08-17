@@ -215,6 +215,25 @@ func (c Component) IncompatibleReason(t Target, gameNames map[string]string) str
 	return strings.Join(parts, ", ")
 }
 
+// ResolveReleaseTag returns the provider-specific release tag for the given
+// catalog version id. When the version declares an explicit Tag, it is returned
+// as-is. When the Tag is empty, the version id itself is used for backwards
+// compatibility. An empty versionID returns "" (meaning "resolve latest").
+func (c Component) ResolveReleaseTag(versionID string) string {
+	if versionID == "" {
+		return ""
+	}
+	for _, v := range c.Versions {
+		if v.Version == versionID {
+			if v.Tag != "" {
+				return v.Tag
+			}
+			return v.Version
+		}
+	}
+	return versionID
+}
+
 // BuildContext holds information about the target build/install environment used when applying
 // install mappings and config patches.
 type BuildContext struct {

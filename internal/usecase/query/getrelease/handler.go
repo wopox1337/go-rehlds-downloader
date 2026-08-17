@@ -43,10 +43,11 @@ func (h *Handler) Handle(ctx context.Context, q Query) (entity.Release, error) {
 	}
 
 	if q.Version != "" {
-		release, err := h.releases.GetReleaseByTag(ctx, q.Component, source, q.Version)
+		tag := q.Component.ResolveReleaseTag(q.Version)
+		release, err := h.releases.GetReleaseByTag(ctx, q.Component, source, tag)
 		if err != nil {
-			slog.Error("failed to resolve release by tag", "component", q.Component.ID, "tag", q.Version, "error", err)
-			return entity.Release{}, fmt.Errorf("get release %s@%s: %w", q.Component.Name, q.Version, err)
+			slog.Error("failed to resolve release by tag", "component", q.Component.ID, "tag", tag, "error", err)
+			return entity.Release{}, fmt.Errorf("get release %s@%s: %w", q.Component.Name, tag, err)
 		}
 		return release, nil
 	}

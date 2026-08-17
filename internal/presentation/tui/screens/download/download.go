@@ -198,13 +198,25 @@ func startDownloadCmd(ctx context.Context, handler *downloadcmd.Handler, compone
 				}
 			}
 
-			results, err := handler.Handle(ctx, downloadcmd.Command{
-				Components:    components,
-				Requirements:  toVersionRequirements(versionRequirements),
-				TargetOS:      targetOS,
-				Reporter:      reporter,
-				OutputDir:     outputDir,
-			})
+			cmd := downloadcmd.Command{
+				TargetOS:  targetOS,
+				Reporter:  reporter,
+				OutputDir: outputDir,
+			}
+			reqs := toVersionRequirements(components, versionRequirements)
+			hasPins := false
+			for _, r := range reqs {
+				if r.Version != "" {
+					hasPins = true
+					break
+				}
+			}
+			if hasPins {
+				cmd.Requirements = reqs
+			} else {
+				cmd.Components = components
+			}
+			results, err := handler.Handle(ctx, cmd)
 
 			// Always deliver the completion message, even after cancellation, so
 			// the TUI never gets stuck on the "Cancelling downloads..." screen.
@@ -369,15 +381,14 @@ func (m Model) downloadStatus(cp componentProgress) string {
 	return status
 }
 
-// toVersionRequirements converts a component ID→version pin map into the
-// entity.VersionRequirement slice the download command expects.
-func toVersionRequirements(pins map[string]string) []entity.VersionRequirement {
-	if len(pins) == 0 {
-		return nil
-	}
-	reqs := make([]entity.VersionRequirement, 0, len(pins))
-	for id, version := range pins {
-		reqs = append(reqs, entity.VersionRequirement{ID: id, Version: version})
+// toVersionRequirements builds the entity.VersionRequirement slice from the
+// full selected component list and the version pins map. Every selected
+// component is included so the resolver can resolve the full dependency graph;
+// unpinned components get an empty version (latest).
+func toVersionRequirements(components []entity.Component, pins map[string]string) []entity.VersionRequirement {
+	reqs := make([]entity.VersionRequirement, 0, len(components))
+	for _, c := range components {
+		reqs = append(reqs, entity.VersionRequirement{ID: c.ID, Version: pins[c.ID]})
 	}
 	return reqs
 }

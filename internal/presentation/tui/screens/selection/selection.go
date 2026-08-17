@@ -29,8 +29,9 @@ const (
 // Model is the component selection screen: a table of every catalog component
 // with a toggleable selection marker.
 type Model struct {
-	components []entity.Component
-	selected   map[int]bool
+	components         []entity.Component
+	selected           map[int]bool
+	versionRequirements map[string]string // componentID → pinned version, empty = latest
 
 	table    table.Model
 	help     help.Model
@@ -40,15 +41,19 @@ type Model struct {
 	height int
 }
 
-func New(components []entity.Component, selected map[int]bool) Model {
+func New(components []entity.Component, selected map[int]bool, versionRequirements map[string]string) Model {
 	if selected == nil {
 		selected = make(map[int]bool, len(components))
 	}
+	if versionRequirements == nil {
+		versionRequirements = make(map[string]string)
+	}
 	m := Model{
-		components: components,
-		selected:   selected,
-		table:      newSelectionTable(components, selected),
-		help:       help.New(),
+		components:         components,
+		selected:           selected,
+		versionRequirements: versionRequirements,
+		table:              newSelectionTable(components, selected, versionRequirements),
+		help:               help.New(),
 	}
 	return m
 }
@@ -74,16 +79,29 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.table.MoveDown(1)
 		case key.Matches(msg, shared.Keys.Toggle):
 			return m.toggleAt(m.table.Cursor()), nil
+		case key.Matches(msg, shared.Keys.Versions):
+			return m.openVersionScreen()
 		case key.Matches(msg, shared.Keys.Help):
 			return m.toggleHelp(), nil
 		case key.Matches(msg, shared.Keys.Start):
 			if m.selectedCount() > 0 {
 				slog.Info("selection confirmed", "selected", m.selectedCount())
 				return m, func() tea.Msg {
-					return shared.SelectionConfirmedMsg{Components: m.components, Selected: m.selected}
+					return shared.SelectionConfirmedMsg{
+						Components:          m.components,
+						Selected:            m.selected,
+						VersionRequirements: m.versionRequirements,
+					}
 				}
 			}
 		}
+	case shared.VersionSelectedMsg:
+		if msg.Version == "" {
+			delete(m.versionRequirements, msg.ComponentID)
+		} else {
+			m.versionRequirements[msg.ComponentID] = msg.Version
+		}
+		return m.refreshSelectionRows(), nil
 	}
 	return m, nil
 }
@@ -109,7 +127,7 @@ func (m Model) helpView() string {
 	return m.help.View(shared.Keys)
 }
 
-func newSelectionTable(components []entity.Component, selected map[int]bool) table.Model {
+func newSelectionTable(components []entity.Component, selected map[int]bool, versionRequirements map[string]string) table.Model {
 	cols := []table.Column{
 		{Title: "Sel", Width: 6},
 		{Title: "Component", Width: 26},
@@ -119,19 +137,23 @@ func newSelectionTable(components []entity.Component, selected map[int]bool) tab
 		table.WithColumns(cols),
 		table.WithStyles(shared.SelectionTableStyles()),
 	)
-	t.SetRows(selectionRows(components, selected))
+	t.SetRows(selectionRows(components, selected, versionRequirements))
 	t.SetWidth(shared.TableWidth(0))
 	return t
 }
 
-func selectionRows(components []entity.Component, selected map[int]bool) []table.Row {
+func selectionRows(components []entity.Component, selected map[int]bool, versionRequirements map[string]string) []table.Row {
 	rows := make([]table.Row, 0, len(components))
 	for i, c := range components {
 		mark := uncheckedMark
 		if selected[i] {
 			mark = checkedMark
 		}
-		rows = append(rows, table.Row{mark, c.Name})
+		name := c.Name
+		if pin, ok := versionRequirements[c.ID]; ok && pin != "" {
+			name = fmt.Sprintf("%s @%s", c.Name, pin)
+		}
+		rows = append(rows, table.Row{mark, name})
 	}
 	return rows
 }
@@ -139,6 +161,28 @@ func selectionRows(components []entity.Component, selected map[int]bool) []table
 func (m Model) toggleAt(i int) Model {
 	m.selected[i] = !m.selected[i]
 	return m.refreshSelectionRows()
+}
+
+// openVersionScreen emits a command to navigate to the version selection
+// screen for the currently highlighted component.
+func (m Model) openVersionScreen() (Model, tea.Cmd) {
+	cursor := m.table.Cursor()
+	if cursor < 0 || cursor >= len(m.components) {
+		return m, nil
+	}
+	c := m.components[cursor]
+	if len(c.Versions) == 0 {
+		return m, nil
+	}
+	slog.Debug("opening version screen", "component", c.ID)
+	return m, func() tea.Msg {
+		return shared.OpenVersionScreenMsg{
+			ComponentIndex:     cursor,
+			Components:         m.components,
+			Selected:           m.selected,
+			VersionRequirements: m.versionRequirements,
+		}
+	}
 }
 
 // Selected reports whether the component at index i is currently selected.
@@ -149,7 +193,7 @@ func (m Model) Selected(i int) bool {
 // refreshSelectionRows rebuilds the table rows so the selection markers stay
 // in sync with the current selection state.
 func (m Model) refreshSelectionRows() Model {
-	m.table.SetRows(selectionRows(m.components, m.selected))
+	m.table.SetRows(selectionRows(m.components, m.selected, m.versionRequirements))
 	return m
 }
 

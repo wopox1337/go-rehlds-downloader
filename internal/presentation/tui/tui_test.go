@@ -14,6 +14,7 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/download"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/ostarget"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/selection"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/version"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/welcome"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/shared"
 	downloadcmd "github.com/wopox1337/golang-rehlds-downloader/internal/usecase/command/download"
@@ -278,6 +279,88 @@ func TestForwardToScreen(t *testing.T) {
 	}
 }
 
+func TestOpenVersionScreenSwitchesToVersion(t *testing.T) {
+	m := newTestModel(t)
+	mm, _ := m.Update(tea.WindowSizeMsg{Width: 84, Height: 24})
+	m = mm.(model)
+
+	// Create a versioned component
+	versioned := entity.Component{
+		ID:   "versioned",
+		Name: "Versioned Component",
+		Versions: entity.ComponentVersions{
+			{Version: "1.0.0"},
+			{Version: "2.0.0"},
+		},
+	}
+	components := append(m.components, versioned)
+
+	mm, _ = m.Update(shared.OpenVersionScreenMsg{
+		ComponentIndex:     len(components) - 1,
+		Components:         components,
+		Selected:           map[int]bool{0: true},
+		VersionRequirements: nil,
+	})
+	updated := mm.(model)
+	if updated.cur != screenVersion {
+		t.Errorf("cur = %v, want screenVersion", updated.cur)
+	}
+	if _, ok := updated.screen.(version.Model); !ok {
+		t.Errorf("screen = %T, want version.Model", updated.screen)
+	}
+}
+
+func TestVersionSelectedUpdatesRequirements(t *testing.T) {
+	m := newTestModel(t)
+	m.versionRequirements = map[string]string{}
+
+	mm, _ := m.Update(shared.VersionSelectedMsg{
+		ComponentID: "rehlds",
+		Version:     "3.8.1.0",
+	})
+	updated := mm.(model)
+	if updated.versionRequirements["rehlds"] != "3.8.1.0" {
+		t.Errorf("versionRequirements[rehlds] = %q, want %q", updated.versionRequirements["rehlds"], "3.8.1.0")
+	}
+	if updated.cur != screenSelect {
+		t.Errorf("cur = %v, want screenSelect", updated.cur)
+	}
+}
+
+func TestVersionSelectedClearsOnEmpty(t *testing.T) {
+	m := newTestModel(t)
+	m.versionRequirements = map[string]string{"rehlds": "3.8.1.0"}
+
+	mm, _ := m.Update(shared.VersionSelectedMsg{
+		ComponentID: "rehlds",
+		Version:     "",
+	})
+	updated := mm.(model)
+	if _, ok := updated.versionRequirements["rehlds"]; ok {
+		t.Error("versionRequirements[rehlds] should be deleted for empty version")
+	}
+}
+
+func TestSelectionConfirmedCarriesVersionRequirements(t *testing.T) {
+	m := newTestModel(t)
+	m.versionRequirements = map[string]string{"rehlds": "3.8.1.0"}
+
+	mm, cmd := m.Update(shared.SelectionConfirmedMsg{
+		Components:          m.components,
+		Selected:            map[int]bool{0: true},
+		VersionRequirements: m.versionRequirements,
+	})
+	if cmd == nil {
+		t.Fatal("cmd = nil, want confirm.Init()")
+	}
+	_ = mm.(model)
+	// The router should store versionRequirements
+	updated := mm.(model)
+	if updated.versionRequirements["rehlds"] != "3.8.1.0" {
+		t.Errorf("router versionRequirements = %v, want rehlds=3.8.1.0", updated.versionRequirements)
+	}
+}
+
 func TestCatalogLoadsComponents(t *testing.T) {
 	m := newTestModel(t)
 	if len(m.components) != 9 {
@@ -322,7 +405,8 @@ func TestScreensStayWithinFrame(t *testing.T) {
 	}{
 		{"welcome", renderScreenFramed(t, root, welcome.New())},
 		{"ostarget", renderScreenFramed(t, root, ostarget.New())},
-		{"select", renderScreenFramed(t, root, selection.New(root.components, selected))},
+		{"select", renderScreenFramed(t, root, selection.New(root.components, selected, nil))},
+		{"version", renderScreenFramed(t, root, version.New(root.components[0], ""))},
 		{"confirm", renderScreenFramed(t, root, confirm.New(root.deps.ctx, root.deps.application.GetRelease, root.components, selected, shared.EffectiveTargetOS()))},
 		{"download", renderScreenFramed(t, root, download.New(root.deps.ctx, root.deps.application.Download, root.components, releases, shared.EffectiveTargetOS(), root.width, root.outputPath))},
 		{"done", renderScreenFramed(t, root, done.New(nil, nil, root.components, 0))},

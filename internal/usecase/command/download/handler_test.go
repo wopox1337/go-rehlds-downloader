@@ -622,11 +622,11 @@ func TestHandler_Handle_RequirementsResolveDependenciesFirst(t *testing.T) {
 	rel := entity.Release{TagName: "v1.0.0", Assets: []entity.Asset{{Name: "comp-1.0.zip", Size: 123, BrowserDownloadURL: "http://example.com/comp-1.0.zip"}}}
 	app := entity.Component{ID: "app", Name: "App",
 		Sources:  []entity.ComponentSource{{URL: "https://example.com/app"}},
-		Versions: entity.ComponentVersions{{Version: "1.0.0", Dependencies: []entity.ComponentDependency{{ID: "dep"}}}},
+		Versions: entity.ComponentVersions{{Version: "1.0.0", Tag: "v1.0.0", Dependencies: []entity.ComponentDependency{{ID: "dep"}}}},
 	}
 	dep := entity.Component{ID: "dep", Name: "Dep",
 		Sources:  []entity.ComponentSource{{URL: "https://example.com/dep"}},
-		Versions: entity.ComponentVersions{{Version: "1.0.0"}},
+		Versions: entity.ComponentVersions{{Version: "1.0.0", Tag: "v1.0.0"}},
 	}
 	h := resolvedDownloadHandler(&fakeReleaseRepo{release: rel}, []entity.Component{app, dep})
 

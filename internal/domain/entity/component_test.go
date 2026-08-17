@@ -134,22 +134,22 @@ func TestComponent_ResolveReleaseTag(t *testing.T) {
 		}
 	})
 
-	t.Run("empty tag falls back to version id", func(t *testing.T) {
-		if got := c.ResolveReleaseTag("2.0.0"); got != "2.0.0" {
-			t.Errorf("ResolveReleaseTag(2.0.0) = %q, want 2.0.0", got)
+	t.Run("empty tag returns empty", func(t *testing.T) {
+		if got := c.ResolveReleaseTag("2.0.0"); got != "" {
+			t.Errorf("ResolveReleaseTag(2.0.0) = %q, want empty", got)
 		}
 	})
 
-	t.Run("unknown version returns the version id", func(t *testing.T) {
-		if got := c.ResolveReleaseTag("9.9.9"); got != "9.9.9" {
-			t.Errorf("ResolveReleaseTag(9.9.9) = %q, want 9.9.9", got)
+	t.Run("unknown version returns empty", func(t *testing.T) {
+		if got := c.ResolveReleaseTag("9.9.9"); got != "" {
+			t.Errorf("ResolveReleaseTag(9.9.9) = %q, want empty", got)
 		}
 	})
 
-	t.Run("no versions component returns version id", func(t *testing.T) {
+	t.Run("no versions component returns empty", func(t *testing.T) {
 		empty := Component{ID: "legacy"}
-		if got := empty.ResolveReleaseTag("1.0"); got != "1.0" {
-			t.Errorf("ResolveReleaseTag(1.0) = %q, want 1.0", got)
+		if got := empty.ResolveReleaseTag("1.0"); got != "" {
+			t.Errorf("ResolveReleaseTag(1.0) = %q, want empty", got)
 		}
 	})
 }

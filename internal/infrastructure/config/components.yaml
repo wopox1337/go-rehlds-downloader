@@ -19,24 +19,29 @@ components:
         [
           {
             version: "3.15.0.896",
+            tag: "3.15.0.896",
             name: "ReHLDS 3.15",
             dependencies: [{ id: "reapi" }],
           },
           {
             version: "3.14.0.857",
+            tag: "3.14.0.857",
             name: "ReHLDS 3.14",
             dependencies: [{ id: "reapi" }],
           },
           {
             version: "3.13.0.788",
+            tag: "3.13.0.788",
             name: "ReHLDS 3.13",
           },
           {
             version: "3.12.0.780",
+            tag: "3.12.0.780",
             name: "ReHLDS 3.12",
           },
           {
             version: "3.11.0.777",
+            tag: "3.11.0.777",
             name: "ReHLDS 3.11 (old)",
             yanked: true,
             yanked_reason: "superseded by 3.12.0.780",
@@ -65,21 +70,25 @@ components:
         [
           {
             version: "5.30.0.814",
+            tag: "5.30.0.814",
             name: "ReGameDLL 5.30",
             dependencies: [{ id: "rehlds" }, { id: "reapi" }],
           },
           {
             version: "5.28.0.756",
+            tag: "5.28.0.756",
             name: "ReGameDLL 5.28",
             dependencies: [{ id: "rehlds" }],
           },
           {
             version: "5.26.0.668",
+            tag: "5.26.0.668",
             name: "ReGameDLL 5.26",
             dependencies: [{ id: "rehlds" }],
           },
           {
             version: "5.22.0.593",
+            tag: "5.22.0.593",
             name: "ReGameDLL 5.22",
           },
         ],

@@ -300,7 +300,7 @@ func resolvedComponent(id, version string) entity.Component {
 		ID:       id,
 		Name:     id,
 		Sources:  []entity.ComponentSource{{URL: "https://example.com/" + id}},
-		Versions: entity.ComponentVersions{{Version: version}},
+		Versions: entity.ComponentVersions{{Version: version, Tag: version}},
 	}
 }
 
@@ -344,7 +344,7 @@ func TestHandle_RequirementsFeedPinnedVersionIntoPlan(t *testing.T) {
 	components := []entity.Component{
 		{ID: "comp", Name: "comp",
 			Sources:  []entity.ComponentSource{{URL: "https://example.com/comp"}},
-			Versions: entity.ComponentVersions{{Version: "1.0.0"}, {Version: "2.0.0"}},
+			Versions: entity.ComponentVersions{{Version: "1.0.0", Tag: "1.0.0"}, {Version: "2.0.0", Tag: "2.0.0"}},
 		},
 	}
 	h, _ := newResolvedHandler(repo, components)

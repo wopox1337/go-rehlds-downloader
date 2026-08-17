@@ -216,22 +216,21 @@ func (c Component) IncompatibleReason(t Target, gameNames map[string]string) str
 }
 
 // ResolveReleaseTag returns the provider-specific release tag for the given
-// catalog version id. When the version declares an explicit Tag, it is returned
-// as-is. When the Tag is empty, the version id itself is used for backwards
-// compatibility. An empty versionID returns "" (meaning "resolve latest").
+// catalog version id. When the version declares an explicit Tag, it is
+// returned. An empty Tag means the provider-specific reference is missing —
+// the caller must handle this at the provider boundary. An empty versionID
+// returns "" (meaning "resolve latest"). An unknown versionID also returns ""
+// so callers can detect the mismatch.
 func (c Component) ResolveReleaseTag(versionID string) string {
 	if versionID == "" {
 		return ""
 	}
 	for _, v := range c.Versions {
 		if v.Version == versionID {
-			if v.Tag != "" {
-				return v.Tag
-			}
-			return v.Version
+			return v.Tag
 		}
 	}
-	return versionID
+	return ""
 }
 
 // BuildContext holds information about the target build/install environment used when applying

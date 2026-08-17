@@ -24,6 +24,11 @@ func (f *fakeProvider) GetLatestRelease(_ context.Context, _ entity.Component, s
 	return f.release, f.err
 }
 
+func (f *fakeProvider) GetReleaseByTag(_ context.Context, _ entity.Component, source entity.ComponentSource, _ string) (entity.Release, error) {
+	f.calls = append(f.calls, source)
+	return f.release, f.err
+}
+
 var _ port.ReleaseProvider = (*fakeProvider)(nil)
 
 func TestResolver_KindDrivenDispatch(t *testing.T) {

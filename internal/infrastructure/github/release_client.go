@@ -105,6 +105,60 @@ func (c *Client) GetLatestRelease(ctx context.Context, component entity.Componen
 	return release, nil
 }
 
+// GetReleaseByTag fetches a specific release by its tag name.
+func (c *Client) GetReleaseByTag(ctx context.Context, component entity.Component, source entity.ComponentSource, tag string) (entity.Release, error) {
+	repo, ok := RepoFromURL(source.URL)
+	if !ok {
+		return entity.Release{}, fmt.Errorf("source %s is not a GitHub repository URL", source.URL)
+	}
+	url := fmt.Sprintf("%s/repos/%s/releases/tags/%s", c.baseURL, repo, tag)
+	slog.Debug("fetching release by tag", "component", component.ID, "repo", repo, "tag", tag)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return entity.Release{}, fmt.Errorf("create request: %w", err)
+	}
+	c.setHeaders(req)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		slog.Error("github api request failed", "component", component.ID, "tag", tag, "error", err)
+		return entity.Release{}, fmt.Errorf("fetch release %s for %s: %w", tag, component.Name, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		slog.Warn("github api non-200 response", "component", component.ID, "tag", tag, "status", resp.Status)
+		if rlErr := rateLimitError(resp); rlErr != nil {
+			slog.Error("github api rate limit exceeded", "component", component.ID)
+			return entity.Release{}, fmt.Errorf("fetch release %s for %s: %w", tag, component.Name, rlErr)
+		}
+		return entity.Release{}, fmt.Errorf("fetch release %s for %s: GitHub API returned %s", tag, component.Name, resp.Status)
+	}
+
+	var payload releaseResponse
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		slog.Error("failed to decode github response", "component", component.ID, "tag", tag, "error", err)
+		return entity.Release{}, fmt.Errorf("decode release %s for %s: %w", tag, component.Name, err)
+	}
+
+	release := entity.Release{TagName: payload.TagName}
+	for _, a := range payload.Assets {
+		release.Assets = append(release.Assets, entity.Asset{
+			Name:               a.Name,
+			Size:               a.Size,
+			BrowserDownloadURL: a.BrowserDownloadURL,
+		})
+	}
+
+	slog.Info("release resolved by tag",
+		"component", component.ID,
+		"tag", release.TagName,
+		"assets", len(release.Assets),
+	)
+	return release, nil
+}
+
 func (c *Client) setHeaders(req *http.Request) {
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "rehlds-downloader")

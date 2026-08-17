@@ -132,11 +132,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case shared.SelectionConfirmedMsg:
 		m.versionRequirements = msg.VersionRequirements
-		c := confirm.New(m.deps.ctx, m.deps.application.GetRelease, msg.Components, msg.Selected, m.targetOS)
+		c := confirm.New(m.deps.ctx, m.deps.application.GetRelease, msg.Components, msg.Selected, m.targetOS, m.versionRequirements)
 		return m.switchTo(screenConfirm, c), c.Init()
 
 	case shared.DownloadRequestedMsg:
-		d := download.New(m.deps.ctx, m.deps.application.Download, msg.Components, msg.Releases, msg.TargetOS, m.width, m.outputPath)
+		d := download.New(m.deps.ctx, m.deps.application.Download, msg.Components, msg.Releases, msg.TargetOS, m.width, m.outputPath, msg.VersionRequirements)
 		return m.switchTo(screenDownload, d), d.Init()
 
 	case shared.OpenVersionScreenMsg:

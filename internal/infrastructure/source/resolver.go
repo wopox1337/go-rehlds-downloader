@@ -45,6 +45,19 @@ func (r *Resolver) GetLatestRelease(ctx context.Context, component entity.Compon
 	return provider.GetLatestRelease(ctx, component, source)
 }
 
+// GetReleaseByTag implements port.ReleaseRepository by dispatching the source
+// to the provider registered for its kind.
+func (r *Resolver) GetReleaseByTag(ctx context.Context, component entity.Component, source entity.ComponentSource, tag string) (entity.Release, error) {
+	if source.URL == "" {
+		return entity.Release{}, fmt.Errorf("component %s has no source URL defined", component.ID)
+	}
+	provider, err := r.providerFor(source)
+	if err != nil {
+		return entity.Release{}, err
+	}
+	return provider.GetReleaseByTag(ctx, component, source, tag)
+}
+
 // providerFor selects the provider registered for the source kind, falling
 // back to URL classification when the source does not declare one.
 func (r *Resolver) providerFor(source entity.ComponentSource) (port.ReleaseProvider, error) {

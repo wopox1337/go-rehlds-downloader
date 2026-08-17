@@ -26,6 +26,10 @@ func (f *fakeReleaseRepo) GetLatestRelease(ctx context.Context, component entity
 	return f.release, f.err
 }
 
+func (f *fakeReleaseRepo) GetReleaseByTag(_ context.Context, _ entity.Component, _ entity.ComponentSource, _ string) (entity.Release, error) {
+	return f.release, f.err
+}
+
 // failingReleaseRepo fails release resolution for sources matching failURL.
 type failingReleaseRepo struct {
 	release entity.Release
@@ -37,6 +41,10 @@ func (f *failingReleaseRepo) GetLatestRelease(ctx context.Context, component ent
 		return entity.Release{}, errors.New("resolve failed")
 	}
 	return f.release, nil
+}
+
+func (f *failingReleaseRepo) GetReleaseByTag(ctx context.Context, component entity.Component, source entity.ComponentSource, _ string) (entity.Release, error) {
+	return f.GetLatestRelease(ctx, component, source)
 }
 
 // fakeStorage implements port.FileStorage for tests.

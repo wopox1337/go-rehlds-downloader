@@ -32,6 +32,8 @@ type Model struct {
 	outputDir  string
 	rows       []shared.SourceRow
 
+	versionRequirements map[string]string
+
 	downloads     map[string]componentProgress
 	order         []string
 	overall       progress.Model
@@ -47,9 +49,12 @@ type Model struct {
 	height int
 }
 
-func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, releases map[string]entity.Release, targetOS entity.OS, width int, outputDir string) Model {
+func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, releases map[string]entity.Release, targetOS entity.OS, width int, outputDir string, versionRequirements map[string]string) Model {
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if versionRequirements == nil {
+		versionRequirements = make(map[string]string)
 	}
 	ctx, cancel := context.WithCancel(ctx)
 
@@ -63,27 +68,28 @@ func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.
 	}
 
 	return Model{
-		ctx:           ctx,
-		handler:       handler,
-		components:    components,
-		releases:      releases,
-		targetOS:      targetOS,
-		outputDir:     outputDir,
-		rows:          rows,
-		downloads:     downloads,
-		order:         order,
-		overall:       newProgressModel(shared.ProgressBarWidth(width)),
-		downloadCh:    make(chan tea.Msg, len(rows)*16+1),
-		cancel:        cancel,
-		downloadStart: time.Now(),
-		width:         width,
+		ctx:                 ctx,
+		handler:             handler,
+		components:          components,
+		releases:            releases,
+		targetOS:            targetOS,
+		outputDir:           outputDir,
+		rows:                rows,
+		versionRequirements: versionRequirements,
+		downloads:           downloads,
+		order:               order,
+		overall:             newProgressModel(shared.ProgressBarWidth(width)),
+		downloadCh:          make(chan tea.Msg, len(rows)*16+1),
+		cancel:              cancel,
+		downloadStart:       time.Now(),
+		width:               width,
 	}
 }
 
 // Init starts the download goroutine as a command; the goroutine drives the
 // parallel download with a progress reporter that streams messages.
 func (m Model) Init() tea.Cmd {
-	return startDownloadCmd(m.ctx, m.handler, m.components, m.targetOS, m.outputDir, m.downloadCh, m.downloadStart)
+	return startDownloadCmd(m.ctx, m.handler, m.components, m.targetOS, m.outputDir, m.downloadCh, m.downloadStart, m.versionRequirements)
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -176,7 +182,7 @@ func newProgressModel(width int) progress.Model {
 // startDownloadCmd launches the download in a goroutine and returns the first
 // message from the progress channel; every progress update re-arms
 // drainDownloadCmd so the channel keeps being drained.
-func startDownloadCmd(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, targetOS entity.OS, outputDir string, ch chan tea.Msg, start time.Time) tea.Cmd {
+func startDownloadCmd(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, targetOS entity.OS, outputDir string, ch chan tea.Msg, start time.Time, versionRequirements map[string]string) tea.Cmd {
 	return func() tea.Msg {
 		go func() {
 			reporter := func(sourceID string, downloaded, total int64, status string) {
@@ -193,10 +199,11 @@ func startDownloadCmd(ctx context.Context, handler *downloadcmd.Handler, compone
 			}
 
 			results, err := handler.Handle(ctx, downloadcmd.Command{
-				Components: components,
-				TargetOS:   targetOS,
-				Reporter:   reporter,
-				OutputDir:  outputDir,
+				Components:    components,
+				Requirements:  toVersionRequirements(versionRequirements),
+				TargetOS:      targetOS,
+				Reporter:      reporter,
+				OutputDir:     outputDir,
 			})
 
 			// Always deliver the completion message, even after cancellation, so
@@ -360,4 +367,17 @@ func (m Model) downloadStatus(cp componentProgress) string {
 		status += fmt.Sprintf(" · %s/s", shared.FormatBytes(int64(cp.speed)))
 	}
 	return status
+}
+
+// toVersionRequirements converts a component ID→version pin map into the
+// entity.VersionRequirement slice the download command expects.
+func toVersionRequirements(pins map[string]string) []entity.VersionRequirement {
+	if len(pins) == 0 {
+		return nil
+	}
+	reqs := make([]entity.VersionRequirement, 0, len(pins))
+	for id, version := range pins {
+		reqs = append(reqs, entity.VersionRequirement{ID: id, Version: version})
+	}
+	return reqs
 }

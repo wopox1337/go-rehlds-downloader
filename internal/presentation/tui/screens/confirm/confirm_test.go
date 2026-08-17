@@ -20,7 +20,7 @@ func newTestModel(t *testing.T) Model {
 		t.Fatalf("app.New: %v", err)
 	}
 	components := a.Catalog.Handle(listcomponents.Query{})
-	m := New(context.Background(), a.GetRelease, components, map[int]bool{0: true, 1: true}, shared.EffectiveTargetOS())
+	m := New(context.Background(), a.GetRelease, components, map[int]bool{0: true, 1: true}, shared.EffectiveTargetOS(), nil)
 	m.width = 100
 	m.height = 30
 	m.help.Width = 100

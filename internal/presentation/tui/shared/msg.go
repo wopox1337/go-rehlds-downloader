@@ -27,9 +27,10 @@ type SelectionConfirmedMsg struct {
 // releases (keyed by SourceKey) and the target OS when the user starts the
 // download on the confirm screen.
 type DownloadRequestedMsg struct {
-	Components []entity.Component
-	Releases   map[string]entity.Release
-	TargetOS   entity.OS
+	Components         []entity.Component
+	Releases           map[string]entity.Release
+	TargetOS           entity.OS
+	VersionRequirements map[string]string
 }
 
 // BackMsg returns to the selection screen carrying the current selection so

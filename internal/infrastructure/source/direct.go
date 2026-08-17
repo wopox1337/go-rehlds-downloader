@@ -73,5 +73,12 @@ func (d *DirectClient) GetLatestRelease(ctx context.Context, component entity.Co
 	return entity.Release{TagName: "direct", Assets: []entity.Asset{asset}}, nil
 }
 
+// GetReleaseByTag implements port.ReleaseRepository. Direct sources have no
+// versioned releases — the tag parameter is ignored and the single-asset
+// release is returned as-is.
+func (d *DirectClient) GetReleaseByTag(ctx context.Context, component entity.Component, source entity.ComponentSource, tag string) (entity.Release, error) {
+	return d.GetLatestRelease(ctx, component, source)
+}
+
 var _ port.ReleaseRepository = (*DirectClient)(nil)
 var _ port.ReleaseProvider = (*DirectClient)(nil)

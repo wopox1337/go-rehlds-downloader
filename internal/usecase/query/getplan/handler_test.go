@@ -27,6 +27,10 @@ func (f *fakeRepo) GetLatestRelease(_ context.Context, _ entity.Component, sourc
 	return f.release, nil
 }
 
+func (f *fakeRepo) GetReleaseByTag(_ context.Context, _ entity.Component, source entity.ComponentSource, _ string) (entity.Release, error) {
+	return f.GetLatestRelease(nil, entity.Component{}, source)
+}
+
 var _ port.ReleaseRepository = (*fakeRepo)(nil)
 
 func newHandler(repo port.ReleaseRepository) *Handler {

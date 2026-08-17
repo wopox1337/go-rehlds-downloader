@@ -25,7 +25,7 @@ func NewHandler(releases port.ReleaseRepository) *Handler {
 // selected. The chosen source is passed to the ReleaseRepository together with
 // the component.
 func (h *Handler) Handle(ctx context.Context, q Query) (entity.Release, error) {
-	slog.Debug("resolving latest release", "component", q.Component.ID, "target_os", q.TargetOS)
+	slog.Debug("resolving release", "component", q.Component.ID, "target_os", q.TargetOS, "version", q.Version)
 
 	source := q.Source
 	if source.URL == "" {
@@ -40,6 +40,15 @@ func (h *Handler) Handle(ctx context.Context, q Query) (entity.Release, error) {
 			return entity.Release{}, err
 		}
 		source = sources[0]
+	}
+
+	if q.Version != "" {
+		release, err := h.releases.GetReleaseByTag(ctx, q.Component, source, q.Version)
+		if err != nil {
+			slog.Error("failed to resolve release by tag", "component", q.Component.ID, "tag", q.Version, "error", err)
+			return entity.Release{}, fmt.Errorf("get release %s@%s: %w", q.Component.Name, q.Version, err)
+		}
+		return release, nil
 	}
 
 	release, err := h.releases.GetLatestRelease(ctx, q.Component, source)

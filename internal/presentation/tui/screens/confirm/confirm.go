@@ -24,9 +24,10 @@ type Model struct {
 	ctx        context.Context
 	getRelease *getrelease.Handler
 
-	components []entity.Component
-	selected   map[int]bool
-	targetOS   entity.OS
+	components         []entity.Component
+	selected           map[int]bool
+	targetOS           entity.OS
+	versionRequirements map[string]string
 
 	resolving  bool
 	releases   map[string]entity.Release
@@ -40,23 +41,27 @@ type Model struct {
 	height int
 }
 
-func New(ctx context.Context, getRelease *getrelease.Handler, components []entity.Component, selected map[int]bool, targetOS entity.OS) Model {
+func New(ctx context.Context, getRelease *getrelease.Handler, components []entity.Component, selected map[int]bool, targetOS entity.OS, versionRequirements map[string]string) Model {
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if versionRequirements == nil {
+		versionRequirements = make(map[string]string)
 	}
 	sp := spinner.New(
 		spinner.WithSpinner(spinner.MiniDot),
 		spinner.WithStyle(lipgloss.NewStyle().Foreground(shared.Accent)),
 	)
 	return Model{
-		ctx:        ctx,
-		getRelease: getRelease,
-		components: components,
-		selected:   selected,
-		targetOS:   targetOS,
-		resolving:  true,
-		spinner:    sp,
-		help:       help.New(),
+		ctx:                 ctx,
+		getRelease:          getRelease,
+		components:          components,
+		selected:            selected,
+		targetOS:            targetOS,
+		versionRequirements: versionRequirements,
+		resolving:           true,
+		spinner:             sp,
+		help:                help.New(),
 	}
 }
 
@@ -83,7 +88,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, shared.Keys.Start):
 			if m.canDownload() {
 				return m, func() tea.Msg {
-					return shared.DownloadRequestedMsg{Components: m.selectedComponents(), Releases: m.releases, TargetOS: m.targetOS}
+					return shared.DownloadRequestedMsg{Components: m.selectedComponents(), Releases: m.releases, TargetOS: m.targetOS, VersionRequirements: m.versionRequirements}
 				}
 			}
 		}
@@ -159,7 +164,8 @@ func (m Model) resolveReleases(rows []shared.SourceRow) tea.Cmd {
 		for i, r := range rows {
 			i, r := i, r
 			g.Go(func() error {
-				rel, err := m.getRelease.Handle(ctx, getrelease.Query{Component: r.Component, Source: r.Source})
+				version := m.versionRequirements[r.Component.ID]
+				rel, err := m.getRelease.Handle(ctx, getrelease.Query{Component: r.Component, Source: r.Source, Version: version})
 				results[i] = rel
 				return err
 			})

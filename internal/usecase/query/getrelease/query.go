@@ -10,4 +10,7 @@ type Query struct {
 	Component entity.Component
 	TargetOS  entity.OS
 	Source    entity.ComponentSource
+	// Version optionally pins the exact release tag to fetch instead of the
+	// latest release. An empty value (the default) resolves the latest release.
+	Version string
 }

@@ -407,8 +407,8 @@ func TestScreensStayWithinFrame(t *testing.T) {
 		{"ostarget", renderScreenFramed(t, root, ostarget.New())},
 		{"select", renderScreenFramed(t, root, selection.New(root.components, selected, nil))},
 		{"version", renderScreenFramed(t, root, version.New(root.components[0], ""))},
-		{"confirm", renderScreenFramed(t, root, confirm.New(root.deps.ctx, root.deps.application.GetRelease, root.components, selected, shared.EffectiveTargetOS()))},
-		{"download", renderScreenFramed(t, root, download.New(root.deps.ctx, root.deps.application.Download, root.components, releases, shared.EffectiveTargetOS(), root.width, root.outputPath))},
+		{"confirm", renderScreenFramed(t, root, confirm.New(root.deps.ctx, root.deps.application.GetRelease, root.components, selected, shared.EffectiveTargetOS(), nil))},
+		{"download", renderScreenFramed(t, root, download.New(root.deps.ctx, root.deps.application.Download, root.components, releases, shared.EffectiveTargetOS(), root.width, root.outputPath, nil))},
 		{"done", renderScreenFramed(t, root, done.New(nil, nil, root.components, 0))},
 	}
 

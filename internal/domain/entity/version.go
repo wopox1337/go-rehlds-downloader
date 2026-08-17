@@ -36,9 +36,8 @@ type ComponentVersion struct {
 	// constraint/semantics are handled by a later layer.
 	Version string `json:"version" yaml:"version"`
 	// Tag is the provider-specific release reference (e.g. a GitHub release
-	// tag). When empty, the Version field is used as the tag for backwards
-	// compatibility. This decouples the generic version model from one
-	// provider's naming convention.
+	// tag). An empty Tag means no provider release reference is declared for
+	// this version — the caller must handle this at the provider boundary.
 	Tag string `json:"tag,omitempty" yaml:"tag,omitempty"`
 	// Name is an optional human-readable label for this version.
 	Name string `json:"name,omitempty" yaml:"name,omitempty"`

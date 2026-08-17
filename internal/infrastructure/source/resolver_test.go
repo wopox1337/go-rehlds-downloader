@@ -154,6 +154,31 @@ func TestDirectClient_Kind(t *testing.T) {
 	}
 }
 
+func TestDirectClient_GetReleaseByTag_AlwaysErrors(t *testing.T) {
+	d := NewDirectClient()
+	comp := entity.Component{ID: "amxmodx", Name: "AMX Mod X"}
+	src := entity.ComponentSource{URL: "https://example.com/amxmodx.zip"}
+
+	_, err := d.GetReleaseByTag(context.Background(), comp, src, "1.10.0")
+	if err == nil {
+		t.Fatal("expected an error when requesting a tag from a direct source")
+	}
+	if !errors.Is(err, entity.ErrVersionNotFound) {
+		t.Errorf("err = %v, want ErrVersionNotFound", err)
+	}
+}
+
+func TestDirectClient_GetReleaseByTag_EmptyTagAlsoErrors(t *testing.T) {
+	d := NewDirectClient()
+	comp := entity.Component{ID: "bots", Name: "Bots"}
+	src := entity.ComponentSource{URL: "https://example.com/bots.zip"}
+
+	_, err := d.GetReleaseByTag(context.Background(), comp, src, "")
+	if err == nil {
+		t.Fatal("expected an error for empty tag on a direct source")
+	}
+}
+
 func TestClassifyURL(t *testing.T) {
 	tests := []struct {
 		name string

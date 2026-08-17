@@ -32,7 +32,8 @@ type Version struct {
 	// ID is the logical version identifier declared in the catalog.
 	ID string
 	// Tag is the provider-specific release reference (e.g. a GitHub release
-	// tag). When empty, ID is used as the tag for backwards compatibility.
+	// tag). An empty Tag means no provider release reference is declared for
+	// this version — the caller must handle this at the provider boundary.
 	Tag           string
 	Name         string
 	Dependencies []Dependency

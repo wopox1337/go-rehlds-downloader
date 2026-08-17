@@ -162,21 +162,16 @@ func TestVersionScreenEnterSelectsVersion(t *testing.T) {
 	}
 }
 
-func TestVersionScreenSpaceSelectsVersion(t *testing.T) {
+func TestVersionScreenSpaceRejectsYankedVersion(t *testing.T) {
 	c := testComponent(t)
 	m := newTestModel(t, c, "")
 
-	mm, _ := m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	m = mm.(Model)
-	mm, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	m = mm.(Model)
+	// Place cursor directly on the yanked version (index 2)
+	m.table.SetCursor(2)
+	m.cursor = 2
 	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeySpace})
-	if cmd == nil {
-		t.Fatal("Update(Space) returned nil cmd")
-	}
-	msg := cmd().(shared.VersionSelectedMsg)
-	if msg.Version != "2.0.0" {
-		t.Errorf("Version = %q, want %q (yanked should still be selectable)", msg.Version, "2.0.0")
+	if cmd != nil {
+		t.Errorf("Update(Space) on yanked version returned cmd = %v, want nil (yanked should not be selectable)", cmd)
 	}
 }
 
@@ -248,5 +243,46 @@ func TestQuitProducesQuitMsg(t *testing.T) {
 	}
 	if _, ok := cmd().(shared.QuitMsg); !ok {
 		t.Errorf("cmd() = %T, want shared.QuitMsg", cmd())
+	}
+}
+
+func TestDownSkipsYankedVersion(t *testing.T) {
+	c := testComponent(t)
+	m := newTestModel(t, c, "")
+
+	// Cursor starts at 0 (1.0.0, non-yanked). Move down once: should land
+	// on 1.1.0 (index 1), skipping nothing because 1.1.0 is not yanked.
+	mm, _ := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = mm.(Model)
+	if m.cursor != 1 {
+		t.Errorf("cursor = %d, want 1 after first Down", m.cursor)
+	}
+
+	// Move down again: should skip yanked 2.0.0 (index 2) and stay at 1
+	// because there is no non-yanked version below.
+	mm, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = mm.(Model)
+	if m.cursor != 1 {
+		t.Errorf("cursor = %d, want 1 (yanked version should be skipped)", m.cursor)
+	}
+}
+
+func TestUpSkipsYankedVersion(t *testing.T) {
+	c := testComponent(t)
+	m := newTestModel(t, c, "")
+
+	// Move to index 1 (non-yanked 1.1.0)
+	mm, _ := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = mm.(Model)
+
+	// Move down — yanked 2.0.0 is skipped, stays at 1
+	mm, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = mm.(Model)
+
+	// Move up — should go to index 0 (non-yanked 1.0.0)
+	mm, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m = mm.(Model)
+	if m.cursor != 0 {
+		t.Errorf("cursor = %d, want 0 after Up from yanked region", m.cursor)
 	}
 }

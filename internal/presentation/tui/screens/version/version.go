@@ -70,12 +70,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, shared.Keys.Back):
 			return m, m.cancel()
 		case key.Matches(msg, shared.Keys.Up):
-			m.table.MoveUp(1)
-			m.cursor = m.table.Cursor()
+			if next := m.findNonYankedUp(); next >= 0 {
+				m.table.SetCursor(next)
+				m.cursor = next
+			}
 		case key.Matches(msg, shared.Keys.Down):
-			m.table.MoveDown(1)
-			m.cursor = m.table.Cursor()
+			if next := m.findNonYankedDown(); next >= 0 {
+				m.table.SetCursor(next)
+				m.cursor = next
+			}
 		case key.Matches(msg, shared.Keys.Toggle), key.Matches(msg, shared.Keys.Start):
+			if m.isYankedAtCursor() {
+				return m, nil
+			}
 			return m, m.selectCurrent()
 		case key.Matches(msg, shared.Keys.Help):
 			m.showHelp = !m.showHelp
@@ -134,6 +141,42 @@ func (m Model) selectCurrent() tea.Cmd {
 			Version:     version,
 		}
 	}
+}
+
+// isYankedAtCursor reports whether the version at the cursor is yanked.
+func (m Model) isYankedAtCursor() bool {
+	if !m.hasVersions() || m.cursor < 0 || m.cursor >= len(m.component.Versions) {
+		return false
+	}
+	return m.component.Versions[m.cursor].Yanked
+}
+
+// findNonYankedUp returns the nearest non-yanked version index above
+// the current cursor, skipping yanked versions. Returns -1 if none found.
+func (m Model) findNonYankedUp() int {
+	if !m.hasVersions() {
+		return -1
+	}
+	for i := m.cursor - 1; i >= 0; i-- {
+		if !m.component.Versions[i].Yanked {
+			return i
+		}
+	}
+	return -1
+}
+
+// findNonYankedDown returns the nearest non-yanked version index below
+// the current cursor, skipping yanked versions. Returns -1 if none found.
+func (m Model) findNonYankedDown() int {
+	if !m.hasVersions() {
+		return -1
+	}
+	for i := m.cursor + 1; i < len(m.component.Versions); i++ {
+		if !m.component.Versions[i].Yanked {
+			return i
+		}
+	}
+	return -1
 }
 
 // versionAtCursor returns the version id at the table cursor, or "" for the

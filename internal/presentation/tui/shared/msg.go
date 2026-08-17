@@ -18,8 +18,9 @@ type OSConfirmedMsg struct {
 // SelectionConfirmedMsg carries the selection state when the user confirms
 // the chosen components on the selection screen.
 type SelectionConfirmedMsg struct {
-	Components []entity.Component
-	Selected   map[int]bool
+	Components         []entity.Component
+	Selected           map[int]bool
+	VersionRequirements map[string]string
 }
 
 // DownloadRequestedMsg carries the confirmed components, their resolved
@@ -34,12 +35,30 @@ type DownloadRequestedMsg struct {
 // BackMsg returns to the selection screen carrying the current selection so
 // the user does not lose the choices made on the previous screen.
 type BackMsg struct {
-	Components []entity.Component
-	Selected   map[int]bool
+	Components         []entity.Component
+	Selected           map[int]bool
+	VersionRequirements map[string]string
 }
 
 // QuitMsg asks the router to stop the program.
 type QuitMsg struct{}
+
+// OpenVersionScreenMsg asks the router to open the version selection screen
+// for the component at the given index. The selection screen emits this
+// internally when the user presses 'v'.
+type OpenVersionScreenMsg struct {
+	ComponentIndex     int
+	Components         []entity.Component
+	Selected           map[int]bool
+	VersionRequirements map[string]string
+}
+
+// VersionSelectedMsg carries the chosen version back from the version screen
+// to the selection screen. An empty version means "use latest" (no pin).
+type VersionSelectedMsg struct {
+	ComponentID string
+	Version     string
+}
 
 // Quit returns a command producing QuitMsg, which the router turns into
 // tea.Quit after it can blank the view.

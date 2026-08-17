@@ -341,6 +341,40 @@ func TestVersionSelectedClearsOnEmpty(t *testing.T) {
 	}
 }
 
+func TestVersionSelectedPreservesSelection(t *testing.T) {
+	m := newTestModel(t)
+	// Simulate: user selected components 0 and 1, opened version screen for 0.
+	m.selected = map[int]bool{0: true, 1: true}
+	mm, _ := m.Update(shared.OpenVersionScreenMsg{
+		ComponentIndex:     0,
+		Components:         m.components,
+		Selected:           m.selected,
+		VersionRequirements: m.versionRequirements,
+	})
+	m = mm.(model)
+	if m.cur != screenVersion {
+		t.Fatalf("cur = %v, want screenVersion", m.cur)
+	}
+
+	// User picks a version and returns to selection
+	mm, _ = m.Update(shared.VersionSelectedMsg{
+		ComponentID: m.components[0].ID,
+		Version:     "3.15.0.896",
+	})
+	updated := mm.(model)
+	if updated.cur != screenSelect {
+		t.Errorf("cur = %v, want screenSelect", updated.cur)
+	}
+	// Both components should still be selected
+	if !updated.selected[0] || !updated.selected[1] {
+		t.Errorf("selected = %v, want {0: true, 1: true}", updated.selected)
+	}
+	// Version requirement should be stored
+	if updated.versionRequirements[m.components[0].ID] != "3.15.0.896" {
+		t.Errorf("versionRequirements = %v", updated.versionRequirements)
+	}
+}
+
 func TestSelectionConfirmedCarriesVersionRequirements(t *testing.T) {
 	m := newTestModel(t)
 	m.versionRequirements = map[string]string{"rehlds": "3.8.1.0"}

@@ -58,6 +58,7 @@ type model struct {
 	components         []entity.Component
 	outputPath         string
 	targetOS           entity.OS
+	selected           map[int]bool
 	versionRequirements map[string]string
 
 	screen tea.Model
@@ -90,6 +91,7 @@ func newModel(ctx context.Context, application *app.Application) model {
 		deps:               deps{ctx: ctx, application: application},
 		components:         components,
 		outputPath:         application.DefaultOutPath(),
+		selected:           make(map[int]bool),
 		versionRequirements: make(map[string]string),
 		screen:             welcome.New(),
 		cur:                screenWelcome,
@@ -141,6 +143,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case shared.OpenVersionScreenMsg:
 		if msg.ComponentIndex >= 0 && msg.ComponentIndex < len(msg.Components) {
+			m.selected = msg.Selected
 			c := msg.Components[msg.ComponentIndex]
 			pinned := m.versionRequirements[c.ID]
 			v := version.New(c, pinned)
@@ -154,7 +157,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.versionRequirements[msg.ComponentID] = msg.Version
 		}
-		sel := selection.New(m.components, nil, m.versionRequirements)
+		sel := selection.New(m.components, m.selected, m.versionRequirements)
 		return m.switchTo(screenSelect, sel), nil
 
 	case download.FinishedMsg:

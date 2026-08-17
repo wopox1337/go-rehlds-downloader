@@ -14,11 +14,11 @@ import (
 )
 
 const (
-	latestMark    = "◆"
+	defaultMark   = "◆"
 	pinnedMark    = "●"
 	emptyMark     = " "
 	yankedLabel   = "yanked"
-	latestLabel   = "latest"
+	defaultLabel  = "default"
 	selectedLabel = "selected"
 
 	titleBarHeight   = 2
@@ -27,10 +27,11 @@ const (
 )
 
 // Model is the version selection screen: a table of declared versions for a
-// single component so the user can pin an explicit version or keep "latest".
+// single component so the user can pin an explicit version or keep "default"
+// (catalog-declared, no explicit pin).
 type Model struct {
 	component entity.Component
-	pinned    string // current pinned version id, empty = latest
+	pinned    string // current pinned version id, empty = default (no pin)
 
 	cursor int // cursor in the version table
 
@@ -43,7 +44,7 @@ type Model struct {
 }
 
 // New creates a version selection screen for the given component. pinned is
-// the currently pinned version id (empty means "use latest").
+// the currently pinned version id (empty means "use default / no pin").
 func New(component entity.Component, pinned string) Model {
 	m := Model{
 		component: component,
@@ -99,7 +100,7 @@ func (m Model) View() string {
 	b.WriteString("\n\n")
 
 	if !m.hasVersions() {
-		b.WriteString(shared.MutedStyle.Render("Latest (no version metadata)"))
+		b.WriteString(shared.MutedStyle.Render("Default (no version metadata)"))
 		b.WriteString("\n\n")
 		b.WriteString(shared.MutedStyle.Render("This component has no declared versions."))
 		b.WriteString("\n\n")
@@ -131,8 +132,8 @@ func (m Model) cancel() tea.Cmd {
 }
 
 // selectCurrent emits the version at the cursor as the selected pin. If the
-// cursor is on the latest (first non-yanked) row and no explicit pin is set,
-// this clears the pin (empty = latest).
+// cursor is on the default (first non-yanked) row and no explicit pin is set,
+// this clears the pin (empty = default / no pin).
 func (m Model) selectCurrent() tea.Cmd {
 	return func() tea.Msg {
 		version := m.versionAtCursor()
@@ -180,7 +181,7 @@ func (m Model) findNonYankedDown() int {
 }
 
 // versionAtCursor returns the version id at the table cursor, or "" for the
-// implicit latest row.
+// implicit default row.
 func (m Model) versionAtCursor() string {
 	if !m.hasVersions() {
 		return ""
@@ -197,7 +198,7 @@ func (m Model) helpView() string {
 
 func (m Model) statusBarView() string {
 	if m.pinned == "" {
-		return shared.StatusBarStyle.Render(" Pinned: latest (no pin)")
+		return shared.StatusBarStyle.Render(" Pinned: default (no pin)")
 	}
 	return shared.StatusBarStyle.Render(fmt.Sprintf(" Pinned: %s", m.pinned))
 }
@@ -250,10 +251,10 @@ func versionRows(component entity.Component, pinned string) []table.Row {
 		return nil
 	}
 
-	latestIdx := -1
+	defaultIdx := -1
 	for i, v := range versions {
 		if !v.Yanked {
-			latestIdx = i
+			defaultIdx = i
 			break
 		}
 	}
@@ -261,8 +262,8 @@ func versionRows(component entity.Component, pinned string) []table.Row {
 	rows := make([]table.Row, 0, len(versions))
 	for i, v := range versions {
 		marker := emptyMark
-		if i == latestIdx {
-			marker = latestMark
+		if i == defaultIdx {
+			marker = defaultMark
 		}
 		if pinned != "" && v.Version == pinned {
 			marker = pinnedMark
@@ -271,8 +272,8 @@ func versionRows(component entity.Component, pinned string) []table.Row {
 		status := ""
 		if v.Yanked {
 			status = yankedLabel
-		} else if i == latestIdx {
-			status = latestLabel
+		} else if i == defaultIdx {
+			status = defaultLabel
 		}
 		if pinned != "" && v.Version == pinned {
 			status = selectedLabel

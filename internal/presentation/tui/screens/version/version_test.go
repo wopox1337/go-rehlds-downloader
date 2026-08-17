@@ -68,8 +68,8 @@ func TestNewVersionScreenShowsLatest(t *testing.T) {
 	if !strings.Contains(view, "1.0.0") {
 		t.Errorf("view missing version 1.0.0")
 	}
-	if !strings.Contains(view, "latest") {
-		t.Errorf("view missing 'latest' label")
+	if !strings.Contains(view, "default") {
+		t.Errorf("view missing 'default' label")
 	}
 }
 
@@ -117,7 +117,7 @@ func TestVersionScreenLegacyComponent(t *testing.T) {
 	if !strings.Contains(view, "Legacy Component") {
 		t.Errorf("view missing component name")
 	}
-	if !strings.Contains(view, "Latest (no version metadata)") {
+	if !strings.Contains(view, "Default (no version metadata)") {
 		t.Errorf("view missing legacy message")
 	}
 }
@@ -211,14 +211,14 @@ func TestVersionAtCursor(t *testing.T) {
 	}
 }
 
-func TestVersionRowsLatestMark(t *testing.T) {
+func TestVersionRowsDefaultMark(t *testing.T) {
 	c := testComponent(t)
 	rows := versionRows(c, "")
 
-	if rows[0][0] != latestMark {
-		t.Errorf("first row marker = %q, want %q", rows[0][0], latestMark)
+	if rows[0][0] != defaultMark {
+		t.Errorf("first row marker = %q, want %q", rows[0][0], defaultMark)
 	}
-	// Second non-yanked should not have latest mark
+	// Second non-yanked should not have default mark
 	if rows[1][0] != emptyMark {
 		t.Errorf("second row marker = %q, want %q", rows[1][0], emptyMark)
 	}

@@ -1,0 +1,253 @@
+package version
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/charmbracelet/bubbles/help"
+	"github.com/charmbracelet/bubbles/key"
+	"github.com/charmbracelet/bubbles/table"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/shared"
+)
+
+const (
+	latestMark    = "◆"
+	pinnedMark    = "●"
+	emptyMark     = " "
+	yankedLabel   = "yanked"
+	latestLabel   = "latest"
+	selectedLabel = "selected"
+
+	titleBarHeight   = 2
+	subtitleHeight   = 1
+	chromeLinesAbove = 2 // title + subtitle + blank
+)
+
+// Model is the version selection screen: a table of declared versions for a
+// single component so the user can pin an explicit version or keep "latest".
+type Model struct {
+	component entity.Component
+	pinned    string // current pinned version id, empty = latest
+
+	cursor int // cursor in the version table
+
+	table    table.Model
+	help     help.Model
+	showHelp bool
+
+	width  int
+	height int
+}
+
+// New creates a version selection screen for the given component. pinned is
+// the currently pinned version id (empty means "use latest").
+func New(component entity.Component, pinned string) Model {
+	m := Model{
+		component: component,
+		pinned:    pinned,
+		table:     newVersionTable(component, pinned),
+		help:      help.New(),
+	}
+	return m
+}
+
+func (m Model) Init() tea.Cmd { return nil }
+
+func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		m.help.Width = m.width
+		m.table.SetWidth(m.tableWidth())
+		m.table.SetHeight(m.versionTableHeight())
+	case tea.KeyMsg:
+		switch {
+		case key.Matches(msg, shared.Keys.Quit):
+			return m, shared.Quit()
+		case key.Matches(msg, shared.Keys.Back):
+			return m, m.cancel()
+		case key.Matches(msg, shared.Keys.Up):
+			m.table.MoveUp(1)
+			m.cursor = m.table.Cursor()
+		case key.Matches(msg, shared.Keys.Down):
+			m.table.MoveDown(1)
+			m.cursor = m.table.Cursor()
+		case key.Matches(msg, shared.Keys.Toggle), key.Matches(msg, shared.Keys.Start):
+			return m, m.selectCurrent()
+		case key.Matches(msg, shared.Keys.Help):
+			m.showHelp = !m.showHelp
+			m.help.ShowAll = m.showHelp
+		}
+	}
+	return m, nil
+}
+
+func (m Model) View() string {
+	var b strings.Builder
+
+	b.WriteString(shared.SelectedStyle.Render(m.component.Name))
+	b.WriteString("\n\n")
+
+	if !m.hasVersions() {
+		b.WriteString(shared.MutedStyle.Render("Latest (no version metadata)"))
+		b.WriteString("\n\n")
+		b.WriteString(shared.MutedStyle.Render("This component has no declared versions."))
+		b.WriteString("\n\n")
+		b.WriteString(m.helpView())
+		return b.String()
+	}
+
+	b.WriteString(m.table.View())
+	b.WriteString("\n\n")
+	b.WriteString(m.statusBarView())
+	b.WriteString("\n\n")
+	b.WriteString(m.helpView())
+
+	return b.String()
+}
+
+func (m Model) hasVersions() bool {
+	return len(m.component.Versions) > 0
+}
+
+// cancel returns to the selection screen without changing the pin.
+func (m Model) cancel() tea.Cmd {
+	return func() tea.Msg {
+		return shared.VersionSelectedMsg{
+			ComponentID: m.component.ID,
+			Version:     m.pinned,
+		}
+	}
+}
+
+// selectCurrent emits the version at the cursor as the selected pin. If the
+// cursor is on the latest (first non-yanked) row and no explicit pin is set,
+// this clears the pin (empty = latest).
+func (m Model) selectCurrent() tea.Cmd {
+	return func() tea.Msg {
+		version := m.versionAtCursor()
+		return shared.VersionSelectedMsg{
+			ComponentID: m.component.ID,
+			Version:     version,
+		}
+	}
+}
+
+// versionAtCursor returns the version id at the table cursor, or "" for the
+// implicit latest row.
+func (m Model) versionAtCursor() string {
+	if !m.hasVersions() {
+		return ""
+	}
+	if m.cursor < 0 || m.cursor >= len(m.component.Versions) {
+		return ""
+	}
+	return m.component.Versions[m.cursor].Version
+}
+
+func (m Model) helpView() string {
+	return m.help.View(shared.BindingList{shared.Keys.Back, shared.Keys.Toggle, shared.Keys.Help, shared.Keys.Quit})
+}
+
+func (m Model) statusBarView() string {
+	if m.pinned == "" {
+		return shared.StatusBarStyle.Render(" Pinned: latest (no pin)")
+	}
+	return shared.StatusBarStyle.Render(fmt.Sprintf(" Pinned: %s", m.pinned))
+}
+
+func (m Model) tableWidth() int {
+	w := shared.TableWidth(m.width)
+	if w < 40 {
+		w = 40
+	}
+	return w
+}
+
+func (m Model) versionTableHeight() int {
+	above := 2 + titleBarHeight + subtitleHeight + chromeLinesAbove
+	below := 2 + // blank + status bar
+		lipgloss.Height(m.statusBarView()) +
+		1 + // blank
+		lipgloss.Height(m.helpView())
+	h := m.height - above - below
+	if h < 3 {
+		h = 3
+	}
+	return h + 2 // +2 for table header
+}
+
+func (m Model) tableHeight() int {
+	return m.versionTableHeight()
+}
+
+func newVersionTable(component entity.Component, pinned string) table.Model {
+	cols := []table.Column{
+		{Title: " ", Width: 2},
+		{Title: "Version", Width: 20},
+		{Title: "Status", Width: 12},
+		{Title: "Dependencies", Width: 40},
+	}
+
+	t := table.New(
+		table.WithColumns(cols),
+		table.WithStyles(shared.SelectionTableStyles()),
+	)
+	t.SetRows(versionRows(component, pinned))
+	t.SetWidth(74)
+	return t
+}
+
+func versionRows(component entity.Component, pinned string) []table.Row {
+	versions := component.Versions
+	if len(versions) == 0 {
+		return nil
+	}
+
+	latestIdx := -1
+	for i, v := range versions {
+		if !v.Yanked {
+			latestIdx = i
+			break
+		}
+	}
+
+	rows := make([]table.Row, 0, len(versions))
+	for i, v := range versions {
+		marker := emptyMark
+		if i == latestIdx {
+			marker = latestMark
+		}
+		if pinned != "" && v.Version == pinned {
+			marker = pinnedMark
+		}
+
+		status := ""
+		if v.Yanked {
+			status = yankedLabel
+		} else if i == latestIdx {
+			status = latestLabel
+		}
+		if pinned != "" && v.Version == pinned {
+			status = selectedLabel
+		}
+
+		deps := versionDeps(v)
+		rows = append(rows, table.Row{marker, v.Version, status, deps})
+	}
+	return rows
+}
+
+func versionDeps(v entity.ComponentVersion) string {
+	if len(v.Dependencies) == 0 {
+		return "-"
+	}
+	ids := make([]string, 0, len(v.Dependencies))
+	for _, d := range v.Dependencies {
+		ids = append(ids, d.ID)
+	}
+	return strings.Join(ids, ", ")
+}

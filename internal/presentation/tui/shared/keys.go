@@ -6,13 +6,14 @@ import (
 
 // KeyMap groups the key bindings shared by every screen.
 type KeyMap struct {
-	Up     key.Binding
-	Down   key.Binding
-	Toggle key.Binding
-	Start  key.Binding
-	Back   key.Binding
-	Help   key.Binding
-	Quit   key.Binding
+	Up       key.Binding
+	Down     key.Binding
+	Toggle   key.Binding
+	Start    key.Binding
+	Back     key.Binding
+	Versions key.Binding
+	Help     key.Binding
+	Quit     key.Binding
 }
 
 var Keys = KeyMap{
@@ -36,6 +37,10 @@ var Keys = KeyMap{
 		key.WithKeys("esc", "backspace"),
 		key.WithHelp("esc", "back"),
 	),
+	Versions: key.NewBinding(
+		key.WithKeys("v"),
+		key.WithHelp("v", "versions"),
+	),
 	Help: key.NewBinding(
 		key.WithKeys("?"),
 		key.WithHelp("?", "help"),
@@ -52,7 +57,7 @@ func (k KeyMap) ShortHelp() []key.Binding {
 
 func (k KeyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
-		{k.Up, k.Down, k.Toggle},
+		{k.Up, k.Down, k.Toggle, k.Versions},
 		{k.Start, k.Back, k.Help, k.Quit},
 	}
 }

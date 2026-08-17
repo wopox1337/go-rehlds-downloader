@@ -23,6 +23,10 @@ func (r *recordingRepo) GetLatestRelease(ctx context.Context, component entity.C
 	return entity.Release{TagName: "v1", Assets: []entity.Asset{{Name: "x.zip"}}}, nil
 }
 
+func (r *recordingRepo) GetReleaseByTag(_ context.Context, _ entity.Component, source entity.ComponentSource, _ string) (entity.Release, error) {
+	return r.GetLatestRelease(nil, entity.Component{}, source)
+}
+
 func TestHandler_SelectsExplicitSource(t *testing.T) {
 	repo := &recordingRepo{}
 	h := NewHandler(repo)

@@ -26,6 +26,10 @@ func (f *fakeReleaseRepo) GetLatestRelease(ctx context.Context, component entity
 	return f.release, f.err
 }
 
+func (f *fakeReleaseRepo) GetReleaseByTag(_ context.Context, _ entity.Component, _ entity.ComponentSource, _ string) (entity.Release, error) {
+	return f.release, f.err
+}
+
 // failingReleaseRepo fails release resolution for sources matching failURL.
 type failingReleaseRepo struct {
 	release entity.Release
@@ -37,6 +41,10 @@ func (f *failingReleaseRepo) GetLatestRelease(ctx context.Context, component ent
 		return entity.Release{}, errors.New("resolve failed")
 	}
 	return f.release, nil
+}
+
+func (f *failingReleaseRepo) GetReleaseByTag(ctx context.Context, component entity.Component, source entity.ComponentSource, _ string) (entity.Release, error) {
+	return f.GetLatestRelease(ctx, component, source)
 }
 
 // fakeStorage implements port.FileStorage for tests.
@@ -614,11 +622,11 @@ func TestHandler_Handle_RequirementsResolveDependenciesFirst(t *testing.T) {
 	rel := entity.Release{TagName: "v1.0.0", Assets: []entity.Asset{{Name: "comp-1.0.zip", Size: 123, BrowserDownloadURL: "http://example.com/comp-1.0.zip"}}}
 	app := entity.Component{ID: "app", Name: "App",
 		Sources:  []entity.ComponentSource{{URL: "https://example.com/app"}},
-		Versions: entity.ComponentVersions{{Version: "1.0.0", Dependencies: []entity.ComponentDependency{{ID: "dep"}}}},
+		Versions: entity.ComponentVersions{{Version: "1.0.0", Tag: "v1.0.0", Dependencies: []entity.ComponentDependency{{ID: "dep"}}}},
 	}
 	dep := entity.Component{ID: "dep", Name: "Dep",
 		Sources:  []entity.ComponentSource{{URL: "https://example.com/dep"}},
-		Versions: entity.ComponentVersions{{Version: "1.0.0"}},
+		Versions: entity.ComponentVersions{{Version: "1.0.0", Tag: "v1.0.0"}},
 	}
 	h := resolvedDownloadHandler(&fakeReleaseRepo{release: rel}, []entity.Component{app, dep})
 

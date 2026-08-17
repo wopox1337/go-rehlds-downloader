@@ -110,6 +110,35 @@ func (c *ReleaseCache) GetLatestRelease(ctx context.Context, component entity.Co
 	return release, nil
 }
 
+// GetReleaseByTag returns a cached release by tag when present, otherwise
+// resolves it from the wrapped repository and persists the result. Pinned
+// releases are cached without TTL expiry since the tag content is immutable.
+func (c *ReleaseCache) GetReleaseByTag(ctx context.Context, component entity.Component, source entity.ComponentSource, tag string) (entity.Release, error) {
+	key := cacheKey(component, source) + "@" + tag
+	c.mu.Lock()
+	c.loadOnceLocked()
+	if e, ok := c.entries[key]; ok {
+		c.mu.Unlock()
+		slog.Debug("release cache hit (by tag)", "component", component.ID, "tag", tag)
+		return e.toRelease(), nil
+	}
+	c.mu.Unlock()
+
+	release, err := c.inner.GetReleaseByTag(ctx, component, source, tag)
+	if err != nil {
+		return entity.Release{}, err
+	}
+
+	c.mu.Lock()
+	c.entries[key] = newEntry(release)
+	if err := c.persistLocked(); err != nil {
+		slog.Warn("failed to persist release cache", "component", component.ID, "error", err)
+	}
+	c.mu.Unlock()
+	slog.Debug("release cache updated (by tag)", "component", component.ID, "tag", release.TagName)
+	return release, nil
+}
+
 // cacheKey derives a stable cache key for a component+source pair so
 // multi-source components (e.g. linux vs win32 builds) do not collide.
 func cacheKey(component entity.Component, source entity.ComponentSource) string {

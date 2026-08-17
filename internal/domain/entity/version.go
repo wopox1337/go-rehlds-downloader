@@ -31,10 +31,14 @@ type ComponentDependency struct {
 // state and human-readable notes, but no version-solving logic. A component
 // that declares no versions implicitly exposes a single latest version.
 type ComponentVersion struct {
-	// Version is the version identifier as used by the release source (e.g.
-	// "3.8.1.0", "2.5"). It is free-form: constraint/semantics are handled by
-	// a later layer.
+	// Version is the logical version identifier as declared in the catalog
+	// (e.g. "3.8.1.0", "2.5"). It is free-form and used for display,
+	// constraint/semantics are handled by a later layer.
 	Version string `json:"version" yaml:"version"`
+	// Tag is the provider-specific release reference (e.g. a GitHub release
+	// tag). An empty Tag means no provider release reference is declared for
+	// this version — the caller must handle this at the provider boundary.
+	Tag string `json:"tag,omitempty" yaml:"tag,omitempty"`
 	// Name is an optional human-readable label for this version.
 	Name string `json:"name,omitempty" yaml:"name,omitempty"`
 	// Dependencies lists the component ids this version requires, in

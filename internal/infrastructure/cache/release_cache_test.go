@@ -36,6 +36,16 @@ func (f *fakeRepo) GetLatestRelease(_ context.Context, _ entity.Component, _ ent
 	return f.release, nil
 }
 
+func (f *fakeRepo) GetReleaseByTag(_ context.Context, _ entity.Component, _ entity.ComponentSource, _ string) (entity.Release, error) {
+	f.mu.Lock()
+	f.calls++
+	f.mu.Unlock()
+	if f.err != nil {
+		return entity.Release{}, f.err
+	}
+	return f.release, nil
+}
+
 func (f *fakeRepo) callCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()

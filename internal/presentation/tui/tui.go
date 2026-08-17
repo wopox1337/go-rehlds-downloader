@@ -15,6 +15,7 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/download"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/ostarget"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/selection"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/version"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/welcome"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/shared"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/listcomponents"
@@ -35,6 +36,7 @@ const (
 	screenWelcome screenID = iota
 	screenOS
 	screenSelect
+	screenVersion
 	screenConfirm
 	screenDownload
 	screenDone
@@ -52,10 +54,12 @@ type deps struct {
 // Init/Update/View; screens communicate with the router through typed
 // transition messages (see the shared package).
 type model struct {
-	deps       deps
-	components []entity.Component
-	outputPath string
-	targetOS   entity.OS
+	deps               deps
+	components         []entity.Component
+	outputPath         string
+	targetOS           entity.OS
+	selected           map[int]bool
+	versionRequirements map[string]string
 
 	screen tea.Model
 	cur    screenID
@@ -84,11 +88,13 @@ func newModel(ctx context.Context, application *app.Application) model {
 	components := application.Catalog.Handle(listcomponents.Query{})
 	slog.Info("TUI started", "screen", "welcome", "components", len(components))
 	return model{
-		deps:       deps{ctx: ctx, application: application},
-		components: components,
-		outputPath: application.DefaultOutPath(),
-		screen:     welcome.New(),
-		cur:        screenWelcome,
+		deps:               deps{ctx: ctx, application: application},
+		components:         components,
+		outputPath:         application.DefaultOutPath(),
+		selected:           make(map[int]bool),
+		versionRequirements: make(map[string]string),
+		screen:             welcome.New(),
+		cur:                screenWelcome,
 	}
 }
 
@@ -118,18 +124,41 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case shared.OSConfirmedMsg:
 		m.targetOS = msg.TargetOS
 		slog.Info("target OS set", "os", string(m.targetOS))
-		return m.switchTo(screenSelect, selection.New(m.components, nil)), nil
+		return m.switchTo(screenSelect, selection.New(m.components, nil, m.versionRequirements)), nil
 
 	case shared.BackMsg:
-		return m.switchTo(screenSelect, selection.New(msg.Components, msg.Selected)), nil
+		if msg.VersionRequirements != nil {
+			m.versionRequirements = msg.VersionRequirements
+		}
+		return m.switchTo(screenSelect, selection.New(msg.Components, msg.Selected, m.versionRequirements)), nil
 
 	case shared.SelectionConfirmedMsg:
-		c := confirm.New(m.deps.ctx, m.deps.application.GetRelease, msg.Components, msg.Selected, m.targetOS)
+		m.versionRequirements = msg.VersionRequirements
+		c := confirm.New(m.deps.ctx, m.deps.application.GetRelease, msg.Components, msg.Selected, m.targetOS, m.versionRequirements)
 		return m.switchTo(screenConfirm, c), c.Init()
 
 	case shared.DownloadRequestedMsg:
-		d := download.New(m.deps.ctx, m.deps.application.Download, msg.Components, msg.Releases, msg.TargetOS, m.width, m.outputPath)
+		d := download.New(m.deps.ctx, m.deps.application.Download, msg.Components, msg.Releases, msg.TargetOS, m.width, m.outputPath, msg.VersionRequirements)
 		return m.switchTo(screenDownload, d), d.Init()
+
+	case shared.OpenVersionScreenMsg:
+		if msg.ComponentIndex >= 0 && msg.ComponentIndex < len(msg.Components) {
+			m.selected = msg.Selected
+			c := msg.Components[msg.ComponentIndex]
+			pinned := m.versionRequirements[c.ID]
+			v := version.New(c, pinned)
+			return m.switchTo(screenVersion, v), nil
+		}
+		return m, nil
+
+	case shared.VersionSelectedMsg:
+		if msg.Version == "" {
+			delete(m.versionRequirements, msg.ComponentID)
+		} else {
+			m.versionRequirements[msg.ComponentID] = msg.Version
+		}
+		sel := selection.New(m.components, m.selected, m.versionRequirements)
+		return m.switchTo(screenSelect, sel), nil
 
 	case download.FinishedMsg:
 		if msg.Err != nil {
@@ -221,6 +250,8 @@ func (m model) subtitleView() string {
 		return shared.SubtitleStyle.Render("Select target OS")
 	case screenSelect:
 		return shared.SubtitleStyle.Render("Select components")
+	case screenVersion:
+		return shared.SubtitleStyle.Render("Select version")
 	case screenConfirm:
 		return shared.SubtitleStyle.Render("Confirm versions")
 	case screenDownload:
@@ -239,7 +270,7 @@ func (m model) tabsView() string {
 	}{
 		{"0", "Intro", m.cur == screenWelcome},
 		{"1", "OS", m.cur == screenOS},
-		{"2", "Select", m.cur == screenSelect},
+		{"2", "Select", m.cur == screenSelect || m.cur == screenVersion},
 		{"3", "Confirm", m.cur == screenConfirm},
 		{"4", "Download", m.cur == screenDownload},
 		{"5", "Done", m.cur == screenDone},

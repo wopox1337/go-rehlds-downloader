@@ -9,6 +9,8 @@ import (
 // ReleaseRepository fetches release metadata for a concrete component source.
 type ReleaseRepository interface {
 	GetLatestRelease(ctx context.Context, component entity.Component, source entity.ComponentSource) (entity.Release, error)
+	// GetReleaseByTag fetches a specific release identified by its tag name.
+	GetReleaseByTag(ctx context.Context, component entity.Component, source entity.ComponentSource, tag string) (entity.Release, error)
 }
 
 // ReleaseProvider resolves release metadata for component sources of one

@@ -6,6 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/app"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/shared"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/listcomponents"
 )
@@ -17,7 +18,7 @@ func newTestModel(t *testing.T) Model {
 		t.Fatalf("app.New: %v", err)
 	}
 	components := a.Catalog.Handle(listcomponents.Query{})
-	m := New(components, nil)
+	m := New(components, nil, nil)
 	m.width = 100
 	m.height = 30
 	m.help.Width = 100
@@ -50,7 +51,7 @@ func TestSelectionRows(t *testing.T) {
 	m := newTestModel(t)
 	m.selected[0] = true
 	m.selected[2] = true
-	rows := selectionRows(m.components, m.selected)
+	rows := selectionRows(m.components, m.selected, nil)
 
 	if rows[0][0] != checkedMark {
 		t.Errorf("rows[0] marker = %q, want %q", rows[0][0], checkedMark)
@@ -258,5 +259,127 @@ func TestScrollHintShowsOnSmallWindows(t *testing.T) {
 	m.table.SetCursor(len(m.components) - 1)
 	if hint := m.scrollHint(); !strings.Contains(hint, "above") {
 		t.Errorf("scrollHint at list bottom = %q, want an 'above' hint", hint)
+	}
+}
+
+// TestVersionRequirementsShowsPin verifies version pins appear in component names.
+func TestVersionRequirementsShowsPin(t *testing.T) {
+	m := newTestModel(t)
+	m.versionRequirements[m.components[0].ID] = "3.8.1.0"
+	m = m.refreshSelectionRows()
+
+	rows := m.table.Rows()
+	if !strings.Contains(rows[0][1], "@3.8.1.0") {
+		t.Errorf("first row name = %q, want pin @3.8.1.0", rows[0][1])
+	}
+}
+
+// TestVersionSelectedMsgUpdatesRequirements verifies VersionSelectedMsg
+// updates the version requirements map.
+func TestVersionSelectedMsgUpdatesRequirements(t *testing.T) {
+	m := newTestModel(t)
+	m.selected[0] = true
+
+	_, cmd := m.Update(shared.VersionSelectedMsg{
+		ComponentID: m.components[0].ID,
+		Version:     "3.8.1.0",
+	})
+	if cmd != nil {
+		t.Errorf("cmd = %v, want nil", cmd)
+	}
+	if m.versionRequirements[m.components[0].ID] != "3.8.1.0" {
+		t.Errorf("versionRequirements = %v", m.versionRequirements)
+	}
+}
+
+// TestVersionSelectedMsgClearsOnEmpty verifies empty version removes the pin.
+func TestVersionSelectedMsgClearsOnEmpty(t *testing.T) {
+	m := newTestModel(t)
+	m.versionRequirements[m.components[0].ID] = "3.8.1.0"
+
+	_, cmd := m.Update(shared.VersionSelectedMsg{
+		ComponentID: m.components[0].ID,
+		Version:     "",
+	})
+	if cmd != nil {
+		t.Errorf("cmd = %v, want nil", cmd)
+	}
+	if _, ok := m.versionRequirements[m.components[0].ID]; ok {
+		t.Error("versionRequirements should be cleared for empty version")
+	}
+}
+
+// TestOpenVersionScreenEmit verifies pressing 'v' emits OpenVersionScreenMsg
+// for a component with versions.
+func TestOpenVersionScreenEmit(t *testing.T) {
+	m := newTestModel(t)
+	// Create a new model with a versioned component
+	versioned := entity.Component{
+		ID:   "versioned",
+		Name: "Versioned Component",
+		Versions: entity.ComponentVersions{
+			{Version: "1.0.0"},
+			{Version: "2.0.0"},
+		},
+	}
+	components := append(m.components, versioned)
+	m = New(components, nil, nil)
+	m.width = 100
+	m.height = 30
+	m.help.Width = 100
+	m.table.SetWidth(shared.TableWidth(100))
+	m.table.SetHeight(m.selectionTableHeight())
+	m.table.SetCursor(len(components) - 1)
+
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("v")})
+	if cmd == nil {
+		t.Fatal("Update(v) returned nil cmd for versioned component")
+	}
+	msg, ok := cmd().(shared.OpenVersionScreenMsg)
+	if !ok {
+		t.Fatalf("cmd() = %T, want shared.OpenVersionScreenMsg", cmd())
+	}
+	if msg.ComponentIndex != len(components)-1 {
+		t.Errorf("ComponentIndex = %d, want %d", msg.ComponentIndex, len(components)-1)
+	}
+}
+
+// TestOpenVersionScreenIgnoredForLegacy verifies pressing 'v' does nothing
+// for a component without versions.
+func TestOpenVersionScreenIgnoredForLegacy(t *testing.T) {
+	m := newTestModel(t)
+	// Find a legacy component (no versions)
+	legacyIdx := -1
+	for i, c := range m.components {
+		if len(c.Versions) == 0 {
+			legacyIdx = i
+			break
+		}
+	}
+	if legacyIdx < 0 {
+		t.Skip("no legacy component in catalog")
+	}
+	m.table.SetCursor(legacyIdx)
+
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("v")})
+	if cmd != nil {
+		t.Errorf("Update(v) cmd = %v, want nil for legacy component", cmd)
+	}
+}
+
+// TestSelectionConfirmedCarriesVersionRequirements verifies the confirmation
+// message includes version requirements.
+func TestSelectionConfirmedCarriesVersionRequirements(t *testing.T) {
+	m := newTestModel(t)
+	m.selected[0] = true
+	m.versionRequirements[m.components[0].ID] = "1.2.3"
+
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("Update(Enter) returned nil cmd")
+	}
+	msg := cmd().(shared.SelectionConfirmedMsg)
+	if msg.VersionRequirements[m.components[0].ID] != "1.2.3" {
+		t.Errorf("VersionRequirements = %v", msg.VersionRequirements)
 	}
 }

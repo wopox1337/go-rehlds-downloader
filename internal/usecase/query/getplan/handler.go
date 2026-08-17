@@ -126,7 +126,7 @@ func (h *Handler) buildPlan(ctx context.Context, q Query, items []planComponent)
 			}
 
 			for _, src := range sources {
-				artifact, err := h.resolveArtifact(gctx, cp.Component, src, q.TargetOS)
+				artifact, err := h.resolveArtifact(gctx, cp.Component, src, q.TargetOS, items[idx].version)
 				if err != nil {
 					slog.Error("artifact resolution failed", "component", cp.Component.ID, "source", entity.SourceKeyFor(cp.Component.ID, src), "error", err)
 					cp.Failures = append(cp.Failures, entity.SourceFailure{Source: src, Err: err})
@@ -146,12 +146,13 @@ func (h *Handler) buildPlan(ctx context.Context, q Query, items []planComponent)
 }
 
 // resolveArtifact resolves the release of one source and selects the concrete
-// asset to download, returning it as an Artifact.
-func (h *Handler) resolveArtifact(ctx context.Context, component entity.Component, src entity.ComponentSource, targetOS entity.OS) (entity.Artifact, error) {
+// asset to download, returning it as an Artifact. When version is non-empty,
+// the specific release tagged with that version is fetched instead of the latest.
+func (h *Handler) resolveArtifact(ctx context.Context, component entity.Component, src entity.ComponentSource, targetOS entity.OS, version string) (entity.Artifact, error) {
 	sourceID := entity.SourceKeyFor(component.ID, src)
-	slog.Info("resolving release for component source", "component", component.ID, "source", sourceID)
+	slog.Info("resolving release for component source", "component", component.ID, "source", sourceID, "version", version)
 
-	release, err := h.getRelease.Handle(ctx, getrelease.Query{Component: component, Source: src})
+	release, err := h.getRelease.Handle(ctx, getrelease.Query{Component: component, Source: src, Version: version})
 	if err != nil {
 		return entity.Artifact{}, fmt.Errorf("resolve release: %w", err)
 	}

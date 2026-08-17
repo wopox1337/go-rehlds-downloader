@@ -24,6 +24,11 @@ func (f *fakeProvider) GetLatestRelease(_ context.Context, _ entity.Component, s
 	return f.release, f.err
 }
 
+func (f *fakeProvider) GetReleaseByTag(_ context.Context, _ entity.Component, source entity.ComponentSource, _ string) (entity.Release, error) {
+	f.calls = append(f.calls, source)
+	return f.release, f.err
+}
+
 var _ port.ReleaseProvider = (*fakeProvider)(nil)
 
 func TestResolver_KindDrivenDispatch(t *testing.T) {
@@ -146,6 +151,31 @@ func TestResolver_RegisterReplacesProvider(t *testing.T) {
 func TestDirectClient_Kind(t *testing.T) {
 	if got := NewDirectClient().Kind(); got != DirectKind {
 		t.Errorf("DirectClient.Kind() = %q, want %q", got, DirectKind)
+	}
+}
+
+func TestDirectClient_GetReleaseByTag_AlwaysErrors(t *testing.T) {
+	d := NewDirectClient()
+	comp := entity.Component{ID: "amxmodx", Name: "AMX Mod X"}
+	src := entity.ComponentSource{URL: "https://example.com/amxmodx.zip"}
+
+	_, err := d.GetReleaseByTag(context.Background(), comp, src, "1.10.0")
+	if err == nil {
+		t.Fatal("expected an error when requesting a tag from a direct source")
+	}
+	if !errors.Is(err, entity.ErrVersionNotFound) {
+		t.Errorf("err = %v, want ErrVersionNotFound", err)
+	}
+}
+
+func TestDirectClient_GetReleaseByTag_EmptyTagAlsoErrors(t *testing.T) {
+	d := NewDirectClient()
+	comp := entity.Component{ID: "bots", Name: "Bots"}
+	src := entity.ComponentSource{URL: "https://example.com/bots.zip"}
+
+	_, err := d.GetReleaseByTag(context.Background(), comp, src, "")
+	if err == nil {
+		t.Fatal("expected an error for empty tag on a direct source")
 	}
 }
 

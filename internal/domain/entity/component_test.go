@@ -111,3 +111,45 @@ func TestComponent_EffectiveOS(t *testing.T) {
 		t.Errorf("EffectiveOS without supported = %q, want darwin", got)
 	}
 }
+
+func TestComponent_ResolveReleaseTag(t *testing.T) {
+	c := Component{
+		ID: "test",
+		Versions: ComponentVersions{
+			{Version: "1.0.0", Tag: "v1.0.0"},
+			{Version: "2.0.0"},
+			{Version: "3.0.0"},
+		},
+	}
+
+	t.Run("empty version returns empty", func(t *testing.T) {
+		if got := c.ResolveReleaseTag(""); got != "" {
+			t.Errorf("ResolveReleaseTag(\"\") = %q, want empty", got)
+		}
+	})
+
+	t.Run("explicit tag is used", func(t *testing.T) {
+		if got := c.ResolveReleaseTag("1.0.0"); got != "v1.0.0" {
+			t.Errorf("ResolveReleaseTag(1.0.0) = %q, want v1.0.0", got)
+		}
+	})
+
+	t.Run("empty tag returns empty", func(t *testing.T) {
+		if got := c.ResolveReleaseTag("2.0.0"); got != "" {
+			t.Errorf("ResolveReleaseTag(2.0.0) = %q, want empty", got)
+		}
+	})
+
+	t.Run("unknown version returns empty", func(t *testing.T) {
+		if got := c.ResolveReleaseTag("9.9.9"); got != "" {
+			t.Errorf("ResolveReleaseTag(9.9.9) = %q, want empty", got)
+		}
+	})
+
+	t.Run("no versions component returns empty", func(t *testing.T) {
+		empty := Component{ID: "legacy"}
+		if got := empty.ResolveReleaseTag("1.0"); got != "" {
+			t.Errorf("ResolveReleaseTag(1.0) = %q, want empty", got)
+		}
+	})
+}

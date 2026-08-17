@@ -348,7 +348,18 @@ func TestOpenVersionScreenEmit(t *testing.T) {
 // for a component without versions.
 func TestOpenVersionScreenIgnoredForLegacy(t *testing.T) {
 	m := newTestModel(t)
-	m.table.SetCursor(0)
+	// Find a legacy component (no versions)
+	legacyIdx := -1
+	for i, c := range m.components {
+		if len(c.Versions) == 0 {
+			legacyIdx = i
+			break
+		}
+	}
+	if legacyIdx < 0 {
+		t.Skip("no legacy component in catalog")
+	}
+	m.table.SetCursor(legacyIdx)
 
 	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("v")})
 	if cmd != nil {

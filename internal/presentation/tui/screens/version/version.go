@@ -187,9 +187,9 @@ func (m Model) tableHeight() int {
 func newVersionTable(component entity.Component, pinned string) table.Model {
 	cols := []table.Column{
 		{Title: " ", Width: 2},
-		{Title: "Version", Width: 20},
-		{Title: "Status", Width: 12},
-		{Title: "Dependencies", Width: 40},
+		{Title: "Version", Width: 16},
+		{Title: "Status", Width: 10},
+		{Title: "Dependencies", Width: 36},
 	}
 
 	t := table.New(
@@ -197,7 +197,7 @@ func newVersionTable(component entity.Component, pinned string) table.Model {
 		table.WithStyles(shared.SelectionTableStyles()),
 	)
 	t.SetRows(versionRows(component, pinned))
-	t.SetWidth(74)
+	t.SetWidth(64)
 	return t
 }
 

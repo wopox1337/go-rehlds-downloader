@@ -761,3 +761,93 @@ func TestInstallWithRequirementsRejectsUnknownBeforeNetwork(t *testing.T) {
 		t.Errorf("Install error = %v, want ErrUnknownComponent (no network)", err)
 	}
 }
+
+func TestResolveExplanationsPopulated(t *testing.T) {
+	svc := newVersionedService(t)
+	res, err := svc.Resolve(context.Background(), ResolveRequest{
+		Requirements: []ResolveRequirement{{ID: "testmods:app"}},
+	})
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if len(res.Explanations) == 0 {
+		t.Fatal("Explanations is empty")
+	}
+
+	// app is directly requested.
+	appExpl, ok := res.Explanations["testmods:app"]
+	if !ok {
+		t.Fatal("Explanations missing testmods:app")
+	}
+	if appExpl.Origin != OriginRequested {
+		t.Errorf("app Origin = %v, want OriginRequested", appExpl.Origin)
+	}
+	if appExpl.Reason != ReasonHighestSemver {
+		t.Errorf("app Reason = %v, want ReasonHighestSemver", appExpl.Reason)
+	}
+
+	// lib is a required dependency.
+	libExpl, ok := res.Explanations["testmods:lib"]
+	if !ok {
+		t.Fatal("Explanations missing testmods:lib")
+	}
+	if libExpl.Origin != OriginRequiredDependency {
+		t.Errorf("lib Origin = %v, want OriginRequiredDependency", libExpl.Origin)
+	}
+}
+
+func TestResolveExplanationsWithPin(t *testing.T) {
+	svc := newVersionedService(t)
+	res, err := svc.Resolve(context.Background(), ResolveRequest{
+		Requirements: []ResolveRequirement{{ID: "testmods:app", Version: "2.0.0"}},
+	})
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	appExpl := res.Explanations["testmods:app"]
+	if appExpl.Reason != ReasonPinned {
+		t.Errorf("app Reason = %v, want ReasonPinned", appExpl.Reason)
+	}
+	if !res.Components["testmods:app"].Pinned {
+		t.Error("app Pinned = false, want true")
+	}
+}
+
+func TestResolveExplanationsLatestOnly(t *testing.T) {
+	svc := newVersionedService(t)
+	// "testmods:lonely" has declared versions — not latest-only. Use the
+	// writeVersionedCatalog helper but add a latest-only component.
+	path := filepath.Join(t.TempDir(), "latestonly.yaml")
+	contents := `catalog:
+  id: latestonly
+  name: Latest Only
+components:
+  - id: bare
+    name: Bare
+    sources:
+      - url: https://example.com/bare.zip
+`
+	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+		t.Fatalf("write catalog: %v", err)
+	}
+	svc, err := New(Options{Catalogs: []string{path}})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	res, err := svc.Resolve(context.Background(), ResolveRequest{
+		Requirements: []ResolveRequirement{{ID: "latestonly:bare"}},
+	})
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	expl, ok := res.Explanations["latestonly:bare"]
+	if !ok {
+		t.Fatal("Explanations missing latestonly:bare")
+	}
+	if expl.Reason != ReasonImplicitLatest {
+		t.Errorf("Reason = %v, want ReasonImplicitLatest", expl.Reason)
+	}
+	if len(expl.RejectedCandidates) != 0 {
+		t.Errorf("RejectedCandidates = %+v, want empty", expl.RejectedCandidates)
+	}
+}

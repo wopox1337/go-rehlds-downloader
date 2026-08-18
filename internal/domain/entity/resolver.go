@@ -64,6 +64,105 @@ type ResolvedComponent struct {
 	Dependencies []ResolvedDependency
 }
 
+// ComponentOrigin describes how a component entered the resolution: requested
+// directly by the caller, pulled in as a required dependency, or included as
+// an optional dependency that resolved cleanly.
+type ComponentOrigin int
+
+const (
+	// OriginUnknown is the zero value; never set in a valid resolution.
+	OriginUnknown ComponentOrigin = iota
+	// OriginRequested marks a component the caller explicitly required.
+	OriginRequested
+	// OriginRequiredDependency marks a component pulled in as a required
+	// (non-optional) dependency of another resolved component.
+	OriginRequiredDependency
+	// OriginOptionalDependency marks a component included as an optional
+	// dependency whose subtree resolved cleanly.
+	OriginOptionalDependency
+)
+
+// String returns a human-readable label for the origin.
+func (o ComponentOrigin) String() string {
+	switch o {
+	case OriginRequested:
+		return "requested"
+	case OriginRequiredDependency:
+		return "required-dependency"
+	case OriginOptionalDependency:
+		return "optional-dependency"
+	default:
+		return "unknown"
+	}
+}
+
+// SelectionReason describes why a particular version was chosen for a component.
+type SelectionReason int
+
+const (
+	// ReasonUnknown is the zero value; never set in a valid resolution.
+	ReasonUnknown SelectionReason = iota
+	// ReasonPinned means the version was fixed by an explicit request pin.
+	ReasonPinned
+	// ReasonHighestSemver means the highest SemVer version satisfying the
+	// merged constraint was selected.
+	ReasonHighestSemver
+	// ReasonHighestNonSemver means no declared version parsed as SemVer; the
+	// highest non-SemVer version (by declaration order) was selected.
+	ReasonHighestNonSemver
+	// ReasonImplicitLatest means the component has no declared versions; its
+	// implicit latest version was selected (constraints are assumed satisfied).
+	ReasonImplicitLatest
+)
+
+// String returns a human-readable label for the selection reason.
+func (r SelectionReason) String() string {
+	switch r {
+	case ReasonPinned:
+		return "pinned"
+	case ReasonHighestSemver:
+		return "highest-semver"
+	case ReasonHighestNonSemver:
+		return "highest-non-semver"
+	case ReasonImplicitLatest:
+		return "implicit-latest"
+	default:
+		return "unknown"
+	}
+}
+
+// RejectedCandidate records one version that was considered but not selected
+// during resolution. It provides structured diagnostics for why a candidate
+// was excluded so callers (dry-run, plan-preview) can explain resolution
+// decisions without duplicating resolver logic.
+type RejectedCandidate struct {
+	// Version is the catalog version id that was considered.
+	Version string
+	// Reason explains why the candidate was excluded: "yanked", "constraint-mismatch",
+	// "lower-ranked" or "unparseable".
+	Reason string
+	// Constraint is the merged constraint that was active when this candidate
+	// was evaluated ("" = any). Only set for "constraint-mismatch" rejections.
+	Constraint string
+}
+
+// ComponentExplanation captures the structured context behind a resolved
+// component's version selection. It is pure data — no presentation logic — so
+// callers can render it however they prefer.
+type ComponentExplanation struct {
+	// Origin describes how the component entered the resolution.
+	Origin ComponentOrigin
+	// MergedConstraint is the AND of all constraint references contributed to
+	// this component, deduplicated and sorted ("" = any version accepted).
+	MergedConstraint string
+	// Reason describes why the selected version was chosen.
+	Reason SelectionReason
+	// RejectedCandidates lists versions that were considered but excluded.
+	// The list is sorted by version (highest first); absent when no candidates
+	// were rejected (e.g. latest-only components or pinned versions).
+	RejectedCandidates []RejectedCandidate
+}
+
 // Resolution is the deterministic outcome of Resolver.Resolve: every component
 // required by the request — directly or transitively — with its concrete
 // selected version, plus an install-friendly component order.
@@ -73,6 +172,11 @@ type Resolution struct {
 	// Order lists the resolved component ids in install order (dependencies
 	// before dependents), deterministic and free of cycles.
 	Order []string
+	// Explanations maps every resolved component id to its structured
+	// resolution context. Callers use this to explain version decisions and
+	// dependency origins without duplicating resolver logic. Absent entries
+	// indicate a latest-only component with no version metadata.
+	Explanations map[string]ComponentExplanation
 }
 
 // Resolver resolves component requirements against a fixed set of catalog
@@ -156,6 +260,9 @@ func (r *Resolver) Resolve(req ResolutionRequest) (Resolution, error) {
 		selected:    make(map[string]string),
 		contrib:     make(map[string]map[string]string),
 		optionals:   make(map[string][]ComponentDependency),
+		origin:      make(map[string]ComponentOrigin),
+		mergedCons:  make(map[string]string),
+		rejected:    make(map[string][]RejectedCandidate),
 	}
 	if err := s.init(); err != nil {
 		return Resolution{}, err
@@ -183,6 +290,11 @@ type resolverState struct {
 	selected    map[string]string                // component id -> selected version ("" = implicit latest)
 	contrib     map[string]map[string]string     // component id -> source key -> constraint reference
 	optionals   map[string][]ComponentDependency // component id -> optional deps of its selected version
+
+	// Resolution explanation tracking.
+	origin         map[string]ComponentOrigin   // component id -> how it entered the resolution
+	mergedCons     map[string]string            // component id -> last merged constraint snapshot
+	rejected       map[string][]RejectedCandidate // component id -> excluded candidates
 }
 
 // init seeds the state with the direct requirements and validates them:
@@ -208,6 +320,9 @@ func (s *resolverState) init() error {
 		}
 		if err := s.addContribution(req.ID, "req:"+strconv.Itoa(i), ""); err != nil {
 			return err
+		}
+		if s.origin[req.ID] == OriginUnknown {
+			s.origin[req.ID] = OriginRequested
 		}
 		if req.Version != "" {
 			s.pins[req.ID] = req.Version
@@ -259,6 +374,8 @@ func (s *resolverState) pick(id string) (string, error) {
 	joined := s.mergedConstraint(id)
 	pin := s.pins[id]
 
+	s.mergedCons[id] = joined
+
 	if len(c.Versions) == 0 {
 		if pin != "" {
 			return "", fmt.Errorf("%w: %s has no declared versions to pin %q to", ErrVersionNotFound, id, pin)
@@ -282,19 +399,31 @@ func (s *resolverState) pick(id string) (string, error) {
 
 	best := ComponentVersion{}
 	bestIdx := -1
+	var rejected []RejectedCandidate
 	for i, v := range c.Versions {
 		if v.Yanked {
+			rejected = append(rejected, RejectedCandidate{Version: v.Version, Reason: "yanked"})
 			continue
 		}
 		if !any {
 			pv, err := version.Parse(v.Version)
-			if err != nil || !cons.Match(pv) {
+			if err != nil {
+				rejected = append(rejected, RejectedCandidate{Version: v.Version, Reason: "unparseable"})
+				continue
+			}
+			if !cons.Match(pv) {
+				rejected = append(rejected, RejectedCandidate{Version: v.Version, Reason: "constraint-mismatch", Constraint: joined})
 				continue
 			}
 		}
-		if bestIdx < 0 || rankGreater(v.Version, i, best.Version, bestIdx) {
-			best, bestIdx = v, i
+		if bestIdx >= 0 && !rankGreater(v.Version, i, best.Version, bestIdx) {
+			rejected = append(rejected, RejectedCandidate{Version: v.Version, Reason: "lower-ranked"})
+			continue
 		}
+		if bestIdx >= 0 {
+			rejected = append(rejected, RejectedCandidate{Version: best.Version, Reason: "lower-ranked"})
+		}
+		best, bestIdx = v, i
 	}
 	if bestIdx < 0 {
 		if any {
@@ -302,6 +431,7 @@ func (s *resolverState) pick(id string) (string, error) {
 		}
 		return "", fmt.Errorf("%w: %s under %q", ErrUnsatisfiable, id, joined)
 	}
+	s.rejected[id] = rejected
 	return best.Version, nil
 }
 
@@ -359,6 +489,9 @@ func (s *resolverState) selectVersion(id, sel string) error {
 		}
 		if err := s.addContribution(dep.ID, key, dep.Constraint); err != nil {
 			return fmt.Errorf("%s %q requires %s: %w", id, sel, dep.ID, err)
+		}
+		if s.origin[dep.ID] == OriginUnknown {
+			s.origin[dep.ID] = OriginRequiredDependency
 		}
 	}
 	return nil
@@ -446,6 +579,9 @@ func (s *resolverState) tryAddOptional(fromID string, j int, dep ComponentDepend
 	if err := s.addContribution(dep.ID, s.optionalKey(fromID, j), dep.Constraint); err != nil {
 		return err
 	}
+	if s.origin[dep.ID] == OriginUnknown {
+		s.origin[dep.ID] = OriginOptionalDependency
+	}
 	return s.converge()
 }
 
@@ -458,7 +594,10 @@ func (s *resolverState) optionalKey(fromID string, j int) string {
 // result assembles the final Resolution and its install order. It fails with
 // ErrDependencyCycle when the resolved components form a cycle.
 func (s *resolverState) result() (Resolution, error) {
-	res := Resolution{Components: make(map[string]ResolvedComponent, len(s.order))}
+	res := Resolution{
+		Components:   make(map[string]ResolvedComponent, len(s.order)),
+		Explanations: make(map[string]ComponentExplanation, len(s.order)),
+	}
 	for _, id := range s.order {
 		rc := ResolvedComponent{ID: id, Version: s.selected[id]}
 		if _, ok := s.pins[id]; ok {
@@ -492,6 +631,25 @@ func (s *resolverState) result() (Resolution, error) {
 			}
 		}
 		res.Components[id] = rc
+
+		// Build explanation.
+		expl := ComponentExplanation{
+			Origin:          s.origin[id],
+			MergedConstraint: s.mergedCons[id],
+			RejectedCandidates: s.rejected[id],
+		}
+		if rc.Pinned {
+			expl.Reason = ReasonPinned
+		} else if len(s.r.components[id].Versions) == 0 {
+			expl.Reason = ReasonImplicitLatest
+		} else if rc.Version != "" {
+			if _, err := version.Parse(rc.Version); err == nil {
+				expl.Reason = ReasonHighestSemver
+			} else {
+				expl.Reason = ReasonHighestNonSemver
+			}
+		}
+		res.Explanations[id] = expl
 	}
 
 	order, err := s.installOrder()
@@ -627,6 +785,9 @@ type resolverSnapshot struct {
 	selected    map[string]string
 	contrib     map[string]map[string]string
 	optionals   map[string][]ComponentDependency
+	origin      map[string]ComponentOrigin
+	mergedCons  map[string]string
+	rejected    map[string][]RejectedCandidate
 }
 
 func (s *resolverState) snapshot() resolverSnapshot {
@@ -637,6 +798,9 @@ func (s *resolverState) snapshot() resolverSnapshot {
 		selected:    copyMap(s.selected),
 		contrib:     copyContrib(s.contrib),
 		optionals:   copyOptionals(s.optionals),
+		origin:      copyMap(s.origin),
+		mergedCons:  copyMap(s.mergedCons),
+		rejected:    copyRejected(s.rejected),
 	}
 }
 
@@ -647,6 +811,9 @@ func (s *resolverState) restore(snap resolverSnapshot) {
 	s.selected = snap.selected
 	s.contrib = snap.contrib
 	s.optionals = snap.optionals
+	s.origin = snap.origin
+	s.mergedCons = snap.mergedCons
+	s.rejected = snap.rejected
 }
 
 func copyMap[V any](m map[string]V) map[string]V {
@@ -669,6 +836,14 @@ func copyOptionals(in map[string][]ComponentDependency) map[string][]ComponentDe
 	out := make(map[string][]ComponentDependency, len(in))
 	for k, deps := range in {
 		out[k] = append([]ComponentDependency(nil), deps...)
+	}
+	return out
+}
+
+func copyRejected(in map[string][]RejectedCandidate) map[string][]RejectedCandidate {
+	out := make(map[string][]RejectedCandidate, len(in))
+	for k, c := range in {
+		out[k] = append([]RejectedCandidate(nil), c...)
 	}
 	return out
 }

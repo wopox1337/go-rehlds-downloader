@@ -196,6 +196,95 @@ type Resolution struct {
 	// Order lists the resolved component ids in install order (dependencies
 	// before dependents), deterministic and free of cycles.
 	Order []string
+	// Explanations maps every resolved component id to its structured
+	// resolution context. Callers use this to explain version decisions and
+	// dependency origins without duplicating resolver logic. Absent entries
+	// indicate a latest-only component with no version metadata.
+	Explanations map[string]ComponentExplanation
+}
+
+// ComponentOrigin describes how a component entered the resolution.
+type ComponentOrigin int
+
+const (
+	// OriginUnknown is the zero value; never set in a valid resolution.
+	OriginUnknown ComponentOrigin = iota
+	// OriginRequested marks a component the caller explicitly required.
+	OriginRequested
+	// OriginRequiredDependency marks a component pulled in as a required
+	// (non-optional) dependency of another resolved component.
+	OriginRequiredDependency
+	// OriginOptionalDependency marks a component included as an optional
+	// dependency whose subtree resolved cleanly.
+	OriginOptionalDependency
+)
+
+// SelectionReason describes why a particular version was chosen.
+type SelectionReason int
+
+const (
+	// ReasonUnknown is the zero value; never set in a valid resolution.
+	ReasonUnknown SelectionReason = iota
+	// ReasonPinned means the version was fixed by an explicit request pin.
+	ReasonPinned
+	// ReasonHighestSemver means the highest SemVer version satisfying the
+	// merged constraint was selected.
+	ReasonHighestSemver
+	// ReasonHighestNonSemver means no declared version parsed as SemVer; the
+	// highest non-SemVer version (by declaration order) was selected.
+	ReasonHighestNonSemver
+	// ReasonImplicitLatest means the component has no declared versions; its
+	// implicit latest version was selected.
+	ReasonImplicitLatest
+)
+
+// ComponentExplanation captures the structured context behind a resolved
+// component's version selection. It is pure data — no presentation logic — so
+// callers can render it however they prefer.
+type ComponentExplanation struct {
+	// Origin describes how the component entered the resolution.
+	Origin ComponentOrigin
+	// MergedConstraint is the AND of all constraint references contributed to
+	// this component, deduplicated and sorted ("" = any version accepted).
+	MergedConstraint string
+	// Reason describes why the selected version was chosen.
+	Reason SelectionReason
+	// RejectedCandidates lists versions that were considered but excluded.
+	// Absent when no candidates were rejected (e.g. latest-only components
+	// or pinned versions).
+	RejectedCandidates []RejectedCandidate
+	// ConstraintSources lists every unique (From, Constraint) pair that
+	// contributed to MergedConstraint. For a direct user requirement the list
+	// is empty (the caller already knows it requested the component). For a
+	// dependency the list explains every dependent that imposed a constraint.
+	ConstraintSources []ConstraintSource
+}
+
+// ConstraintSource records one contributor to a component's merged constraint:
+// the component that introduced the constraint and the constraint reference
+// itself.
+type ConstraintSource struct {
+	// From is the effective component id that introduced this constraint. Empty
+	// for direct user requirements.
+	From string
+	// Constraint is the constraint reference contributed by that component
+	// ("" = any).
+	Constraint string
+}
+
+// RejectedCandidate records one version that was considered but not selected
+// during resolution. It provides structured diagnostics for why a candidate
+// was excluded so callers (dry-run, plan-preview) can explain resolution
+// decisions without duplicating resolver logic.
+type RejectedCandidate struct {
+	// Version is the catalog version id that was considered.
+	Version string
+	// Reason explains why the candidate was excluded: "yanked", "constraint-mismatch",
+	// "lower-ranked" or "unparseable".
+	Reason string
+	// Constraint is the merged constraint that was active when this candidate
+	// was evaluated ("" = any). Only set for "constraint-mismatch" rejections.
+	Constraint string
 }
 
 // PlanRequest requests an explicit install plan for the given component IDs.
@@ -443,8 +532,9 @@ func fromResults(results []download.Result) InstallResult {
 
 func fromResolution(r entity.Resolution) Resolution {
 	out := Resolution{
-		Components: make(map[string]ResolvedComponent, len(r.Components)),
-		Order:      append([]string(nil), r.Order...),
+		Components:   make(map[string]ResolvedComponent, len(r.Components)),
+		Order:        append([]string(nil), r.Order...),
+		Explanations: make(map[string]ComponentExplanation, len(r.Explanations)),
 	}
 	for id, rc := range r.Components {
 		deps := make([]ResolvedDependency, 0, len(rc.Dependencies))
@@ -457,6 +547,30 @@ func fromResolution(r entity.Resolution) Resolution {
 			})
 		}
 		out.Components[id] = ResolvedComponent{ID: rc.ID, Version: rc.Version, Pinned: rc.Pinned, Dependencies: deps}
+	}
+	for id, expl := range r.Explanations {
+		rejected := make([]RejectedCandidate, 0, len(expl.RejectedCandidates))
+		for _, rc := range expl.RejectedCandidates {
+			rejected = append(rejected, RejectedCandidate{
+				Version:    rc.Version,
+				Reason:     rc.Reason,
+				Constraint: rc.Constraint,
+			})
+		}
+		sources := make([]ConstraintSource, 0, len(expl.ConstraintSources))
+		for _, cs := range expl.ConstraintSources {
+			sources = append(sources, ConstraintSource{
+				From:       cs.From,
+				Constraint: cs.Constraint,
+			})
+		}
+		out.Explanations[id] = ComponentExplanation{
+			Origin:             ComponentOrigin(expl.Origin),
+			MergedConstraint:   expl.MergedConstraint,
+			Reason:             SelectionReason(expl.Reason),
+			RejectedCandidates: rejected,
+			ConstraintSources:  sources,
+		}
 	}
 	return out
 }

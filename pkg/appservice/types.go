@@ -253,6 +253,23 @@ type ComponentExplanation struct {
 	// Absent when no candidates were rejected (e.g. latest-only components
 	// or pinned versions).
 	RejectedCandidates []RejectedCandidate
+	// ConstraintSources lists every unique (From, Constraint) pair that
+	// contributed to MergedConstraint. For a direct user requirement the list
+	// is empty (the caller already knows it requested the component). For a
+	// dependency the list explains every dependent that imposed a constraint.
+	ConstraintSources []ConstraintSource
+}
+
+// ConstraintSource records one contributor to a component's merged constraint:
+// the component that introduced the constraint and the constraint reference
+// itself.
+type ConstraintSource struct {
+	// From is the effective component id that introduced this constraint. Empty
+	// for direct user requirements.
+	From string
+	// Constraint is the constraint reference contributed by that component
+	// ("" = any).
+	Constraint string
 }
 
 // RejectedCandidate records one version that was considered but not selected
@@ -540,11 +557,19 @@ func fromResolution(r entity.Resolution) Resolution {
 				Constraint: rc.Constraint,
 			})
 		}
+		sources := make([]ConstraintSource, 0, len(expl.ConstraintSources))
+		for _, cs := range expl.ConstraintSources {
+			sources = append(sources, ConstraintSource{
+				From:       cs.From,
+				Constraint: cs.Constraint,
+			})
+		}
 		out.Explanations[id] = ComponentExplanation{
 			Origin:             ComponentOrigin(expl.Origin),
 			MergedConstraint:   expl.MergedConstraint,
 			Reason:             SelectionReason(expl.Reason),
 			RejectedCandidates: rejected,
+			ConstraintSources:  sources,
 		}
 	}
 	return out

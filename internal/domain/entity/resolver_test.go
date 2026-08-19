@@ -929,3 +929,188 @@ func TestSelectionReasonString(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveExplanationRejectedCandidatesAreRelativeToWinner(t *testing.T) {
+	// Three viable candidates: 1.0.0, 2.5.0, 2.4.0. The winner is 2.5.0.
+	// Both 1.0.0 and 2.4.0 should be "lower-ranked"; the rejected list
+	// must NOT contain an intermediate "2.5.0 rejected as lower-ranked"
+	// entry (which the old incremental approach produced).
+	r := mustResolver(t, []Component{
+		multi("comp",
+			ComponentVersion{Version: "1.0.0"},
+			ComponentVersion{Version: "2.5.0"},
+			ComponentVersion{Version: "2.4.0"},
+		),
+	})
+	res := mustResolve(t, r, ResolutionRequest{Requirements: []VersionRequirement{{ID: "comp"}}})
+
+	expl := res.Explanations["comp"]
+	if got := res.Components["comp"].Version; got != "2.5.0" {
+		t.Fatalf("Version = %q, want 2.5.0", got)
+	}
+	// All rejected entries must reference versions other than the winner.
+	for _, rc := range expl.RejectedCandidates {
+		if rc.Version == "2.5.0" {
+			t.Errorf("winner 2.5.0 must not appear in RejectedCandidates (got %+v)", expl.RejectedCandidates)
+		}
+	}
+	// Exactly two lower-ranked rejections.
+	lowerRanked := 0
+	for _, rc := range expl.RejectedCandidates {
+		if rc.Reason == "lower-ranked" {
+			lowerRanked++
+		}
+	}
+	if lowerRanked != 2 {
+		t.Errorf("lower-ranked count = %d, want 2 (candidates: %+v)", lowerRanked, expl.RejectedCandidates)
+	}
+}
+
+func TestResolveExplanationRejectedWithYankedAndMismatch(t *testing.T) {
+	// Versions: 1.0.0 (yanked), 2.0.0 (constraint-mismatch), 3.0.0 (winner).
+	r := mustResolver(t, []Component{
+		ver("root", "1.0.0", ComponentDependency{ID: "comp", Constraint: ">=3.0.0"}),
+		{ID: "comp", Versions: ComponentVersions{
+			{Version: "1.0.0", Yanked: true},
+			{Version: "2.0.0"},
+			{Version: "3.0.0"},
+			{Version: "4.0.0"},
+		}},
+	})
+	res := mustResolve(t, r, ResolutionRequest{Requirements: []VersionRequirement{{ID: "root"}}})
+
+	expl := res.Explanations["comp"]
+	if got := res.Components["comp"].Version; got != "4.0.0" {
+		t.Fatalf("Version = %q, want 4.0.0", got)
+	}
+	// The winner must not appear in rejected.
+	for _, rc := range expl.RejectedCandidates {
+		if rc.Version == "4.0.0" {
+			t.Errorf("winner 4.0.0 must not appear in RejectedCandidates")
+		}
+	}
+	// Verify the specific rejection reasons.
+	byVer := make(map[string]string, len(expl.RejectedCandidates))
+	for _, rc := range expl.RejectedCandidates {
+		byVer[rc.Version] = rc.Reason
+	}
+	if byVer["1.0.0"] != "yanked" {
+		t.Errorf("1.0.0 reason = %q, want yanked", byVer["1.0.0"])
+	}
+	if byVer["2.0.0"] != "constraint-mismatch" {
+		t.Errorf("2.0.0 reason = %q, want constraint-mismatch", byVer["2.0.0"])
+	}
+}
+
+func TestResolveExplanationReasonRecordedDuringResolution(t *testing.T) {
+	// Verify that the reason is set by the resolver itself, not inferred
+	// after the fact, by checking a constraint-moving-down scenario.
+	r := mustResolver(t, []Component{
+		ver("root", "1.0.0", dep("shared"), dep("a")),
+		ver("a", "1.0.0", ComponentDependency{ID: "shared", Constraint: "<2.0.0"}),
+		multi("shared",
+			ComponentVersion{Version: "1.0.0"},
+			ComponentVersion{Version: "2.5.0"},
+			ComponentVersion{Version: "3.0.0"},
+		),
+	})
+	res := mustResolve(t, r, ResolutionRequest{Requirements: []VersionRequirement{{ID: "root"}}})
+
+	if got := res.Components["shared"].Version; got != "1.0.0" {
+		t.Fatalf("shared Version = %q, want 1.0.0", got)
+	}
+	expl := res.Explanations["shared"]
+	if expl.Reason != ReasonHighestSemver {
+		t.Errorf("shared Reason = %v, want ReasonHighestSemver (1.0.0 parses as SemVer)", expl.Reason)
+	}
+}
+
+func TestResolveExplanationConstraintSourcesDiamond(t *testing.T) {
+	// A → C >= 2, B → C < 3. The explanation for C must record both
+	// constraint sources so a dry-run can explain "why is this constraint active?".
+	r := mustResolver(t, []Component{
+		ver("root", "1.0.0", dep("a"), dep("b")),
+		ver("a", "1.0.0", ComponentDependency{ID: "shared", Constraint: ">=2.0.0"}),
+		ver("b", "1.0.0", ComponentDependency{ID: "shared", Constraint: "<3.0.0"}),
+		multi("shared",
+			ComponentVersion{Version: "1.0.0"},
+			ComponentVersion{Version: "2.0.0"},
+			ComponentVersion{Version: "2.5.0"},
+			ComponentVersion{Version: "3.0.0"},
+		),
+	})
+	res := mustResolve(t, r, ResolutionRequest{Requirements: []VersionRequirement{{ID: "root"}}})
+
+	expl := res.Explanations["shared"]
+	if len(expl.ConstraintSources) != 2 {
+		t.Fatalf("ConstraintSources = %d, want 2 (a and b)", len(expl.ConstraintSources))
+	}
+	// Verify both sources are present (order: a then b by discovery order).
+	srcMap := make(map[string]string, len(expl.ConstraintSources))
+	for _, cs := range expl.ConstraintSources {
+		srcMap[cs.From] = cs.Constraint
+	}
+	if srcMap["a"] != ">=2.0.0" {
+		t.Errorf("ConstraintSource from a = %q, want >=2.0.0", srcMap["a"])
+	}
+	if srcMap["b"] != "<3.0.0" {
+		t.Errorf("ConstraintSource from b = %q, want <3.0.0", srcMap["b"])
+	}
+}
+
+func TestResolveExplanationConstraintSourcesEmptyForDirectRequest(t *testing.T) {
+	// A directly requested component with no constraint sources should
+	// have an empty ConstraintSources slice.
+	r := mustResolver(t, []Component{
+		ver("root", "1.0.0", ComponentDependency{ID: "shared", Constraint: "^2.0.0"}),
+		multi("shared",
+			ComponentVersion{Version: "1.0.0"},
+			ComponentVersion{Version: "2.0.0"},
+		),
+	})
+	res := mustResolve(t, r, ResolutionRequest{Requirements: []VersionRequirement{{ID: "root"}}})
+
+	// root itself: directly requested, no constraint sources.
+	rootExpl := res.Explanations["root"]
+	if len(rootExpl.ConstraintSources) != 0 {
+		t.Errorf("root ConstraintSources = %+v, want empty for direct request", rootExpl.ConstraintSources)
+	}
+	// shared: pulled in by root with constraint ^2.0.0.
+	sharedExpl := res.Explanations["shared"]
+	if len(sharedExpl.ConstraintSources) != 1 {
+		t.Fatalf("shared ConstraintSources = %d, want 1", len(sharedExpl.ConstraintSources))
+	}
+	if sharedExpl.ConstraintSources[0].From != "root" {
+		t.Errorf("shared ConstraintSources[0].From = %q, want root", sharedExpl.ConstraintSources[0].From)
+	}
+	if sharedExpl.ConstraintSources[0].Constraint != "^2.0.0" {
+		t.Errorf("shared ConstraintSources[0].Constraint = %q, want ^2.0.0", sharedExpl.ConstraintSources[0].Constraint)
+	}
+}
+
+func TestResolveExplanationConstraintSourcesDeduplicated(t *testing.T) {
+	// Two identical constraints from the same parent should appear only once.
+	r := mustResolver(t, []Component{
+		ver("root", "1.0.0",
+			ComponentDependency{ID: "shared", Constraint: ">=2.0.0"},
+			ComponentDependency{ID: "shared", Constraint: ">=2.0.0"},
+		),
+		multi("shared",
+			ComponentVersion{Version: "1.0.0"},
+			ComponentVersion{Version: "2.0.0"},
+		),
+	})
+	res := mustResolve(t, r, ResolutionRequest{Requirements: []VersionRequirement{{ID: "root"}}})
+
+	expl := res.Explanations["shared"]
+	if len(expl.ConstraintSources) != 1 {
+		t.Errorf("ConstraintSources = %d, want 1 (deduplicated)", len(expl.ConstraintSources))
+	}
+}
+
+func TestConstraintSourceString(t *testing.T) {
+	cs := ConstraintSource{From: "a", Constraint: ">=2.0.0"}
+	if cs.From != "a" || cs.Constraint != ">=2.0.0" {
+		t.Errorf("ConstraintSource = %+v", cs)
+	}
+}

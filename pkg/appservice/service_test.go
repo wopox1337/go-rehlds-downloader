@@ -851,3 +851,32 @@ components:
 		t.Errorf("RejectedCandidates = %+v, want empty", expl.RejectedCandidates)
 	}
 }
+
+func TestResolveExplanationsConstraintSources(t *testing.T) {
+	svc := newVersionedService(t)
+	// testmods:app 3.0.0 requires testmods:lib >=2.0.0.
+	// The explanation for lib should carry a ConstraintSource from app.
+	res, err := svc.Resolve(context.Background(), ResolveRequest{
+		Requirements: []ResolveRequirement{{ID: "testmods:app"}},
+	})
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	libExpl, ok := res.Explanations["testmods:lib"]
+	if !ok {
+		t.Fatal("Explanations missing testmods:lib")
+	}
+	if len(libExpl.ConstraintSources) == 0 {
+		t.Fatal("lib ConstraintSources is empty, want at least one from app")
+	}
+	found := false
+	for _, cs := range libExpl.ConstraintSources {
+		if cs.From == "testmods:app" && cs.Constraint == ">=2.0.0" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Errorf("lib ConstraintSources = %+v, want a source from testmods:app with >=2.0.0", libExpl.ConstraintSources)
+	}
+}

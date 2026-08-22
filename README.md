@@ -545,6 +545,64 @@ compatibility.
 The resolver is foundational: it is consumed by the plan builder (#112), the
 public application service (#113) and the CLI version selection (#114).
 
+### Profiles
+
+A catalog may declare **profiles** — reusable, named component stacks users can
+select instead of enumerating components by hand. A profile lists component
+requirements (`- rehlds`, `- regamedll@5.26.2.712` or mappings with
+`version:`/`constraint:`) and carries display metadata; it owns no sources or
+install steps.
+
+```yaml
+profiles:
+  - id: csdm
+    name: CSDM stack
+    description: ReHLDS + ReGameDLL + CSDM
+    components:
+      - rehlds
+      - regamedll@5.26.2.712
+      - id: csdm_mod
+        constraint: "^2.0.0"
+```
+
+Profiles flow through catalog composition like components: primary-catalog
+profiles keep bare ids, secondary-catalog profiles are qualified
+(`catalogID:profileID`) and their local component references are rewritten to
+qualified form. Duplicate effective profile ids fail composition with
+`ErrDuplicateProfileID`.
+
+### Environment manifests (preview)
+
+A manifest is a project-owned declarative description of the desired
+environment: target game/platform plus an optional profile reference and/or
+explicit component requirements. It describes WHAT to install — never HOW:
+
+```yaml
+schema_version: 1
+game: cstrike
+platform: linux
+profile: csdm            # optional; explicit entries below override per id
+components:
+  - amxmodx@1.8.2        # explicit wins over the same profile entry
+```
+
+Precedence rules: explicit requirements are added to the profile's; when the
+same component id appears in both, the explicit entry wins wholesale;
+duplicate ids inside one list are rejected. Validation happens at load time
+(strict schema, `ErrInvalidManifest`); game/profile references resolve against
+the effective catalog during derivation (`ErrUnknownGame`,
+`ErrUnknownProfile`).
+
+The merged desired state feeds the existing resolver — no second resolution
+path exists. Embedders use `appservice.DesiredState` / `appservice.ResolveManifest`;
+CI can validate documents without touching the network:
+
+```sh
+go-rehlds-downloader manifest validate server.yaml [--json]
+```
+
+Exit codes: `0` valid, `1` unreadable file, `2` invalid document.
+
 ### Modular and remote catalogs
 
 The effective component catalog is **composed** from a primary catalog plus any
@@ -656,6 +714,7 @@ the raw file path) over a mutable branch URL so installations stay reproducible.
 
 Commands:
 - `version` — print the version and exit
+- `manifest validate <path>` — validate an environment manifest (`--json` for machine-readable output); exit codes: 0 valid, 1 unreadable, 2 invalid
 - `completion bash\|zsh\|fish\|powershell` — generate a shell completion script
 
 Flag parsing is handled by [Cobra](https://github.com/spf13/cobra): unknown

@@ -603,6 +603,33 @@ go-rehlds-downloader manifest validate server.yaml [--json]
 
 Exit codes: `0` valid, `1` unreadable file, `2` invalid document.
 
+#### Manifest-driven provisioning (preview)
+
+Three non-interactive subcommands materialize a manifest or flag selection —
+the same selection model for all three: `--manifest <path>` **or** the legacy
+`--component ids` / `--all`, plus `--os` / `--game` (explicit flags override
+the manifest's values):
+
+```sh
+# Resolve versions + dependencies, print install order; no network writes
+go-rehlds-downloader resolve --manifest server.yaml
+
+# Preview what an install would download (release lookups only, no files)
+go-rehlds-downloader plan --component rehlds,reapi --os linux [--json]
+
+# Download and install in resolution order (dependencies first)
+go-rehlds-downloader install --manifest server.yaml [--output ./server]
+```
+
+Both `resolve` and `plan` accept `--json` for machine-readable output.
+Exit-code taxonomy (automation-friendly): `0` success, `2` invalid input or
+configuration (usage errors, unknown game id, invalid/unreadable manifest),
+`3` resolution failure (`ErrUnknownComponent`, `ErrVersionNotFound`,
+`ErrVersionYanked`, `ErrUnsatisfiable`, `ErrDependencyCycle`,
+`ErrIncompatibleTarget`, `ErrUnknownProfile`), `1` anything else. `resolve`
+performs no network calls at all; `plan` only does release lookups (cached per
+`--cache-ttl`) and fails before writing anything.
+
 ### Modular and remote catalogs
 
 The effective component catalog is **composed** from a primary catalog plus any
@@ -714,8 +741,14 @@ the raw file path) over a mutable branch URL so installations stay reproducible.
 
 Commands:
 - `version` — print the version and exit
+- `resolve` — resolve a manifest or flag selection to versions in install order (`--manifest path` / `--component ids` / `--all`, plus `--os`, `--game`, `--json`; no network calls)
+- `plan` — resolve releases and preview the artifacts an install would fetch (`same selection flags` + `--json`; no filesystem writes)
+- `install` — download and install a manifest or flag selection in resolution order (same selection flags + `--output path`, `--preserve-archives`)
 - `manifest validate <path>` — validate an environment manifest (`--json` for machine-readable output); exit codes: 0 valid, 1 unreadable, 2 invalid
 - `completion bash\|zsh\|fish\|powershell` — generate a shell completion script
+
+The provisioning subcommands use the shared exit-code taxonomy: `0` success,
+`2` invalid input/configuration, `3` resolution failure, `1` other failures.
 
 Flag parsing is handled by [Cobra](https://github.com/spf13/cobra): unknown
 flags and stray positional arguments are rejected with a message plus a

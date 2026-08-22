@@ -39,7 +39,12 @@ func run() int {
 	// CLI mode: any argument or flag → cobra parses and executes it.
 	root := cli.NewRootCommand(func(cmd *cobra.Command, _ []string) int {
 		return runCLI(ctx, cancel, cmd)
-	}, config.NewManifestLoader())
+	},
+		cli.WithManifests(config.NewManifestLoader()),
+		cli.WithApplication(func(cmd *cobra.Command) (*app.Application, error) {
+			return wireApplication(ctx, cancel, cmd)
+		}),
+	)
 	root.SetArgs(args)
 
 	if err := root.Execute(); err != nil {
@@ -86,15 +91,11 @@ func runTUI() int {
 	return 0
 }
 
-// runCLI wires logging and the application graph for a CLI run, then hands the
-// parsed command to the CLI presentation layer.
+// runCLI wires logging and the application graph for a root CLI run, then
+// hands the parsed command to the CLI presentation layer.
 func runCLI(ctx context.Context, cancel context.CancelFunc, cmd *cobra.Command) int {
 	logLevel, _ := cmd.Flags().GetString("log-level")
-	cacheTTL, _ := cmd.Flags().GetDuration("cache-ttl")
-	refresh, _ := cmd.Flags().GetBool("refresh")
-	rateLimit, _ := cmd.Flags().GetString("rate-limit")
 	exportComponents, _ := cmd.Flags().GetBool("export-components")
-	catalogs, _ := cmd.Flags().GetStringArray("catalog")
 
 	if _, err := logging.Setup(resolveLogLevel(logLevel), logging.DefaultPath); err != nil {
 		fmt.Fprintf(os.Stderr, "failed to init logger: %v\n", err)
@@ -113,6 +114,32 @@ func runCLI(ctx context.Context, cancel context.CancelFunc, cmd *cobra.Command) 
 		return 0
 	}
 
+	application, err := wireApplication(ctx, cancel, cmd)
+	if err != nil {
+		slog.Error("failed to initialize application", "error", err)
+		fmt.Fprintf(os.Stderr, "failed to initialize: %v\n", err)
+		return 1
+	}
+
+	return cli.Run(ctx, application, cmd)
+}
+
+// wireApplication builds the application graph from the executing command's
+// startup flags. It is shared by the root download flow and by provision
+// subcommands (resolve/plan/install), which cobra dispatches to directly —
+// the root RunE callback never runs for them.
+func wireApplication(ctx context.Context, cancel context.CancelFunc, cmd *cobra.Command) (*app.Application, error) {
+	logLevel, _ := cmd.Flags().GetString("log-level")
+	cacheTTL, _ := cmd.Flags().GetDuration("cache-ttl")
+	refresh, _ := cmd.Flags().GetBool("refresh")
+	rateLimit, _ := cmd.Flags().GetString("rate-limit")
+	catalogs, _ := cmd.Flags().GetStringArray("catalog")
+
+	if _, err := logging.Setup(resolveLogLevel(logLevel), logging.DefaultPath); err != nil {
+		return nil, fmt.Errorf("init logger: %w", err)
+	}
+	slog.Info("downloader started", "mode", "cli")
+
 	application, err := app.New(app.Options{
 		CacheTTL:             resolveCacheTTL(cacheTTL),
 		ForceRefresh:         refresh,
@@ -120,14 +147,10 @@ func runCLI(ctx context.Context, cancel context.CancelFunc, cmd *cobra.Command) 
 		Catalogs:             catalogs,
 	})
 	if err != nil {
-		slog.Error("failed to initialize application", "error", err)
-		fmt.Fprintf(os.Stderr, "failed to initialize: %v\n", err)
-		return 1
+		return nil, err
 	}
-
 	setupGracefulShutdown(cancel, application.DefaultOutPath())
-
-	return cli.Run(ctx, application, cmd)
+	return application, nil
 }
 
 // resolveLogLevel picks the log level: an explicit --log-level flag wins,

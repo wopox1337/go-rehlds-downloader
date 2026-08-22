@@ -30,7 +30,7 @@ func (f fakeManifestLoader) ParseManifest([]byte) (entity.Manifest, error) {
 func runManifestValidate(t *testing.T, loader port.ManifestLoader, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	root := NewRootCommand(func(*cobra.Command, []string) int { return 0 }, loader)
+	root := NewRootCommand(func(*cobra.Command, []string) int { return 0 }, WithManifests(loader))
 	root.SetOut(&out)
 	root.SetErr(&errOut)
 	root.SetArgs(append([]string{"manifest", "validate"}, args...))

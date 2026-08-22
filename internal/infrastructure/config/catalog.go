@@ -24,10 +24,12 @@ const externalCatalogFilename = "components.yaml"
 var catalogIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 type catalog struct {
-	components []entity.Component
-	games      []entity.Game
-	byID       map[string]entity.Component
-	catalogs   []entity.Catalog
+	components  []entity.Component
+	games       []entity.Game
+	byID        map[string]entity.Component
+	catalogs    []entity.Catalog
+	profiles    []entity.Profile
+	profileByID map[string]entity.Profile
 }
 
 // catalogMeta is the optional top-level catalog metadata block.
@@ -207,7 +209,8 @@ func newCatalog(contents []byte) (port.ComponentCatalog, error) {
 }
 
 // wrapComposed builds the effective catalog from the given source catalogs,
-// applying the deterministic composition rules (see entity.ComposeCatalogs).
+// applying the deterministic composition rules (see entity.ComposeCatalogs and
+// entity.ComposeProfiles).
 func wrapComposed(catalogs []entity.Catalog) (port.ComponentCatalog, error) {
 	components, err := entity.ComposeCatalogs(catalogs)
 	if err != nil {
@@ -217,11 +220,23 @@ func wrapComposed(catalogs []entity.Catalog) (port.ComponentCatalog, error) {
 	for _, c := range components {
 		byID[c.ID] = c
 	}
+
+	profiles, err := entity.ComposeProfiles(catalogs)
+	if err != nil {
+		return nil, err
+	}
+	profileByID := make(map[string]entity.Profile, len(profiles))
+	for _, p := range profiles {
+		profileByID[p.ID] = p
+	}
+
 	return &catalog{
-		components: components,
-		games:      entity.ComposeGames(catalogs, components),
-		byID:       byID,
-		catalogs:   catalogs,
+		components:  components,
+		games:       entity.ComposeGames(catalogs, components),
+		byID:        byID,
+		catalogs:    catalogs,
+		profiles:    profiles,
+		profileByID: profileByID,
 	}, nil
 }
 
@@ -429,4 +444,15 @@ func (c *catalog) Catalogs() []entity.Catalog {
 	out := make([]entity.Catalog, len(c.catalogs))
 	copy(out, c.catalogs)
 	return out
+}
+
+func (c *catalog) Profiles() []entity.Profile {
+	out := make([]entity.Profile, len(c.profiles))
+	copy(out, c.profiles)
+	return out
+}
+
+func (c *catalog) FindProfile(id string) (entity.Profile, bool) {
+	p, ok := c.profileByID[id]
+	return p, ok
 }

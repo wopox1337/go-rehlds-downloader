@@ -13,4 +13,11 @@ type ComponentCatalog interface {
 	// Catalogs returns the source catalogs that were composed into this
 	// effective catalog, in composition order (provenance/metadata).
 	Catalogs() []entity.Catalog
+	// Profiles returns the effective reusable stacks of the composed catalog,
+	// in composition order (primary catalog profiles first, bare ids;
+	// secondary catalog profiles carry qualified ids).
+	Profiles() []entity.Profile
+	// FindProfile returns the composed profile registered under the effective
+	// (possibly catalog-qualified) id, reporting whether it exists.
+	FindProfile(id string) (entity.Profile, bool)
 }

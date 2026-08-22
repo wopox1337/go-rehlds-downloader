@@ -490,6 +490,42 @@ profiles:
 	}
 }
 
+func TestNewCatalogExposesProfiles(t *testing.T) {
+	catalog, err := newCatalog([]byte(`components:
+  - id: rehlds
+    name: ReHLDS
+    sources:
+      - url: https://example.com/rehlds.zip
+  - id: amxmodx
+    name: AMX Mod X
+    sources:
+      - url: https://example.com/amxmodx.zip
+profiles:
+  - id: minimal
+    components: [rehlds]
+  - id: full
+    components: [rehlds, amxmodx]
+`))
+	if err != nil {
+		t.Fatalf("newCatalog: %v", err)
+	}
+
+	profiles := catalog.Profiles()
+	if len(profiles) != 2 || profiles[0].ID != "minimal" || profiles[1].ID != "full" {
+		t.Fatalf("profiles = %+v, want minimal then full", profiles)
+	}
+	p, ok := catalog.FindProfile("full")
+	if !ok {
+		t.Fatal("expected the full profile to be found")
+	}
+	if len(p.Requirements) != 2 {
+		t.Errorf("full requirements = %d, want 2", len(p.Requirements))
+	}
+	if _, ok := catalog.FindProfile("missing"); ok {
+		t.Error("unknown profile must not be found")
+	}
+}
+
 func TestNewCatalogRejectsInvalidProfile(t *testing.T) {
 	tests := []struct {
 		name    string

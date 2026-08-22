@@ -55,6 +55,9 @@ var (
 	// ErrDuplicateComponentID is returned when two components resolve to the
 	// same effective (possibly qualified) component id.
 	ErrDuplicateComponentID = errors.New("duplicate component id")
+	// ErrDuplicateProfileID is returned when two catalogs declare profiles
+	// that resolve to the same effective (possibly qualified) profile id.
+	ErrDuplicateProfileID = errors.New("duplicate profile id")
 	// ErrUnsupportedCatalogScheme is returned when a catalog source uses a
 	// scheme other than HTTPS (or a local file path).
 	ErrUnsupportedCatalogScheme = errors.New("unsupported catalog source scheme")

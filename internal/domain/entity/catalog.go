@@ -124,3 +124,52 @@ func ComposeCatalogs(catalogs []Catalog) ([]Component, error) {
 
 	return out, nil
 }
+
+// ComposeProfiles merges the profiles declared by the source catalogs into the
+// effective profile list, mirroring the ComposeCatalogs rules:
+//
+//   - The primary catalog's profile ids stay bare; every secondary catalog's
+//     profile ids are qualified as "catalogID:profileID" so catalogs can ship
+//     overlapping local names without collisions.
+//   - Profile requirements referencing a component of their OWN catalog are
+//     rewritten to the qualified component id during composition; references
+//     that do not match a local component stay verbatim and are resolved
+//     against the composed catalog later (e.g. a stack mixing its own
+//     components with the primary catalog's "rehlds").
+//   - Profile order follows catalog order, then declaration order.
+//
+// ComposeProfiles returns an error for duplicate effective profile ids and
+// invalid profile declarations. It does NOT verify that referenced components
+// exist — unknown ids surface during resolution so stale stacks fail against
+// the effective catalog with resolver context.
+func ComposeProfiles(catalogs []Catalog) ([]Profile, error) {
+	var out []Profile
+	seen := make(map[string]string)
+	for i, cat := range catalogs {
+		local := make(map[string]bool, len(cat.Components))
+		if i > 0 {
+			for _, c := range cat.Components {
+				local[c.ID] = true
+			}
+		}
+		for _, p := range cat.Profiles {
+			if i > 0 {
+				p.ID = cat.ID + ":" + p.ID
+				for j, req := range p.Requirements {
+					if local[req.ID] {
+						p.Requirements[j].ID = cat.ID + ":" + req.ID
+					}
+				}
+			}
+			if prev, ok := seen[p.ID]; ok {
+				return nil, fmt.Errorf("%w: profiles %q and %q both use id %q; ids must be unique", ErrDuplicateProfileID, prev, cat.Describe(), p.ID)
+			}
+			seen[p.ID] = cat.Describe()
+			out = append(out, p)
+		}
+	}
+	if err := Profiles(out).Validate(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}

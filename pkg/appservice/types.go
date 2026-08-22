@@ -145,6 +145,13 @@ type ResolveRequirement struct {
 	// never silently overridden: it fails the resolution when it conflicts
 	// with the merged constraints.
 	Version string
+	// Constraint optionally constrains selectable versions ("^2.0.0", "" =
+	// any). It participates in constraint merging; unsatisfiable combinations
+	// fail resolution with ErrUnsatisfiable.
+	Constraint string
+	// Source is an optional provenance label carried into resolution
+	// diagnostics ("profile:csdm", "manifest"); never affects semantics.
+	Source string
 }
 
 // ResolveRequest requests deterministic dependency resolution over the catalog.

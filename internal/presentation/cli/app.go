@@ -14,6 +14,7 @@ import (
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/app"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/command/download"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/listcomponents"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/resolve"
@@ -22,7 +23,38 @@ import (
 // NewRootCommand builds the CLI root command. The runner callback receives the
 // fully parsed command and returns a process exit code; it is supplied by the
 // composition root so presentation stays free of infrastructure imports.
-func NewRootCommand(run func(cmd *cobra.Command, args []string) int) *cobra.Command {
+// manifests optionally wires the manifest loader used by the manifest
+// subcommands; without it they are not registered.
+// deps carries the optional collaborators injected by the composition root.
+// Everything is lazy where it must be: the application graph is built only
+// when a command that needs it actually runs.
+type deps struct {
+	manifests port.ManifestLoader
+	// application builds the wired application graph on demand, reading any
+	// needed flag values off the executing command. Subcommands registered
+	// only when this provider is present.
+	application func(cmd *cobra.Command) (*app.Application, error)
+}
+
+// RootOption customizes the root command wiring.
+type RootOption func(*deps)
+
+// WithManifests injects the manifest loader used by the manifest subcommands.
+func WithManifests(l port.ManifestLoader) RootOption {
+	return func(d *deps) { d.manifests = l }
+}
+
+// WithApplication injects the lazy application factory used by commands that
+// need the full graph (catalog, resolver, downloader).
+func WithApplication(f func(cmd *cobra.Command) (*app.Application, error)) RootOption {
+	return func(d *deps) { d.application = f }
+}
+
+func NewRootCommand(run func(cmd *cobra.Command, args []string) int, opts ...RootOption) *cobra.Command {
+	d := &deps{}
+	for _, opt := range opts {
+		opt(d)
+	}
 	cmd := &cobra.Command{
 		Use:     "go-rehlds-downloader",
 		Short:   "ReHLDS Downloader",
@@ -66,17 +98,14 @@ Environment:
 	flags.BoolP("list", "l", false, "list available components")
 	flags.Bool("export-components", false, "export embedded components.yaml next to the binary and exit")
 	flags.BoolP("preserve-archives", "p", false, "keep downloaded archive files after installing into dist/")
-	flags.StringArray("catalog", nil, "additional component catalog: local YAML path or https URL (repeatable); its components get catalog-qualified ids (catalog:component)")
 	// The help flag is registered with "-?" as shorthand so cobra does not add
 	// its default "-h, --help" (which would look redundant next to "-?").
 	flags.BoolP("help", "?", false, "help for go-rehlds-downloader")
 	// Startup flags are declared here too so --help stays truthful; the
 	// composition root reads their values before wiring logging and the
-	// application graph.
-	flags.String("log-level", "", "log level (debug, info, warn, error); applied at startup")
-	flags.Duration("cache-ttl", 0, "release cache freshness window (e.g. 1h, 30m); applied at startup")
-	flags.BoolP("refresh", "r", false, "force fresh GitHub resolution, ignoring the cache; applied at startup")
-	flags.String("rate-limit", "", "throttle downloads to bytes/s (e.g. 500k, 2m); applied at startup")
+	// application graph. The same set is repeated on the provision
+	// subcommands so they can wire their own application graph.
+	addStartupFlags(flags)
 
 	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
 		if errors.Is(err, flag.ErrHelp) || errors.Is(err, pflag.ErrHelp) {
@@ -91,6 +120,11 @@ Environment:
 	})
 	cmd.SetVersionTemplate(renderVersion(cmd.Name(), Version))
 
+	var manifestCmd *cobra.Command
+	if d.manifests != nil {
+		manifestCmd = newManifestCommand(d.manifests)
+	}
+
 	cmd.AddCommand(
 		&cobra.Command{
 			Use:   "version",
@@ -101,8 +135,26 @@ Environment:
 			},
 		},
 	)
+	if manifestCmd != nil {
+		cmd.AddCommand(manifestCmd)
+	}
+	if d.application != nil {
+		cmd.AddCommand(newProvisionCommands(d)...)
+	}
 
 	return cmd
+}
+
+// addStartupFlags registers the flags the composition root consumes while
+// wiring logging and the application graph. They are repeated on every
+// command that wires its own application (root + provision subcommands) so
+// each --help stays truthful.
+func addStartupFlags(flags *pflag.FlagSet) {
+	flags.String("log-level", "", "log level (debug, info, warn, error); applied at startup")
+	flags.Duration("cache-ttl", 0, "release cache freshness window (e.g. 1h, 30m); applied at startup")
+	flags.BoolP("refresh", "r", false, "force fresh GitHub resolution, ignoring the cache; applied at startup")
+	flags.String("rate-limit", "", "throttle downloads to bytes/s (e.g. 500k, 2m); applied at startup")
+	flags.StringArray("catalog", nil, "additional component catalog: local YAML path or https URL (repeatable); its components get catalog-qualified ids (catalog:component)")
 }
 
 // Version is the build version, injected at build time via ldflags

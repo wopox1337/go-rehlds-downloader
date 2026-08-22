@@ -42,6 +42,23 @@ func (h *Handler) Games() []entity.Game {
 	return h.catalog.Games()
 }
 
+// FindByID returns the component registered under the effective (possibly
+// catalog-qualified) id.
+func (h *Handler) FindByID(id string) (entity.Component, bool) {
+	return h.catalog.FindByID(id)
+}
+
+// Profiles returns the composed profiles of the effective catalog, in
+// composition order.
+func (h *Handler) Profiles() []entity.Profile {
+	return h.catalog.Profiles()
+}
+
+// FindProfile returns the composed profile registered under the effective id.
+func (h *Handler) FindProfile(id string) (entity.Profile, bool) {
+	return h.catalog.FindProfile(id)
+}
+
 // Catalogs returns the source catalogs composed into the effective catalog,
 // in composition order (the primary catalog first).
 func (h *Handler) Catalogs() []entity.Catalog {

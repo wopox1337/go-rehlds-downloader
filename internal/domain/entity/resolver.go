@@ -10,7 +10,8 @@ import (
 )
 
 // VersionRequirement is an explicit requirement of a ResolutionRequest: a
-// component id (bare or catalog-qualified) plus an optional exact version pin.
+// component id (bare or catalog-qualified) plus an optional exact version pin
+// and/or constraint reference.
 type VersionRequirement struct {
 	// ID is the effective component id to resolve (e.g. "rehlds" or
 	// "csdm:csdm_mod").
@@ -20,6 +21,15 @@ type VersionRequirement struct {
 	// never silently overridden: it fails the resolution when it conflicts
 	// with the merged constraints.
 	Version string
+	// Constraint optionally constrains the versions the selection policy may
+	// choose from, using the syntax documented by the SemVer layer ("" = any
+	// version). It participates in constraint merging like any other
+	// contribution: unsatisfiable combinations fail with ErrUnsatisfiable.
+	Constraint string
+	// Source is an optional provenance label for diagnostics (e.g.
+	// "profile:csdm" or "manifest"). It is carried into the resolution
+	// explanation's constraint sources; it never affects selection semantics.
+	Source string
 }
 
 // ResolutionRequest is the input to Resolver.Resolve.
@@ -151,8 +161,9 @@ type RejectedCandidate struct {
 // itself. Together they explain why a particular constraint is active.
 type ConstraintSource struct {
 	// From is the effective component id that introduced this constraint (the
-	// dependent that declared the dependency). Empty for direct user
-	// requirements.
+	// dependent that declared the dependency). For direct requirements it is
+	// the requirement's provenance Source label when one was supplied (e.g.
+	// "profile:csdm"); empty for anonymous direct requirements.
 	From string
 	// Constraint is the constraint reference contributed by that component
 	// ("" = any).
@@ -341,7 +352,7 @@ func (s *resolverState) init() error {
 		if s.present[req.ID] {
 			return fmt.Errorf("component %q is requested more than once", req.ID)
 		}
-		if err := s.addContribution(req.ID, "req:"+strconv.Itoa(i), "", ""); err != nil {
+		if err := 		s.addContribution(req.ID, "req:"+strconv.Itoa(i), req.Constraint, req.Source); err != nil {
 			return err
 		}
 		if s.origin[req.ID] == OriginUnknown {

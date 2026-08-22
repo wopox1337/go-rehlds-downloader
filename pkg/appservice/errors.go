@@ -43,8 +43,19 @@ var (
 	ErrMissingCatalogID         = entity.ErrMissingCatalogID
 	ErrDuplicateCatalogID       = entity.ErrDuplicateCatalogID
 	ErrDuplicateComponentID     = entity.ErrDuplicateComponentID
+	ErrDuplicateProfileID       = entity.ErrDuplicateProfileID
 	ErrNoCatalogs               = entity.ErrNoCatalogs
 	ErrRemoteCatalogTooLarge    = entity.ErrRemoteCatalogTooLarge
+)
+
+// Manifest and profile sentinels produced by manifest-derived requests.
+var (
+	// ErrInvalidManifest marks a manifest document that failed schema or
+	// declarative validation (as opposed to an unreadable file).
+	ErrInvalidManifest = entity.ErrInvalidManifest
+	// ErrUnknownProfile is returned when a request references a profile id
+	// the effective catalog does not define.
+	ErrUnknownProfile = entity.ErrUnknownProfile
 )
 
 // Facade-level sentinels produced by service request validation.
@@ -57,6 +68,7 @@ var (
 	ErrInvalidTargetOS = errors.New("invalid target OS")
 	// ErrUnknownGame is returned when a request carries a game id that is not
 	// present in the catalog's games registry. Use ListGames to discover the
-	// known ids.
-	ErrUnknownGame = errors.New("unknown game")
+	// known ids. It aliases the domain sentinel so classification works
+	// across layers.
+	ErrUnknownGame = entity.ErrUnknownGame
 )

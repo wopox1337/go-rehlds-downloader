@@ -424,3 +424,214 @@ func TestNewCatalogRejectsDependencyWithoutID(t *testing.T) {
 		t.Fatal("no catalog must be returned on invalid version metadata")
 	}
 }
+
+func TestNewCatalogParsesProfiles(t *testing.T) {
+	catalog, err := newCatalog([]byte(`components:
+  - id: rehlds
+    name: ReHLDS
+    sources:
+      - url: https://example.com/rehlds.zip
+  - id: amxmodx
+    name: AMX Mod X
+    sources:
+      - url: https://example.com/amxmodx.zip
+profiles:
+  - id: minimal
+    name: Minimal server
+    description: just the dedicated server
+    components: [rehlds]
+  - id: full
+    name: Full stack
+    components:
+      - rehlds
+      - id: amxmodx
+        constraint: "^1.10.0"
+      - id: rehlds_bots
+        version: "1.0.0"
+`))
+	if err != nil {
+		t.Fatalf("newCatalog: %v", err)
+	}
+
+	// Profiles are catalog metadata; the composed component list must stay
+	// untouched by the profiles block.
+	if got := len(catalog.List()); got != 2 {
+		t.Fatalf("components = %d, want 2", got)
+	}
+	cats := catalog.Catalogs()
+	if len(cats) != 1 || len(cats[0].Profiles) != 2 {
+		t.Fatalf("expected one catalog with 2 profiles, got %+v", cats)
+	}
+
+	minimal := cats[0].Profiles[0]
+	if minimal.ID != "minimal" || minimal.Name != "Minimal server" || minimal.Description != "just the dedicated server" {
+		t.Errorf("profiles[0] = %+v, want the minimal metadata", minimal)
+	}
+	if len(minimal.Requirements) != 1 || minimal.Requirements[0].ID != "rehlds" {
+		t.Errorf("minimal.Requirements = %+v, want [rehlds]", minimal.Requirements)
+	}
+
+	full := cats[0].Profiles[1]
+	if full.ID != "full" || full.Name != "Full stack" {
+		t.Errorf("profiles[1] = %+v, want the full metadata", full)
+	}
+	reqs := full.Requirements
+	if len(reqs) != 3 {
+		t.Fatalf("full.Requirements = %+v, want 3 entries", reqs)
+	}
+	if reqs[0].ID != "rehlds" || reqs[0].Version != "" || reqs[0].Constraint != "" {
+		t.Errorf("full.Requirements[0] = %+v, want the bare shorthand", reqs[0])
+	}
+	if reqs[1].ID != "amxmodx" || reqs[1].Constraint != "^1.10.0" {
+		t.Errorf("full.Requirements[1] = %+v, want amxmodx with ^1.10.0", reqs[1])
+	}
+	if reqs[2].ID != "rehlds_bots" || reqs[2].Version != "1.0.0" {
+		t.Errorf("full.Requirements[2] = %+v, want pinned rehlds_bots", reqs[2])
+	}
+}
+
+func TestNewCatalogExposesProfiles(t *testing.T) {
+	catalog, err := newCatalog([]byte(`components:
+  - id: rehlds
+    name: ReHLDS
+    sources:
+      - url: https://example.com/rehlds.zip
+  - id: amxmodx
+    name: AMX Mod X
+    sources:
+      - url: https://example.com/amxmodx.zip
+profiles:
+  - id: minimal
+    components: [rehlds]
+  - id: full
+    components: [rehlds, amxmodx]
+`))
+	if err != nil {
+		t.Fatalf("newCatalog: %v", err)
+	}
+
+	profiles := catalog.Profiles()
+	if len(profiles) != 2 || profiles[0].ID != "minimal" || profiles[1].ID != "full" {
+		t.Fatalf("profiles = %+v, want minimal then full", profiles)
+	}
+	p, ok := catalog.FindProfile("full")
+	if !ok {
+		t.Fatal("expected the full profile to be found")
+	}
+	if len(p.Requirements) != 2 {
+		t.Errorf("full requirements = %d, want 2", len(p.Requirements))
+	}
+	if _, ok := catalog.FindProfile("missing"); ok {
+		t.Error("unknown profile must not be found")
+	}
+}
+
+func TestNewCatalogRejectsInvalidProfile(t *testing.T) {
+	tests := []struct {
+		name    string
+		yaml    string
+		wantErr string
+	}{
+		{
+			name: "duplicate profile ids",
+			yaml: `components:
+  - id: custom
+    name: Custom
+    sources:
+      - url: https://example.com/archive.zip
+profiles:
+  - id: full
+    components: [custom]
+  - id: full
+    components: [custom]
+`,
+			wantErr: `duplicate profile id "full"`,
+		},
+		{
+			name: "profile without requirements",
+			yaml: `components:
+  - id: custom
+    name: Custom
+    sources:
+      - url: https://example.com/archive.zip
+profiles:
+  - id: empty
+`,
+			wantErr: `profile "empty" has no component requirements`,
+		},
+		{
+			name: "invalid profile id charset",
+			yaml: `components:
+  - id: custom
+    name: Custom
+    sources:
+      - url: https://example.com/archive.zip
+profiles:
+  - id: "Full Stack!"
+    components: [custom]
+`,
+			wantErr: `invalid id "Full Stack!"`,
+		},
+		{
+			name: "requirement without id",
+			yaml: `components:
+  - id: custom
+    name: Custom
+    sources:
+      - url: https://example.com/archive.zip
+profiles:
+  - id: broken
+    components:
+      - version: "1.0.0"
+`,
+			wantErr: "empty component id",
+		},
+		{
+			name: "version and constraint together",
+			yaml: `components:
+  - id: custom
+    name: Custom
+    sources:
+      - url: https://example.com/archive.zip
+profiles:
+  - id: ambiguous
+    components:
+      - id: custom
+        version: "1.0.0"
+        constraint: "^1.0.0"
+`,
+			wantErr: `component "custom" declares both an exact version "1.0.0" and a constraint "^1.0.0"`,
+		},
+		{
+			name: "duplicate requirement inside profile",
+			yaml: `components:
+  - id: custom
+    name: Custom
+    sources:
+      - url: https://example.com/archive.zip
+profiles:
+  - id: dup
+    components: [custom, custom]
+`,
+			wantErr: `declares duplicate component requirement "custom"`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			catalog, err := newCatalog([]byte(tt.yaml))
+			if err == nil {
+				t.Fatal("expected an error for an invalid profile")
+			}
+			if !errors.Is(err, entity.ErrInvalidCatalog) {
+				t.Errorf("err must wrap ErrInvalidCatalog, got %v", err)
+			}
+			if !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("error %q must contain %q", err, tt.wantErr)
+			}
+			if catalog != nil {
+				t.Fatal("no catalog must be returned on an invalid profile")
+			}
+		})
+	}
+}

@@ -24,10 +24,12 @@ const externalCatalogFilename = "components.yaml"
 var catalogIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 type catalog struct {
-	components []entity.Component
-	games      []entity.Game
-	byID       map[string]entity.Component
-	catalogs   []entity.Catalog
+	components  []entity.Component
+	games       []entity.Game
+	byID        map[string]entity.Component
+	catalogs    []entity.Catalog
+	profiles    []entity.Profile
+	profileByID map[string]entity.Profile
 }
 
 // catalogMeta is the optional top-level catalog metadata block.
@@ -42,6 +44,7 @@ type componentsFile struct {
 	Catalog    catalogMeta      `json:"catalog,omitempty" yaml:"catalog,omitempty"`
 	Games      []gameEntry      `json:"games,omitempty" yaml:"games,omitempty"`
 	Components []componentEntry `json:"components" yaml:"components"`
+	Profiles   []profileEntry   `json:"profiles,omitempty" yaml:"profiles,omitempty"`
 }
 
 // gameEntry is the catalog-level games registry entry: declarative metadata
@@ -98,6 +101,17 @@ type dependencyEntry struct {
 	ID         string `json:"id" yaml:"id"`
 	Constraint string `json:"constraint,omitempty" yaml:"constraint,omitempty"`
 	Optional   bool   `json:"optional,omitempty" yaml:"optional,omitempty"`
+}
+
+// profileEntry is the catalog-level representation of one reusable profile.
+// Component requirements decode through entity.ComponentRequirement, which
+// accepts both the scalar shorthand ("- rehlds") and the explicit mapping
+// form ("- id: rehlds\n  constraint: ^2.0.0").
+type profileEntry struct {
+	ID          string                        `json:"id" yaml:"id"`
+	Name        string                        `json:"name,omitempty" yaml:"name,omitempty"`
+	Description string                        `json:"description,omitempty" yaml:"description,omitempty"`
+	Components  []entity.ComponentRequirement `json:"components" yaml:"components"`
 }
 
 // legacyMapping mirrors the superseded install_mappings entry shape.
@@ -195,7 +209,8 @@ func newCatalog(contents []byte) (port.ComponentCatalog, error) {
 }
 
 // wrapComposed builds the effective catalog from the given source catalogs,
-// applying the deterministic composition rules (see entity.ComposeCatalogs).
+// applying the deterministic composition rules (see entity.ComposeCatalogs and
+// entity.ComposeProfiles).
 func wrapComposed(catalogs []entity.Catalog) (port.ComponentCatalog, error) {
 	components, err := entity.ComposeCatalogs(catalogs)
 	if err != nil {
@@ -205,11 +220,23 @@ func wrapComposed(catalogs []entity.Catalog) (port.ComponentCatalog, error) {
 	for _, c := range components {
 		byID[c.ID] = c
 	}
+
+	profiles, err := entity.ComposeProfiles(catalogs)
+	if err != nil {
+		return nil, err
+	}
+	profileByID := make(map[string]entity.Profile, len(profiles))
+	for _, p := range profiles {
+		profileByID[p.ID] = p
+	}
+
 	return &catalog{
-		components: components,
-		games:      entity.ComposeGames(catalogs, components),
-		byID:       byID,
-		catalogs:   catalogs,
+		components:  components,
+		games:       entity.ComposeGames(catalogs, components),
+		byID:        byID,
+		catalogs:    catalogs,
+		profiles:    profiles,
+		profileByID: profileByID,
 	}, nil
 }
 
@@ -333,6 +360,12 @@ func parseCatalog(contents []byte, source string, kind entity.CatalogSourceKind)
 	}
 
 	slog.Debug("catalog document parsed", "source", source, "kind", kind, "count", len(components))
+
+	profiles, err := parseProfiles(file.Profiles, source)
+	if err != nil {
+		return entity.Catalog{}, err
+	}
+
 	return entity.Catalog{
 		ID:          file.Catalog.ID,
 		Name:        file.Catalog.Name,
@@ -342,6 +375,7 @@ func parseCatalog(contents []byte, source string, kind entity.CatalogSourceKind)
 		SourceKind:  kind,
 		Games:       games,
 		Components:  components,
+		Profiles:    profiles,
 	}, nil
 }
 
@@ -360,6 +394,32 @@ func parseGames(entries []gameEntry, source string) ([]entity.Game, error) {
 		seen[e.ID] = true
 		out = append(out, entity.Game{ID: e.ID, Name: e.Name, Dir: e.Dir})
 	}
+	return out, nil
+}
+
+// parseProfiles parses and validates a catalog-level profiles block. Profile
+// ids follow the catalog namespace charset, must be unique per document and
+// every profile must declare at least one component requirement. Component
+// references are not resolved here — unknown ids surface during resolution.
+// Every schema or declarative error is wrapped with entity.ErrInvalidCatalog.
+func parseProfiles(entries []profileEntry, source string) ([]entity.Profile, error) {
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	out := make(entity.Profiles, 0, len(entries))
+	for _, e := range entries {
+		switch {
+		case strings.TrimSpace(e.ID) == "":
+			return nil, fmt.Errorf("%w: catalog %q contains a profile without an id", entity.ErrInvalidCatalog, source)
+		case !catalogIDPattern.MatchString(e.ID):
+			return nil, fmt.Errorf("%w: profile declares invalid id %q (use lowercase letters, digits, '_' or '-')", entity.ErrInvalidCatalog, e.ID)
+		}
+		out = append(out, entity.Profile{ID: e.ID, Name: e.Name, Description: e.Description, Requirements: e.Components})
+	}
+	if err := out.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: catalog %q: %v", entity.ErrInvalidCatalog, source, err)
+	}
+	slog.Debug("catalog profiles parsed", "source", source, "count", len(out))
 	return out, nil
 }
 
@@ -384,4 +444,15 @@ func (c *catalog) Catalogs() []entity.Catalog {
 	out := make([]entity.Catalog, len(c.catalogs))
 	copy(out, c.catalogs)
 	return out
+}
+
+func (c *catalog) Profiles() []entity.Profile {
+	out := make([]entity.Profile, len(c.profiles))
+	copy(out, c.profiles)
+	return out
+}
+
+func (c *catalog) FindProfile(id string) (entity.Profile, bool) {
+	p, ok := c.profileByID[id]
+	return p, ok
 }

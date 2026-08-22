@@ -11,6 +11,7 @@ type fakeCatalog struct {
 	components []entity.Component
 	games      []entity.Game
 	catalogs   []entity.Catalog
+	profiles   []entity.Profile
 }
 
 func (f *fakeCatalog) List() []entity.Component { return f.components }
@@ -24,6 +25,15 @@ func (f *fakeCatalog) FindByID(id string) (entity.Component, bool) {
 	return entity.Component{}, false
 }
 func (f *fakeCatalog) Catalogs() []entity.Catalog { return f.catalogs }
+func (f *fakeCatalog) Profiles() []entity.Profile { return f.profiles }
+func (f *fakeCatalog) FindProfile(id string) (entity.Profile, bool) {
+	for _, p := range f.profiles {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return entity.Profile{}, false
+}
 
 func testComponents() []entity.Component {
 	return []entity.Component{

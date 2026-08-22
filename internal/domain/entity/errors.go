@@ -37,6 +37,12 @@ var (
 	// the merged version constraints (or a pinned version conflicts with them,
 	// or the constraint system admits no consistent assignment).
 	ErrUnsatisfiable = errors.New("no version satisfies the version constraints")
+	// ErrUnknownProfile is returned when a manifest (or another selection)
+	// references a profile id that the effective catalog does not define.
+	ErrUnknownProfile = errors.New("unknown profile")
+	// ErrUnknownGame is returned when a request carries a game id that is not
+	// declared by the effective catalog's games registry.
+	ErrUnknownGame = errors.New("unknown game")
 
 	// Catalog loading and composition failures.
 	//
@@ -55,6 +61,9 @@ var (
 	// ErrDuplicateComponentID is returned when two components resolve to the
 	// same effective (possibly qualified) component id.
 	ErrDuplicateComponentID = errors.New("duplicate component id")
+	// ErrDuplicateProfileID is returned when two catalogs declare profiles
+	// that resolve to the same effective (possibly qualified) profile id.
+	ErrDuplicateProfileID = errors.New("duplicate profile id")
 	// ErrUnsupportedCatalogScheme is returned when a catalog source uses a
 	// scheme other than HTTPS (or a local file path).
 	ErrUnsupportedCatalogScheme = errors.New("unsupported catalog source scheme")
@@ -64,4 +73,11 @@ var (
 	// ErrRemoteCatalogTooLarge is returned when a remote catalog exceeds the
 	// configured size limit.
 	ErrRemoteCatalogTooLarge = errors.New("remote catalog exceeds size limit")
+
+	// Manifest failures.
+	//
+	// ErrInvalidManifest marks a manifest document that failed schema or
+	// declarative validation; it is deliberately distinct from IO failures so
+	// callers can tell a bad document from an unreadable file.
+	ErrInvalidManifest = errors.New("invalid manifest")
 )

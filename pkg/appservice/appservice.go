@@ -370,7 +370,7 @@ func validateRequirements(rs []ResolveRequirement) ([]entity.VersionRequirement,
 		if id == "" {
 			return nil, fmt.Errorf("requirement #%d has an empty component id", i)
 		}
-		out = append(out, entity.VersionRequirement{ID: id, Version: r.Version})
+		out = append(out, entity.VersionRequirement{ID: id, Version: r.Version, Constraint: r.Constraint, Source: r.Source})
 	}
 	if len(out) == 0 {
 		return nil, ErrNoComponents

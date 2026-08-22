@@ -94,11 +94,14 @@ func TestComposeProfilesSecondaryQualification(t *testing.T) {
 }
 
 func TestComposeProfilesDuplicateIDs(t *testing.T) {
+	// A primary catalog keeps its profile ids verbatim, so a primary profile
+	// named "ext:full" collides with a secondary catalog "ext" declaring the
+	// local id "full" (composed to "ext:full").
 	catalogs := []Catalog{
-		{Profiles: []Profile{{ID: "full", Requirements: []ComponentRequirement{{ID: "a"}}}}},
+		{Profiles: []Profile{{ID: "ext:full", Requirements: []ComponentRequirement{{ID: "a"}}}}},
 		{
 			ID:       "ext",
-			Profiles: []Profile{{ID: "ext:full", Requirements: []ComponentRequirement{{ID: "b"}}}},
+			Profiles: []Profile{{ID: "full", Requirements: []ComponentRequirement{{ID: "b"}}}},
 		},
 	}
 	_, err := ComposeProfiles(catalogs)

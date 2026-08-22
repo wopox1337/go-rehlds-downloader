@@ -39,7 +39,7 @@ func run() int {
 	// CLI mode: any argument or flag → cobra parses and executes it.
 	root := cli.NewRootCommand(func(cmd *cobra.Command, _ []string) int {
 		return runCLI(ctx, cancel, cmd)
-	})
+	}, config.NewManifestLoader())
 	root.SetArgs(args)
 
 	if err := root.Execute(); err != nil {

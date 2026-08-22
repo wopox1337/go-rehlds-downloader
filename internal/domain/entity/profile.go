@@ -41,12 +41,18 @@ func (r ComponentRequirement) Validate() error {
 	return nil
 }
 
-// UnmarshalYAML decodes both accepted YAML shapes of a component requirement:
-// a plain scalar names the component ("- rehlds"), a mapping carries the id
-// plus an optional exact version or constraint reference.
+// UnmarshalYAML decodes all accepted YAML shapes of a component requirement:
+// a plain scalar names the component ("- rehlds") with the same `id@version`
+// pin convention as CLI --component entries ("- regamedll@5.26.2.712"), a
+// mapping carries the id plus an optional exact version or constraint
+// reference.
 func (r *ComponentRequirement) UnmarshalYAML(value *yaml.Node) error {
 	if value.Kind == yaml.ScalarNode {
-		r.ID = strings.TrimSpace(value.Value)
+		id, version, err := parseRequirementScalar(value.Value)
+		if err != nil {
+			return err
+		}
+		r.ID, r.Version = id, version
 		return nil
 	}
 	type raw ComponentRequirement
@@ -56,6 +62,23 @@ func (r *ComponentRequirement) UnmarshalYAML(value *yaml.Node) error {
 	}
 	*r = ComponentRequirement(out)
 	return nil
+}
+
+// parseRequirementScalar splits an "id@version" requirement scalar into its
+// parts. The separator is the last "@" so ids may not contain it, while
+// versions keep their full form.
+func parseRequirementScalar(raw string) (string, string, error) {
+	s := strings.TrimSpace(raw)
+	at := strings.LastIndex(s, "@")
+	if at < 0 {
+		return s, "", nil
+	}
+	id := strings.TrimSpace(s[:at])
+	version := strings.TrimSpace(s[at+1:])
+	if id == "" || version == "" {
+		return "", "", fmt.Errorf("invalid component requirement %q: expected \"id\" or \"id@version\"", raw)
+	}
+	return id, version, nil
 }
 
 // Profile is a reusable, catalog-defined desired stack: a named list of

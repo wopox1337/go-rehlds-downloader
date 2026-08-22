@@ -14,6 +14,7 @@ import (
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/app"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/command/download"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/listcomponents"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/resolve"
@@ -22,7 +23,9 @@ import (
 // NewRootCommand builds the CLI root command. The runner callback receives the
 // fully parsed command and returns a process exit code; it is supplied by the
 // composition root so presentation stays free of infrastructure imports.
-func NewRootCommand(run func(cmd *cobra.Command, args []string) int) *cobra.Command {
+// manifests optionally wires the manifest loader used by the manifest
+// subcommands; without it they are not registered.
+func NewRootCommand(run func(cmd *cobra.Command, args []string) int, manifests ...port.ManifestLoader) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "go-rehlds-downloader",
 		Short:   "ReHLDS Downloader",
@@ -91,6 +94,11 @@ Environment:
 	})
 	cmd.SetVersionTemplate(renderVersion(cmd.Name(), Version))
 
+	var manifestCmd *cobra.Command
+	if len(manifests) > 0 && manifests[0] != nil {
+		manifestCmd = newManifestCommand(manifests[0])
+	}
+
 	cmd.AddCommand(
 		&cobra.Command{
 			Use:   "version",
@@ -101,6 +109,9 @@ Environment:
 			},
 		},
 	)
+	if manifestCmd != nil {
+		cmd.AddCommand(manifestCmd)
+	}
 
 	return cmd
 }

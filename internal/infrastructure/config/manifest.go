@@ -41,7 +41,7 @@ func LoadManifest(path string) (entity.Manifest, error) {
 	if err != nil {
 		return entity.Manifest{}, fmt.Errorf("%s: %w", path, err)
 	}
-	slog.Info("environment manifest loaded",
+	slog.Debug("environment manifest loaded",
 		"path", path,
 		"schema_version", m.SchemaVersion,
 		"game", m.Game,

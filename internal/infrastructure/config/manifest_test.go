@@ -38,13 +38,19 @@ components:
 }
 
 func TestParseManifestMinimal(t *testing.T) {
-	m, err := ParseManifest([]byte("schema_version: 1\ncomponents:\n  - rehlds\n"))
+	m, err := ParseManifest([]byte("schema_version: 1\ncomponents:\n  - rehlds\n  - regamedll@5.26.2.712\n"))
 	if err != nil {
 		t.Fatalf("ParseManifest: %v", err)
 	}
 	target := m.Target()
 	if target.Game.ID != "" || target.Platform != "" {
 		t.Errorf("target = %+v, want no constraints", target)
+	}
+	if len(m.Components) != 2 {
+		t.Fatalf("components = %d, want 2", len(m.Components))
+	}
+	if m.Components[1].ID != "regamedll" || m.Components[1].Version != "5.26.2.712" {
+		t.Errorf("pinned scalar = %+v, want id/version split", m.Components[1])
 	}
 }
 

@@ -37,6 +37,9 @@ var (
 	// the merged version constraints (or a pinned version conflicts with them,
 	// or the constraint system admits no consistent assignment).
 	ErrUnsatisfiable = errors.New("no version satisfies the version constraints")
+	// ErrUnknownProfile is returned when a manifest (or another selection)
+	// references a profile id that the effective catalog does not define.
+	ErrUnknownProfile = errors.New("unknown profile")
 
 	// Catalog loading and composition failures.
 	//

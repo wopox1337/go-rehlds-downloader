@@ -109,6 +109,23 @@ func (p Profile) DisplayName() string {
 	return p.ID
 }
 
+// VersionRequirements converts the profile's declarative requirements into
+// resolver requirements. Each entry carries a "profile:<id>" provenance label
+// so resolution diagnostics can tell profile-sourced constraints apart from
+// explicit ones. The conversion is pure: it resolves and evaluates nothing.
+func (p Profile) VersionRequirements() []VersionRequirement {
+	reqs := make([]VersionRequirement, 0, len(p.Requirements))
+	for _, r := range p.Requirements {
+		reqs = append(reqs, VersionRequirement{
+			ID:         r.ID,
+			Version:    r.Version,
+			Constraint: r.Constraint,
+			Source:     "profile:" + p.ID,
+		})
+	}
+	return reqs
+}
+
 // Validate returns an actionable error when the profile is malformed: an empty
 // id, no component requirements at all, or invalid/duplicate requirements.
 // Component references are not resolved here — unknown ids surface during

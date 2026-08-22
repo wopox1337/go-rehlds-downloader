@@ -108,3 +108,75 @@ func (m Manifest) Validate() error {
 func (m Manifest) Target() Target {
 	return Target{Game: Game{ID: strings.TrimSpace(m.Game)}, Platform: m.Platform}
 }
+
+// ExplicitRequirements converts the manifest's explicit component list into
+// resolver requirements carrying a "manifest" provenance label. The profile
+// reference is deliberately not consulted here — use EffectiveRequirements
+// for the merged view.
+func (m Manifest) ExplicitRequirements() []VersionRequirement {
+	reqs := make([]VersionRequirement, 0, len(m.Components))
+	for _, r := range m.Components {
+		reqs = append(reqs, VersionRequirement{
+			ID:         r.ID,
+			Version:    r.Version,
+			Constraint: r.Constraint,
+			Source:     "manifest",
+		})
+	}
+	return reqs
+}
+
+// EffectiveRequirements merges the referenced profile's requirements with the
+// manifest's explicit ones according to the documented precedence rules:
+// explicit requirements win per component id (replacing the profile entry in
+// place), profile-only entries keep their declaration order and explicit-only
+// entries are appended after them. lookup resolves the manifest's profile id;
+// an unknown profile id fails with ErrUnknownProfile. The result is the single
+// requirement input to the resolver — no second resolution path exists.
+func (m Manifest) EffectiveRequirements(lookup func(id string) (Profile, bool)) ([]VersionRequirement, error) {
+	explicit := m.ExplicitRequirements()
+	if m.Profile == "" {
+		return explicit, nil
+	}
+	p, ok := lookup(strings.TrimSpace(m.Profile))
+	if !ok || p.ID == "" {
+		return nil, fmt.Errorf("%w: %q", ErrUnknownProfile, m.Profile)
+	}
+	return MergeVersionRequirements(p.VersionRequirements(), explicit), nil
+}
+
+// MergeVersionRequirements merges two ordered requirement lists into one.
+// Entries from override replace same-id entries of primary in place; primary
+// keeps its order, remaining override-only entries keep their relative order
+// at the end. Neither list may itself contain duplicate ids — callers validate
+// that before merging (profiles and manifests reject duplicates at load time).
+// Conflicting pins/constraints are NOT errors here: they surface as typed
+// resolver errors during resolution.
+func MergeVersionRequirements(primary, override []VersionRequirement) []VersionRequirement {
+	if len(primary) == 0 {
+		return append([]VersionRequirement(nil), override...)
+	}
+	if len(override) == 0 {
+		return append([]VersionRequirement(nil), primary...)
+	}
+	overrideByID := make(map[string]VersionRequirement, len(override))
+	for _, r := range override {
+		overrideByID[r.ID] = r
+	}
+	merged := make([]VersionRequirement, 0, len(primary)+len(override))
+	replaced := make(map[string]bool, len(override))
+	for _, r := range primary {
+		if o, ok := overrideByID[r.ID]; ok {
+			merged = append(merged, o)
+			replaced[r.ID] = true
+			continue
+		}
+		merged = append(merged, r)
+	}
+	for _, o := range override {
+		if !replaced[o.ID] {
+			merged = append(merged, o)
+		}
+	}
+	return merged
+}

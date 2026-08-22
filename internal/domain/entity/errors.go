@@ -40,6 +40,9 @@ var (
 	// ErrUnknownProfile is returned when a manifest (or another selection)
 	// references a profile id that the effective catalog does not define.
 	ErrUnknownProfile = errors.New("unknown profile")
+	// ErrUnknownGame is returned when a request carries a game id that is not
+	// declared by the effective catalog's games registry.
+	ErrUnknownGame = errors.New("unknown game")
 
 	// Catalog loading and composition failures.
 	//

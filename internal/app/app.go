@@ -15,6 +15,7 @@ import (
 	installer "github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/installer"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/source"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/command/download"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/desire"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getplan"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getrelease"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/listcomponents"
@@ -51,6 +52,9 @@ type Application struct {
 	Plan       *getplan.Handler
 	Resolve    *resolve.Handler
 	Download   *download.Handler
+	// Desire derives the application-level desired-state request from a
+	// validated manifest (merged requirements + target) without side effects.
+	Desire *desire.Handler
 	// Manifests loads and validates declarative environment manifests so
 	// presentation layers and future manifest-driven use cases share one
 	// loader implementation.
@@ -115,6 +119,7 @@ func New(opts Options) (*Application, error) {
 		Plan:       getPlanHandler,
 		Resolve:    resolveHandler,
 		Download:   downloadHandler,
+		Desire:     desire.NewHandler(catalog),
 		Manifests:  config.NewManifestLoader(),
 	}, nil
 }

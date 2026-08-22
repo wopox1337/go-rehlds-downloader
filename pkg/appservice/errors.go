@@ -57,6 +57,7 @@ var (
 	ErrInvalidTargetOS = errors.New("invalid target OS")
 	// ErrUnknownGame is returned when a request carries a game id that is not
 	// present in the catalog's games registry. Use ListGames to discover the
-	// known ids.
-	ErrUnknownGame = errors.New("unknown game")
+	// known ids. It aliases the domain sentinel so classification works
+	// across layers.
+	ErrUnknownGame = entity.ErrUnknownGame
 )

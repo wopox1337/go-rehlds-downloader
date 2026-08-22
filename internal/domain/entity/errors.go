@@ -64,4 +64,11 @@ var (
 	// ErrRemoteCatalogTooLarge is returned when a remote catalog exceeds the
 	// configured size limit.
 	ErrRemoteCatalogTooLarge = errors.New("remote catalog exceeds size limit")
+
+	// Manifest failures.
+	//
+	// ErrInvalidManifest marks a manifest document that failed schema or
+	// declarative validation; it is deliberately distinct from IO failures so
+	// callers can tell a bad document from an unreadable file.
+	ErrInvalidManifest = errors.New("invalid manifest")
 )

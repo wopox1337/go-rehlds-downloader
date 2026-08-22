@@ -51,6 +51,10 @@ type Application struct {
 	Plan       *getplan.Handler
 	Resolve    *resolve.Handler
 	Download   *download.Handler
+	// Manifests loads and validates declarative environment manifests so
+	// presentation layers and future manifest-driven use cases share one
+	// loader implementation.
+	Manifests port.ManifestLoader
 }
 
 // New builds the application dependency graph.
@@ -111,5 +115,6 @@ func New(opts Options) (*Application, error) {
 		Plan:       getPlanHandler,
 		Resolve:    resolveHandler,
 		Download:   downloadHandler,
+		Manifests:  config.NewManifestLoader(),
 	}, nil
 }

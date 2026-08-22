@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // ComponentRequirement is one component requirement of a profile: the required
@@ -36,6 +38,23 @@ func (r ComponentRequirement) Validate() error {
 	if r.Version != "" && r.Constraint != "" {
 		return fmt.Errorf("component %q declares both an exact version %q and a constraint %q; use version for a pin or constraint for a range, not both", r.ID, r.Version, r.Constraint)
 	}
+	return nil
+}
+
+// UnmarshalYAML decodes both accepted YAML shapes of a component requirement:
+// a plain scalar names the component ("- rehlds"), a mapping carries the id
+// plus an optional exact version or constraint reference.
+func (r *ComponentRequirement) UnmarshalYAML(value *yaml.Node) error {
+	if value.Kind == yaml.ScalarNode {
+		r.ID = strings.TrimSpace(value.Value)
+		return nil
+	}
+	type raw ComponentRequirement
+	var out raw
+	if err := value.Decode(&out); err != nil {
+		return err
+	}
+	*r = ComponentRequirement(out)
 	return nil
 }
 

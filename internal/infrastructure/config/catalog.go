@@ -102,36 +102,14 @@ type dependencyEntry struct {
 }
 
 // profileEntry is the catalog-level representation of one reusable profile.
+// Component requirements decode through entity.ComponentRequirement, which
+// accepts both the scalar shorthand ("- rehlds") and the explicit mapping
+// form ("- id: rehlds\n  constraint: ^2.0.0").
 type profileEntry struct {
-	ID          string                  `json:"id" yaml:"id"`
-	Name        string                  `json:"name,omitempty" yaml:"name,omitempty"`
-	Description string                  `json:"description,omitempty" yaml:"description,omitempty"`
-	Components  []profileComponentEntry `json:"components" yaml:"components"`
-}
-
-// profileComponentEntry is one component requirement inside a profile. It
-// accepts both the scalar shorthand ("- rehlds") and the explicit mapping form
-// ("- id: rehlds\n  constraint: ^2.0.0").
-type profileComponentEntry struct {
-	ID         string
-	Version    string
-	Constraint string
-}
-
-// UnmarshalYAML decodes both accepted shapes: a plain scalar names the
-// component, a mapping carries id plus optional version/constraint.
-func (e *profileComponentEntry) UnmarshalYAML(value *yaml.Node) error {
-	if value.Kind == yaml.ScalarNode {
-		e.ID = strings.TrimSpace(value.Value)
-		return nil
-	}
-	type raw profileComponentEntry
-	var r raw
-	if err := value.Decode(&r); err != nil {
-		return err
-	}
-	*e = profileComponentEntry(r)
-	return nil
+	ID          string                        `json:"id" yaml:"id"`
+	Name        string                        `json:"name,omitempty" yaml:"name,omitempty"`
+	Description string                        `json:"description,omitempty" yaml:"description,omitempty"`
+	Components  []entity.ComponentRequirement `json:"components" yaml:"components"`
 }
 
 // legacyMapping mirrors the superseded install_mappings entry shape.
@@ -421,13 +399,7 @@ func parseProfiles(entries []profileEntry, source string) ([]entity.Profile, err
 		case !catalogIDPattern.MatchString(e.ID):
 			return nil, fmt.Errorf("%w: profile declares invalid id %q (use lowercase letters, digits, '_' or '-')", entity.ErrInvalidCatalog, e.ID)
 		}
-
-		reqs := make([]entity.ComponentRequirement, 0, len(e.Components))
-		for _, c := range e.Components {
-			reqs = append(reqs, entity.ComponentRequirement{ID: c.ID, Version: c.Version, Constraint: c.Constraint})
-		}
-		p := entity.Profile{ID: e.ID, Name: e.Name, Description: e.Description, Requirements: reqs}
-		out = append(out, p)
+		out = append(out, entity.Profile{ID: e.ID, Name: e.Name, Description: e.Description, Requirements: e.Components})
 	}
 	if err := out.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: catalog %q: %v", entity.ErrInvalidCatalog, source, err)

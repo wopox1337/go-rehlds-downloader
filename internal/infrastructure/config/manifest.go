@@ -29,6 +29,11 @@ func (ManifestLoader) LoadManifest(path string) (entity.Manifest, error) {
 	return LoadManifest(path)
 }
 
+// ParseManifest decodes an in-memory manifest document.
+func (ManifestLoader) ParseManifest(contents []byte) (entity.Manifest, error) {
+	return ParseManifest(contents)
+}
+
 // LoadManifest reads the manifest document at path and returns it validated.
 // See ParseManifest for the document-level failure semantics.
 func LoadManifest(path string) (entity.Manifest, error) {

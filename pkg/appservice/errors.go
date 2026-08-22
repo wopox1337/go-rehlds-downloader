@@ -43,8 +43,19 @@ var (
 	ErrMissingCatalogID         = entity.ErrMissingCatalogID
 	ErrDuplicateCatalogID       = entity.ErrDuplicateCatalogID
 	ErrDuplicateComponentID     = entity.ErrDuplicateComponentID
+	ErrDuplicateProfileID       = entity.ErrDuplicateProfileID
 	ErrNoCatalogs               = entity.ErrNoCatalogs
 	ErrRemoteCatalogTooLarge    = entity.ErrRemoteCatalogTooLarge
+)
+
+// Manifest and profile sentinels produced by manifest-derived requests.
+var (
+	// ErrInvalidManifest marks a manifest document that failed schema or
+	// declarative validation (as opposed to an unreadable file).
+	ErrInvalidManifest = entity.ErrInvalidManifest
+	// ErrUnknownProfile is returned when a request references a profile id
+	// the effective catalog does not define.
+	ErrUnknownProfile = entity.ErrUnknownProfile
 )
 
 // Facade-level sentinels produced by service request validation.

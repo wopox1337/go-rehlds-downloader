@@ -23,6 +23,10 @@ func (f fakeManifestLoader) LoadManifest(string) (entity.Manifest, error) {
 	return f.m, f.err
 }
 
+func (f fakeManifestLoader) ParseManifest([]byte) (entity.Manifest, error) {
+	return f.m, f.err
+}
+
 func runManifestValidate(t *testing.T, loader port.ManifestLoader, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer

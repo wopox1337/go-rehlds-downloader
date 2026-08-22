@@ -51,7 +51,7 @@ func TestManifestValidate(t *testing.T) {
 		{
 			name:    "zero schema version",
 			mutate:  func(m *Manifest) { m.SchemaVersion = 0 },
-			wantErr: "unsupported manifest schema_version 0",
+			wantErr: `missing schema_version; add "schema_version: 1"`,
 		},
 		{
 			name:    "unknown platform",

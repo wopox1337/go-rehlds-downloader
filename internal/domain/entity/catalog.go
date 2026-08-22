@@ -156,8 +156,16 @@ func ComposeProfiles(catalogs []Catalog) ([]Profile, error) {
 			if i > 0 {
 				p.ID = cat.ID + ":" + p.ID
 				for j, req := range p.Requirements {
-					if local[req.ID] {
-						p.Requirements[j].ID = cat.ID + ":" + req.ID
+					// Requirement references may carry a scalar pin suffix
+					// ("id@version"); qualify the id part only and keep the
+					// pin intact.
+					id, pin := splitRequirementRef(req.ID)
+					if !local[id] {
+						continue
+					}
+					p.Requirements[j].ID = cat.ID + ":" + id
+					if req.Version == "" && pin != "" {
+						p.Requirements[j].Version = pin
 					}
 				}
 			}
@@ -172,4 +180,14 @@ func ComposeProfiles(catalogs []Catalog) ([]Profile, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// splitRequirementRef separates an "id@version" requirement reference into its
+// id part and its exact-pin part ("" when no pin is present).
+func splitRequirementRef(ref string) (string, string) {
+	at := strings.LastIndex(ref, "@")
+	if at < 0 {
+		return ref, ""
+	}
+	return ref[:at], ref[at+1:]
 }

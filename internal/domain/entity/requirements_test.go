@@ -87,6 +87,62 @@ func TestMergeVersionRequirements(t *testing.T) {
 	}
 }
 
+// TestMergePrecedenceContract pins the explicit-over-profile contract for
+// every version/constraint combination (#43 builds on top of this): the
+// explicit entry REPLACES the profile entry wholesale — it never merges with,
+// narrows or inherits the profile's contribution.
+func TestMergePrecedenceContract(t *testing.T) {
+	tests := []struct {
+		name     string
+		profile  ComponentRequirement
+		explicit ComponentRequirement
+		want     VersionRequirement
+	}{
+		{
+			name:     "profile pin + explicit constraint",
+			profile:  ComponentRequirement{ID: "mod", Version: "1.0.0"},
+			explicit: ComponentRequirement{ID: "mod", Constraint: "^2.0.0"},
+			want:     VersionRequirement{ID: "mod", Constraint: "^2.0.0"},
+		},
+		{
+			name:     "profile constraint + explicit pin",
+			profile:  ComponentRequirement{ID: "mod", Constraint: "^1.0.0"},
+			explicit: ComponentRequirement{ID: "mod", Version: "2.5.0"},
+			want:     VersionRequirement{ID: "mod", Version: "2.5.0"},
+		},
+		{
+			name:     "constraint + constraint",
+			profile:  ComponentRequirement{ID: "mod", Constraint: "^1.0.0"},
+			explicit: ComponentRequirement{ID: "mod", Constraint: "<3.0.0"},
+			want:     VersionRequirement{ID: "mod", Constraint: "<3.0.0"},
+		},
+		{
+			name:     "pin + pin",
+			profile:  ComponentRequirement{ID: "mod", Version: "1.0.0"},
+			explicit: ComponentRequirement{ID: "mod", Version: "2.5.0"},
+			want:     VersionRequirement{ID: "mod", Version: "2.5.0"},
+		},
+		{
+			name:     "bare explicit drops profile constraint",
+			profile:  ComponentRequirement{ID: "mod", Constraint: "^1.0.0"},
+			explicit: ComponentRequirement{ID: "mod"},
+			want:     VersionRequirement{ID: "mod"},
+		},
+	}
+	for _, tc := range tests {
+		p := Profile{ID: "p", Requirements: []ComponentRequirement{tc.profile}}
+		m := Manifest{SchemaVersion: ManifestSchemaVersion, Components: []ComponentRequirement{tc.explicit}}
+		got, err := m.EffectiveRequirements(func(string) (Profile, bool) { return p, true })
+		if err != nil {
+			t.Errorf("%s: EffectiveRequirements: %v", tc.name, err)
+			continue
+		}
+		if len(got) != 1 || got[0].ID != tc.want.ID || got[0].Version != tc.want.Version || got[0].Constraint != tc.want.Constraint {
+			t.Errorf("%s: merged = %+v, want %+v", tc.name, got[0], tc.want)
+		}
+	}
+}
+
 func TestManifestEffectiveRequirements(t *testing.T) {
 	catalog := map[string]Profile{
 		"minimal": {ID: "minimal", Requirements: []ComponentRequirement{{ID: "rehlds"}, {ID: "reapi"}}},
@@ -157,7 +213,7 @@ func TestManifestEffectiveRequirements(t *testing.T) {
 func TestResolveDirectRequirementConstraint(t *testing.T) {
 	components := []Component{
 		{
-			ID:   "app",
+			ID: "app",
 			Versions: []ComponentVersion{
 				{Version: "1.0.0"},
 				{Version: "1.4.0"},
@@ -206,7 +262,7 @@ func TestResolveDirectRequirementConstraint(t *testing.T) {
 func TestResolveMergesProfileAndExplicitConstraints(t *testing.T) {
 	components := []Component{
 		{
-			ID:   "mod",
+			ID: "mod",
 			Versions: []ComponentVersion{
 				{Version: "1.0.0"},
 				{Version: "1.5.0"},

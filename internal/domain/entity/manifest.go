@@ -69,6 +69,9 @@ type Manifest struct {
 // manifest referencing a stale id fails with ErrUnknownGame/ErrUnknownProfile
 // context rather than as a file-format problem.
 func (m Manifest) Validate() error {
+	if m.SchemaVersion == 0 {
+		return fmt.Errorf("manifest is missing schema_version; add \"schema_version: %d\"", ManifestSchemaVersion)
+	}
 	if m.SchemaVersion != ManifestSchemaVersion {
 		return fmt.Errorf("unsupported manifest schema_version %d; this build supports %d", m.SchemaVersion, ManifestSchemaVersion)
 	}

@@ -147,3 +147,26 @@ func TestManifestValidateRequiresExactlyOnePath(t *testing.T) {
 		t.Error("two paths must not succeed")
 	}
 }
+
+// TestManifestValidateIsStructuralOnly pins the offline contract: validation
+// never resolves games, profiles, components or providers against a catalog
+// and never touches the network — resolution belongs to later workflow steps.
+// A structurally valid document referencing unknown ids passes with exit 0.
+func TestManifestValidateIsStructuralOnly(t *testing.T) {
+	doc := entity.Manifest{
+		SchemaVersion: entity.ManifestSchemaVersion,
+		Game:          "quake",         // not in any catalog
+		Profile:       "no_such_stack", // not in any catalog
+		Components: []entity.ComponentRequirement{
+			{ID: "totally_unknown_component"},
+			{ID: "another_one", Version: "9.9.9"},
+		},
+	}
+	code, out, errOut := runManifestValidate(t, fakeManifestLoader{m: doc}, "server.yaml")
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0 for structurally valid manifest (stderr: %s)", code, errOut)
+	}
+	if !strings.Contains(out, "server.yaml: valid") {
+		t.Errorf("output must report validity, got %q", out)
+	}
+}

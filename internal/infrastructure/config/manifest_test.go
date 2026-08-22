@@ -68,7 +68,7 @@ func TestParseManifestInvalid(t *testing.T) {
 		{
 			name:    "missing schema_version",
 			doc:     "components:\n  - rehlds\n",
-			wantErr: "unsupported manifest schema_version 0",
+			wantErr: `missing schema_version; add "schema_version: 1"`,
 		},
 		{
 			name:    "unsupported schema_version",

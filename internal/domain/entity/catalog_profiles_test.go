@@ -113,6 +113,82 @@ func TestComposeProfilesDuplicateIDs(t *testing.T) {
 	}
 }
 
+// TestComposeProfilesNamespaceCoexistence pins the namespace contract for the
+// review scenario: the same LOCAL profile id may exist in the primary catalog
+// (bare) and in a secondary catalog (qualified) without colliding, and local
+// references inside the secondary profile resolve against ITS OWN namespace.
+// Pins and constraints survive qualification unchanged.
+func TestComposeProfilesNamespaceCoexistence(t *testing.T) {
+	catalogs := []Catalog{
+		{
+			Components: []Component{{ID: "rehlds"}, {ID: "reapi"}},
+			Profiles: []Profile{{
+				ID:           "csdm",
+				Requirements: []ComponentRequirement{{ID: "rehlds"}, {ID: "reapi"}},
+			}},
+		},
+		{
+			ID:         "mods",
+			Components: []Component{{ID: "csdm"}, {ID: "csdm_epilepsy"}},
+			Profiles: []Profile{{
+				ID:   "csdm",
+				Name: "Deathmatch stack",
+				Requirements: []ComponentRequirement{
+					{ID: "csdm"},
+					{ID: "csdm_epilepsy@2.1.0"},
+					{ID: "rehlds"}, // primary component: foreign ref stays verbatim
+				},
+			}},
+		},
+	}
+
+	out, err := ComposeProfiles(catalogs)
+	if err != nil {
+		t.Fatalf("ComposeProfiles: %v", err)
+	}
+	if len(out) != 2 {
+		t.Fatalf("profiles = %d entries, want 2 (no collision): %+v", len(out), out)
+	}
+
+	byID := make(map[string]Profile, len(out))
+	for _, p := range out {
+		byID[p.ID] = p
+	}
+	primary, ok := byID["csdm"]
+	if !ok {
+		t.Fatalf("bare primary profile missing: %+v", byID)
+	}
+	for i, want := range []string{"rehlds", "reapi"} {
+		if got := primary.Requirements[i].ID; got != want {
+			t.Errorf("primary requirement #%d = %q, want bare %q", i, got, want)
+		}
+	}
+
+	secondary, ok := byID["mods:csdm"]
+	if !ok {
+		t.Fatalf("qualified secondary profile missing: %+v", byID)
+	}
+	if secondary.Name != "Deathmatch stack" {
+		t.Errorf("display metadata lost during composition")
+	}
+	wantReqs := []struct {
+		id      string
+		version string
+	}{
+		{"mods:csdm", ""},
+		{"mods:csdm_epilepsy", "2.1.0"},
+		{"rehlds", ""},
+	}
+	if len(secondary.Requirements) != len(wantReqs) {
+		t.Fatalf("secondary requirements = %+v", secondary.Requirements)
+	}
+	for i, w := range wantReqs {
+		got := secondary.Requirements[i]
+		if got.ID != w.id || got.Version != w.version {
+			t.Errorf("secondary requirement #%d = %+v, want %s@%s", i, got, w.id, w.version)
+		}
+	}
+}
 func TestComposeProfilesRejectsInvalidDeclarations(t *testing.T) {
 	catalogs := []Catalog{
 		{

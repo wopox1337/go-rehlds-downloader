@@ -32,8 +32,12 @@ type ComponentRequirement struct {
 // a constraint. Constraint syntax is deliberately not checked here — that is
 // the resolver's job.
 func (r ComponentRequirement) Validate() error {
-	if strings.TrimSpace(r.ID) == "" {
+	id := strings.TrimSpace(r.ID)
+	if id == "" {
 		return errors.New("requirement has an empty component id")
+	}
+	if strings.Contains(id, "@") {
+		return fmt.Errorf("requirement id %q must not contain \"@\"; use the \"id@version\" scalar form or the version field", r.ID)
 	}
 	if r.Version != "" && r.Constraint != "" {
 		return fmt.Errorf("component %q declares both an exact version %q and a constraint %q; use version for a pin or constraint for a range, not both", r.ID, r.Version, r.Constraint)

@@ -42,6 +42,7 @@ type componentsFile struct {
 	Catalog    catalogMeta      `json:"catalog,omitempty" yaml:"catalog,omitempty"`
 	Games      []gameEntry      `json:"games,omitempty" yaml:"games,omitempty"`
 	Components []componentEntry `json:"components" yaml:"components"`
+	Profiles   []profileEntry   `json:"profiles,omitempty" yaml:"profiles,omitempty"`
 }
 
 // gameEntry is the catalog-level games registry entry: declarative metadata
@@ -98,6 +99,39 @@ type dependencyEntry struct {
 	ID         string `json:"id" yaml:"id"`
 	Constraint string `json:"constraint,omitempty" yaml:"constraint,omitempty"`
 	Optional   bool   `json:"optional,omitempty" yaml:"optional,omitempty"`
+}
+
+// profileEntry is the catalog-level representation of one reusable profile.
+type profileEntry struct {
+	ID          string                  `json:"id" yaml:"id"`
+	Name        string                  `json:"name,omitempty" yaml:"name,omitempty"`
+	Description string                  `json:"description,omitempty" yaml:"description,omitempty"`
+	Components  []profileComponentEntry `json:"components" yaml:"components"`
+}
+
+// profileComponentEntry is one component requirement inside a profile. It
+// accepts both the scalar shorthand ("- rehlds") and the explicit mapping form
+// ("- id: rehlds\n  constraint: ^2.0.0").
+type profileComponentEntry struct {
+	ID         string
+	Version    string
+	Constraint string
+}
+
+// UnmarshalYAML decodes both accepted shapes: a plain scalar names the
+// component, a mapping carries id plus optional version/constraint.
+func (e *profileComponentEntry) UnmarshalYAML(value *yaml.Node) error {
+	if value.Kind == yaml.ScalarNode {
+		e.ID = strings.TrimSpace(value.Value)
+		return nil
+	}
+	type raw profileComponentEntry
+	var r raw
+	if err := value.Decode(&r); err != nil {
+		return err
+	}
+	*e = profileComponentEntry(r)
+	return nil
 }
 
 // legacyMapping mirrors the superseded install_mappings entry shape.
@@ -333,6 +367,12 @@ func parseCatalog(contents []byte, source string, kind entity.CatalogSourceKind)
 	}
 
 	slog.Debug("catalog document parsed", "source", source, "kind", kind, "count", len(components))
+
+	profiles, err := parseProfiles(file.Profiles, source)
+	if err != nil {
+		return entity.Catalog{}, err
+	}
+
 	return entity.Catalog{
 		ID:          file.Catalog.ID,
 		Name:        file.Catalog.Name,
@@ -342,6 +382,7 @@ func parseCatalog(contents []byte, source string, kind entity.CatalogSourceKind)
 		SourceKind:  kind,
 		Games:       games,
 		Components:  components,
+		Profiles:    profiles,
 	}, nil
 }
 
@@ -360,6 +401,38 @@ func parseGames(entries []gameEntry, source string) ([]entity.Game, error) {
 		seen[e.ID] = true
 		out = append(out, entity.Game{ID: e.ID, Name: e.Name, Dir: e.Dir})
 	}
+	return out, nil
+}
+
+// parseProfiles parses and validates a catalog-level profiles block. Profile
+// ids follow the catalog namespace charset, must be unique per document and
+// every profile must declare at least one component requirement. Component
+// references are not resolved here — unknown ids surface during resolution.
+// Every schema or declarative error is wrapped with entity.ErrInvalidCatalog.
+func parseProfiles(entries []profileEntry, source string) ([]entity.Profile, error) {
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	out := make(entity.Profiles, 0, len(entries))
+	for _, e := range entries {
+		switch {
+		case strings.TrimSpace(e.ID) == "":
+			return nil, fmt.Errorf("%w: catalog %q contains a profile without an id", entity.ErrInvalidCatalog, source)
+		case !catalogIDPattern.MatchString(e.ID):
+			return nil, fmt.Errorf("%w: profile declares invalid id %q (use lowercase letters, digits, '_' or '-')", entity.ErrInvalidCatalog, e.ID)
+		}
+
+		reqs := make([]entity.ProfileRequirement, 0, len(e.Components))
+		for _, c := range e.Components {
+			reqs = append(reqs, entity.ProfileRequirement{ID: c.ID, Version: c.Version, Constraint: c.Constraint})
+		}
+		p := entity.Profile{ID: e.ID, Name: e.Name, Description: e.Description, Requirements: reqs}
+		out = append(out, p)
+	}
+	if err := out.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: catalog %q: %v", entity.ErrInvalidCatalog, source, err)
+	}
+	slog.Debug("catalog profiles parsed", "source", source, "count", len(out))
 	return out, nil
 }
 

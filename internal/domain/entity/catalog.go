@@ -49,6 +49,11 @@ type Catalog struct {
 	Games []Game
 	// Components are the catalog entries in declaration order.
 	Components []Component
+	// Profiles are the reusable desired stacks this catalog declares, in
+	// declaration order. Profiles reference components by id and never
+	// duplicate component definitions; composition rules for profiles across
+	// multiple catalogs follow the component rules (see ComposeCatalogs).
+	Profiles Profiles
 }
 
 // Describe returns a short origin label for logs and errors.

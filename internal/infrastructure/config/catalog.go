@@ -422,9 +422,9 @@ func parseProfiles(entries []profileEntry, source string) ([]entity.Profile, err
 			return nil, fmt.Errorf("%w: profile declares invalid id %q (use lowercase letters, digits, '_' or '-')", entity.ErrInvalidCatalog, e.ID)
 		}
 
-		reqs := make([]entity.ProfileRequirement, 0, len(e.Components))
+		reqs := make([]entity.ComponentRequirement, 0, len(e.Components))
 		for _, c := range e.Components {
-			reqs = append(reqs, entity.ProfileRequirement{ID: c.ID, Version: c.Version, Constraint: c.Constraint})
+			reqs = append(reqs, entity.ComponentRequirement{ID: c.ID, Version: c.Version, Constraint: c.Constraint})
 		}
 		p := entity.Profile{ID: e.ID, Name: e.Name, Description: e.Description, Requirements: reqs}
 		out = append(out, p)

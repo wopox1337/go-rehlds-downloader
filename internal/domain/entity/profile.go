@@ -6,12 +6,12 @@ import (
 	"strings"
 )
 
-// ProfileRequirement is one component requirement of a profile: the required
+// ComponentRequirement is one component requirement of a profile: the required
 // component id (bare or catalog-qualified) plus an optional exact version pin
 // or version constraint reference. Requirements are declarative desired state:
 // they never duplicate component definitions and are neither resolved nor
 // evaluated at load time — that is the job of the resolver layer built on top.
-type ProfileRequirement struct {
+type ComponentRequirement struct {
 	// ID is the effective component id to include (e.g. "rehlds" or
 	// "csdm:csdm_mod").
 	ID string `json:"id" yaml:"id"`
@@ -29,7 +29,7 @@ type ProfileRequirement struct {
 // empty component id or an ambiguous entry declaring both an exact version and
 // a constraint. Constraint syntax is deliberately not checked here — that is
 // the resolver's job.
-func (r ProfileRequirement) Validate() error {
+func (r ComponentRequirement) Validate() error {
 	if strings.TrimSpace(r.ID) == "" {
 		return errors.New("requirement has an empty component id")
 	}
@@ -56,7 +56,7 @@ type Profile struct {
 	// declaration order. Declaration order is preserved because it doubles as
 	// the presentation order for discovery UIs; installation order is derived
 	// from dependency resolution, not from this list.
-	Requirements []ProfileRequirement `json:"components" yaml:"components"`
+	Requirements []ComponentRequirement `json:"components" yaml:"components"`
 }
 
 // DisplayName returns the human-readable profile name, falling back to the id.

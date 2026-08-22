@@ -16,7 +16,7 @@ func TestProfileValidate(t *testing.T) {
 			profile: Profile{
 				ID:   "full",
 				Name: "Full stack",
-				Requirements: []ProfileRequirement{
+				Requirements: []ComponentRequirement{
 					{ID: "rehlds"},
 					{ID: "regamedll", Version: "5.28.0.756"},
 					{ID: "metamod_r", Constraint: "^2.0.0"},
@@ -25,12 +25,12 @@ func TestProfileValidate(t *testing.T) {
 		},
 		{
 			name:    "empty id",
-			profile: Profile{Requirements: []ProfileRequirement{{ID: "rehlds"}}},
+			profile: Profile{Requirements: []ComponentRequirement{{ID: "rehlds"}}},
 			wantErr: "profile without an id",
 		},
 		{
 			name:    "blank id",
-			profile: Profile{ID: "  ", Requirements: []ProfileRequirement{{ID: "rehlds"}}},
+			profile: Profile{ID: "  ", Requirements: []ComponentRequirement{{ID: "rehlds"}}},
 			wantErr: "profile without an id",
 		},
 		{
@@ -42,7 +42,7 @@ func TestProfileValidate(t *testing.T) {
 			name: "requirement without id",
 			profile: Profile{
 				ID:           "full",
-				Requirements: []ProfileRequirement{{Version: "1.0"}},
+				Requirements: []ComponentRequirement{{Version: "1.0"}},
 			},
 			wantErr: `profile "full" requirement #0: requirement has an empty component id`,
 		},
@@ -50,7 +50,7 @@ func TestProfileValidate(t *testing.T) {
 			name: "version and constraint together",
 			profile: Profile{
 				ID: "full",
-				Requirements: []ProfileRequirement{
+				Requirements: []ComponentRequirement{
 					{ID: "rehlds", Version: "3.14.0.857", Constraint: "^3.0.0"},
 				},
 			},
@@ -60,7 +60,7 @@ func TestProfileValidate(t *testing.T) {
 			name: "duplicate requirement",
 			profile: Profile{
 				ID: "full",
-				Requirements: []ProfileRequirement{
+				Requirements: []ComponentRequirement{
 					{ID: "rehlds"},
 					{ID: "reapi"},
 					{ID: "rehlds", Version: "3.13.0.788"},
@@ -102,8 +102,8 @@ func TestProfileDisplayName(t *testing.T) {
 
 func TestProfilesValidate(t *testing.T) {
 	valid := Profiles{
-		{ID: "minimal", Requirements: []ProfileRequirement{{ID: "rehlds"}}},
-		{ID: "full", Requirements: []ProfileRequirement{{ID: "rehlds"}, {ID: "amxmodx"}}},
+		{ID: "minimal", Requirements: []ComponentRequirement{{ID: "rehlds"}}},
+		{ID: "full", Requirements: []ComponentRequirement{{ID: "rehlds"}, {ID: "amxmodx"}}},
 	}
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("expected valid profiles, got error: %v", err)
@@ -115,8 +115,8 @@ func TestProfilesValidate(t *testing.T) {
 	}
 
 	dup := Profiles{
-		{ID: "full", Requirements: []ProfileRequirement{{ID: "rehlds"}}},
-		{ID: "full", Requirements: []ProfileRequirement{{ID: "reapi"}}},
+		{ID: "full", Requirements: []ComponentRequirement{{ID: "rehlds"}}},
+		{ID: "full", Requirements: []ComponentRequirement{{ID: "reapi"}}},
 	}
 	err = dup.Validate()
 	if err == nil {

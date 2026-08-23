@@ -193,6 +193,11 @@ func (s *Storage) skipDownloadIfAlreadyPresent(finalPath string, asset entity.As
 		}
 		return false, fmt.Errorf("stat existing asset %s: %w", finalPath, err)
 	}
+	if asset.Size <= 0 {
+		// Unknown expected size (e.g. direct HTTP sources): any non-empty
+		// local copy counts as cached since there is nothing to compare.
+		return info.Size() > 0, nil
+	}
 	if info.Size() == asset.Size {
 		return true, nil
 	}

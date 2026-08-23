@@ -77,6 +77,69 @@ func TestStorageSkipsAlreadyDownloadedFile(t *testing.T) {
 	}
 }
 
+func TestStorageSkipsUnknownSizeAssetAlreadyDownloaded(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "test.zip")
+	if err := os.WriteFile(path, []byte(testPayload), 0o644); err != nil {
+		t.Fatalf("write existing file: %v", err)
+	}
+
+	called := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called++
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	asset := testAsset(srv.URL)
+	asset.Size = 0 // direct sources expose no known size
+
+	storage := NewStorage(0)
+	savedPath, err := storage.DownloadAsset(context.Background(), dir, "test", asset, "test", nil)
+	if err != nil {
+		t.Fatalf("DownloadAsset: %v", err)
+	}
+	if savedPath != path {
+		t.Fatalf("expected savedPath %q, got %q", path, savedPath)
+	}
+	if called != 0 {
+		t.Fatalf("download request was made when non-empty file already existed")
+	}
+}
+
+func TestStorageReDownloadsEmptyFileWithUnknownSize(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "test.zip")
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		t.Fatalf("write empty file: %v", err)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "48")
+		_, _ = w.Write([]byte(testPayload))
+	}))
+	defer srv.Close()
+
+	asset := testAsset(srv.URL)
+	asset.Size = 0
+
+	storage := NewStorage(0)
+	savedPath, err := storage.DownloadAsset(context.Background(), dir, "test", asset, "test", nil)
+	if err != nil {
+		t.Fatalf("DownloadAsset: %v", err)
+	}
+	if savedPath != path {
+		t.Fatalf("expected savedPath %q, got %q", path, savedPath)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read downloaded file: %v", err)
+	}
+	if string(got) != testPayload {
+		t.Fatalf("empty local copy must be replaced by download, got %q", got)
+	}
+}
+
 func testAsset(baseURL string) entity.Asset {
 	return entity.Asset{
 		Name:               "test.zip",

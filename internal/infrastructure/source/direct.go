@@ -38,11 +38,11 @@ func (d *DirectClient) GetLatestRelease(ctx context.Context, component entity.Co
 		return entity.Release{}, fmt.Errorf("direct source is empty for %s", component.ID)
 	}
 
-	// perform a HEAD request to check availability (best-effort)
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, urlStr, nil)
-	if err == nil {
-		resp, err := d.httpClient.Do(req)
-		if err == nil && resp != nil {
+	// perform a HEAD request to check availability and learn the asset size (best-effort)
+	var size int64
+	if req, err := http.NewRequestWithContext(ctx, http.MethodHead, urlStr, nil); err == nil {
+		if resp, err := d.httpClient.Do(req); err == nil && resp != nil {
+			size = resp.ContentLength
 			resp.Body.Close()
 			if resp.StatusCode >= 400 {
 				slog.Warn("direct source returned non-2xx status", "component", component.ID, "status", resp.Status)
@@ -66,8 +66,10 @@ func (d *DirectClient) GetLatestRelease(ctx context.Context, component entity.Co
 	}
 	asset := entity.Asset{
 		Name:               name,
-		Size:               0,
 		BrowserDownloadURL: urlStr,
+	}
+	if size > 0 {
+		asset.Size = size
 	}
 	slog.Info("direct asset inferred", "component", component.ID, "asset_name", name, "url", urlStr)
 	return entity.Release{TagName: "direct", Assets: []entity.Asset{asset}}, nil

@@ -44,8 +44,10 @@ By default the tool knows about these 9 components (the list lives in
 | ReChecker       | rehlds/ReChecker    |
 | AMX Mod X       | amxmodx.org (direct downloads) |
 
-Only the **binary** zip archives (`*-bin-*.zip`) are downloaded; debug builds
-(`.7z`) and signatures (`.asc`) are filtered out.
+GitHub components pick only the **binary** asset of a release via their
+`asset_pattern` glob (`*-bin-*.zip`-style), so debug builds (`.7z`) and
+signatures (`.asc`) never match; direct-download components fetch exactly the
+archive their URL points to (`.zip` or `.tar.gz`, e.g. AMX Mod X).
 
 Components may expose **multiple sources** (per OS and/or gamemod). AMX Mod X,
 for example, is a single component whose `sources:` list carries `base` and
@@ -60,12 +62,13 @@ explicitly.
 ## Features
 
 - Interactive list — pick components with `↑`/`↓` and `SPACE`
-- 5-step flow: **OS → Select → Confirm → Download → Done**
+- 6-step flow: **Intro → OS → Select → Confirm → Download → Done**, plus an
+  optional per-component version picker (`v`)
 - Mouse support (scroll + click) in terminals with mouse reporting
 - Parallel downloads — every component downloads at the same time
 - Live progress bars with percentages for each component
 - Cancel anytime with `ESC` / `q` / `Ctrl+C`
-- CLI mode for scripts and automation (`--all`, `--component rehlds,reapi`, `--os linux`), with explicit version pins (`--component rehlds@3.8.1.0`)
+- CLI mode for scripts and automation (`--all`, `--component rehlds,reapi`, `--os linux`), with explicit version pins (`--component rehlds@3.15.0.896`)
 - Release caching — repeat runs make **zero** GitHub API calls while the cache
   is fresh (default `1h`)
 - Optional rate limiting for testing (`--rate-limit 500k`)
@@ -118,6 +121,7 @@ not inside a pipe or an editor emulator without a TTY.
 |-----|--------|
 | `↑` / `↓` or `j` / `k` | Move through the component / OS list |
 | `SPACE` | Select / deselect a component, choose an OS |
+| `v` | Open the version picker for the highlighted component (Select step) |
 | `ENTER` | Confirm OS / selection, start download |
 | `ESC` / `BACKSPACE` | Go back |
 | `?` | Full key help |
@@ -131,6 +135,11 @@ both work.
 The flow starts with an **OS selection** step: pick **All** (every OS, the
 default), **Linux** or **Win32**. All downloads every source of every OS;
 picking one OS restricts the run to that OS's archives.
+
+On the **Select** step, pressing `v` on a highlighted component opens the
+**version picker** (available for components with declared `versions:`):
+choose an explicit version or keep latest. Pinned selections are resolved
+through the dependency resolver exactly like the CLI's `id@version` pins.
 
 If the list overflows the window height, a hint appears under the table
 (`▲ N above · ▼ N below`) and the list scrolls with `↑/↓`, `j/k` or the mouse
@@ -164,7 +173,7 @@ cannot be changed inside the TUI (use the CLI `--output` flag).
 ./bin/go-rehlds-downloader --component rehlds,reapi,metamod_r
 
 # Pin explicit versions for some components (latest for the rest)
-./bin/go-rehlds-downloader --component rehlds@3.8.1.0,reapi
+./bin/go-rehlds-downloader --component rehlds@3.15.0.896,reapi
 
 # Choose a destination folder and keep archives after install
 ./bin/go-rehlds-downloader --all --output ./my_server --preserve-archives
@@ -194,19 +203,21 @@ dependencies first — and every pin is validated and never silently overridden:
 
 ```sh
 # pin one version, keep latest for the others
-./bin/go-rehlds-downloader --component rehlds@3.8.1.0,reapi
+./bin/go-rehlds-downloader --component rehlds@3.15.0.896,reapi
 
 # a pinned version's required dependencies are pulled in automatically
-./bin/go-rehlds-downloader --component amxmodx@1.10.0
+# (ReGameDLL 5.30 declares rehlds + reapi as required dependencies)
+./bin/go-rehlds-downloader --component regamedll@5.30.0.814
 ```
 
 Malformed requests (empty ids or versions, multiple `@`) and resolution
 failures (unknown component, incompatible game/platform, unknown or yanked
 version, unsatisfiable constraints, dependency cycles) are reported to stderr
 **before any download**, with exit code `1`. An unpinned `--component` keeps
-the legacy latest-release behavior exactly. Version selection requires
-`versions:` metadata in the catalog — the default embedded catalog declares
-none, so a pin there fails with "version is not declared"; enable it by
+the legacy latest-release behavior exactly. Pinning requires `versions:`
+metadata in the catalog: the default embedded catalog declares versions (each
+mapped to a GitHub release `tag`) for **`rehlds` and `regamedll`**; for any
+other component a pin fails with "version is not declared" — enable it by
 [exporting and editing the catalog](#configuration) or loading a
 [custom catalog](#modular-and-remote-catalogs).
 
@@ -395,9 +406,9 @@ Example of a multi-source component:
 ### Component versions
 
 A component may declare **version-specific metadata** with an optional
-`versions:` block. Each entry carries a free-form version id (matched against
-the release source, e.g. `3.8.1.0`), an optional human-readable `name`, an
-optional `description`, version-specific `dependencies` and yanked state:
+`versions:` block. Each entry carries a free-form version id, an optional
+provider release `tag`, an optional human-readable `name`, an optional
+`description`, version-specific `dependencies` and yanked state:
 
 ```yaml
 components:
@@ -406,20 +417,25 @@ components:
     sources:
       - { kind: github, url: https://github.com/rehlds/ReHLDS }
     versions:
-      - version: "3.8.1.0"
+      - version: "3.15.0.896"
+        tag: "3.15.0.896"
         name: Latest
         description: current stable line
         dependencies:
-          - id: metamod_r
-      - version: "3.8.0.7"
+          - id: reapi
+      - version: "3.11.0.777"
         yanked: true
-        yanked_reason: crashes on win32, use 3.8.1.0
+        yanked_reason: superseded by 3.12.0.780
 ```
 
 Version metadata semantics:
 
 - `version` — required, unique per component, free-form (SemVer/constraint
   evaluation is a separate layer);
+- `tag` — optional provider-specific release reference (typically the GitHub
+  release tag). When a pinned/resolved version declares a tag, the downloader
+  fetches exactly that tagged release instead of latest; a declared version
+  without a tag cannot be materialized by a pin;
 - `dependencies` — optional list of components this version requires. Each
   entry has a required `id` (may be catalog-qualified, e.g.
   `csdm:csdm_mod`), an optional `constraint` — a version constraint
@@ -474,8 +490,8 @@ knowledge and delegates to the well-tested
 - **Errors** — invalid versions and constraints are typed
   (`ErrInvalidVersion`, `ErrInvalidConstraint`) and wrap the offending input.
 
-Catalog `versions:` ids are still free-form today; the resolver described below
-evaluates constraints and selects versions, and lands next in the #23 roadmap.
+Catalog `versions:` ids stay free-form; the resolver described below matches
+them against this constraint syntax when selecting versions.
 
 ### Component dependency graph model
 
@@ -726,7 +742,7 @@ the raw file path) over a mutable branch URL so installations stay reproducible.
 | `--all` | Download all components |
 | `--component ids` | Comma-separated component ids; `id@version` pins an explicit version (e.g. `rehlds,reapi@3.8.1.0`) |
 | `--catalog source` | Load an additional component catalog: a local YAML path or HTTPS URL (repeatable). Secondary catalogs qualify their component ids as `catalogID:componentID` |
-| `--os os` | Target OS: `linux`, `win32` (empty = every OS) |
+| `--os os` | Target OS: `linux`, `win32` (`windows` accepted as an alias; empty = every OS) |
 | `--game game` | Target game (e.g. `cstrike`, `valve`); restricts the run to compatible components |
 | `--output path` | Override the download directory |
 | `--list` | List available components |
@@ -1048,7 +1064,7 @@ with `go run ./examples/embed`.
   values (plain strings/slices — no internal imports required). Components from
   secondary catalogs carry their qualified ids and `CatalogID`. Declared
   version metadata is exposed via `Component.Versions`
-  (`Version{ID, Name, Dependencies, Yanked, YankedReason, Description}`).
+  (`Version{ID, Tag, Name, Dependencies, Yanked, YankedReason, Description}`).
 - **`ListGames(ctx)`** returns the catalog's target games (`Game{ID, Name,
   Dir}`) in declaration order — the ids accepted by `TargetGame` /
   `Target.GameID`.
@@ -1066,10 +1082,15 @@ with `go run ./examples/embed`.
   against the catalog into a deterministic `Resolution` — every component
   required directly or transitively with its selected catalog version, its
   resolved dependencies and the install-friendly order. Each
-  `ResolveRequirement` is an id plus an optional exact version pin;
-  `TargetGame`/`TargetOS` filter by compatibility. It is pure catalog/domain
-  work (no network or filesystem access), so it is safe for preview, dry-run
-  and audit flows. Failures are typed: `ErrUnknownComponent`,
+  `ResolveRequirement` is an id plus an optional exact `Version` pin, an
+  optional `Constraint` (participates in constraint merging) and an optional
+  provenance `Source` label; `TargetGame`/`TargetOS` filter by compatibility.
+  It is pure catalog/domain work (no network or filesystem access), so it is
+  safe for preview, dry-run and audit flows. The returned
+  `Resolution.Explanations` map carries structured diagnostics per component
+  (`Origin`, `MergedConstraint`, `Reason`, `RejectedCandidates`,
+  `ConstraintSources`) so callers can explain version decisions without
+  duplicating resolver logic. Failures are typed: `ErrUnknownComponent`,
   `ErrVersionNotFound`, `ErrVersionYanked`, `ErrUnsatisfiable`,
   `ErrDependencyCycle`, `ErrIncompatibleTarget`.
 - **`Plan(ctx, PlanRequest)`** resolves releases and selects artifacts into an

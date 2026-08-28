@@ -19,19 +19,19 @@ func newTestModel(t *testing.T) Model {
 	}
 	components := a.Catalog.Handle(listcomponents.Query{})
 	m := New(components, nil, nil)
-	m.width = 100
-	m.height = 30
+	m.viewport = shared.Rect{Width: 100, Height: 30}
+	m.content = shared.Rect{Width: 100, Height: 30}
 	m.help.Width = 100
 	m.table.SetWidth(shared.TableWidth(100))
 	m.table.SetHeight(m.selectionTableHeight())
 	return m
 }
 
-// TestRowAt verifies that terminal Y coordinates map to the expected table
-// rows, taking the header (title + bottom border) into account.
+// TestRowAt verifies that viewport-relative Y coordinates map to the expected
+// table rows, taking the header (title + bottom border) into account.
 func TestRowAt(t *testing.T) {
 	m := newTestModel(t)
-	top := m.selectionTableTop()
+	top := 0
 
 	if got := m.rowAt(top); got != -2 {
 		t.Errorf("rowAt(header) = %d, want -2 (outside rows)", got)
@@ -149,11 +149,11 @@ func TestQuitProducesQuitMsg(t *testing.T) {
 }
 
 // TestMouseClickToggles verifies a left click on the selection table toggles
-// the hovered row using terminal Y coordinates.
+// the hovered row using viewport-relative Y coordinates.
 func TestMouseClickToggles(t *testing.T) {
 	m := newTestModel(t)
 	row := 1
-	y := m.selectionTableTop() + 2 + row
+	y := 2 + row
 
 	mm, _ := m.updateMouse(tea.MouseEvent{Type: tea.MouseLeft, Action: tea.MouseActionPress, X: 5, Y: y})
 	updated := mm.(Model)
@@ -181,19 +181,19 @@ func TestMouseWheelScrolls(t *testing.T) {
 	}
 }
 
-// TestWindowSizeResizesTable verifies WindowSizeMsg adapts the table.
-func TestWindowSizeResizesTable(t *testing.T) {
+// TestViewportResizesTable verifies ViewportMsg adapts the table.
+func TestViewportResizesTable(t *testing.T) {
 	m := newTestModel(t)
-	m.width = 0
-	m.height = 0
+	m.viewport = shared.Rect{}
+	m.table.SetWidth(0)
 
-	mm, cmd := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	mm, cmd := m.Update(shared.ViewportMsg{Viewport: shared.Rect{Width: 100, Height: 30}, Content: shared.Rect{Width: 100, Height: 30}})
 	if cmd != nil {
-		t.Fatalf("Update(WindowSizeMsg) cmd = %v, want nil", cmd)
+		t.Fatalf("Update(ViewportMsg) cmd = %v, want nil", cmd)
 	}
 	updated := mm.(Model)
-	if updated.width != 100 || updated.height != 30 {
-		t.Errorf("size = %dx%d, want 100x30", updated.width, updated.height)
+	if updated.viewport.Width != 100 || updated.viewport.Height != 30 {
+		t.Errorf("viewport = %dx%d, want 100x30", updated.viewport.Width, updated.viewport.Height)
 	}
 	if updated.table.Width() != shared.TableWidth(100) {
 		t.Errorf("table width = %d, want %d", updated.table.Width(), shared.TableWidth(100))
@@ -201,12 +201,12 @@ func TestWindowSizeResizesTable(t *testing.T) {
 }
 
 // TestSelectionTableHeightAdapts verifies the table height shrinks with the
-// window so the component list scrolls instead of overflowing.
+// viewport so the component list scrolls instead of overflowing.
 func TestSelectionTableHeightAdapts(t *testing.T) {
 	m := newTestModel(t)
-	m.height = 40
+	m.content.Height = 40
 	tall := m.selectionTableHeight()
-	m.height = 14
+	m.content.Height = 14
 	short := m.selectionTableHeight()
 
 	if short >= tall {
@@ -220,6 +220,7 @@ func TestSelectionTableHeightAdapts(t *testing.T) {
 // TestSelectionViewLayout ensures the table renders the right header and rows.
 func TestSelectionViewLayout(t *testing.T) {
 	m := newTestModel(t)
+	m.content.Height = 40
 	view := m.View()
 
 	if !strings.Contains(view, "Component") {
@@ -242,12 +243,12 @@ func TestSelectionViewLayout(t *testing.T) {
 // can be scrolled when the rows do not fit the window.
 func TestScrollHintShowsOnSmallWindows(t *testing.T) {
 	m := newTestModel(t)
-	m.height = 40
+	m.content.Height = 40
 	if hint := m.scrollHint(); hint != "" {
 		t.Errorf("scrollHint with tall window = %q, want empty", hint)
 	}
 
-	m.height = 14
+	m.content.Height = 14
 	m.table.SetHeight(m.selectionTableHeight())
 	if !m.selectionScrollable() {
 		t.Fatal("list should be scrollable on a small window")
@@ -324,8 +325,7 @@ func TestOpenVersionScreenEmit(t *testing.T) {
 	}
 	components := append(m.components, versioned)
 	m = New(components, nil, nil)
-	m.width = 100
-	m.height = 30
+	m.viewport = shared.Rect{Width: 100, Height: 30}
 	m.help.Width = 100
 	m.table.SetWidth(shared.TableWidth(100))
 	m.table.SetHeight(m.selectionTableHeight())

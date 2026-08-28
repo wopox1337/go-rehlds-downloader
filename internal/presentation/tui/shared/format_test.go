@@ -111,11 +111,11 @@ func TestTableWidthConstants(t *testing.T) {
 	if StatusColumnWidth(100) < 6 {
 		t.Errorf("StatusColumnWidth(100) = %d, want >= 6", StatusColumnWidth(100))
 	}
-	if got := StatusBarWidth(100); got != 45 {
-		t.Errorf("StatusBarWidth(100) = %d, want 45", got)
+	if got := StatusBarWidth(100); got != 53 {
+		t.Errorf("StatusBarWidth(100) = %d, want 53", got)
 	}
-	if got := ProgressBarWidth(100); got != 92 {
-		t.Errorf("ProgressBarWidth(100) = %d, want 92", got)
+	if got := ProgressBarWidth(100); got != 100 {
+		t.Errorf("ProgressBarWidth(100) = %d, want 100", got)
 	}
 }
 

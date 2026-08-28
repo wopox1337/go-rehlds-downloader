@@ -18,8 +18,8 @@ type OSConfirmedMsg struct {
 // SelectionConfirmedMsg carries the selection state when the user confirms
 // the chosen components on the selection screen.
 type SelectionConfirmedMsg struct {
-	Components         []entity.Component
-	Selected           map[int]bool
+	Components          []entity.Component
+	Selected            map[int]bool
 	VersionRequirements map[string]string
 }
 
@@ -27,17 +27,17 @@ type SelectionConfirmedMsg struct {
 // releases (keyed by SourceKey) and the target OS when the user starts the
 // download on the confirm screen.
 type DownloadRequestedMsg struct {
-	Components         []entity.Component
-	Releases           map[string]entity.Release
-	TargetOS           entity.OS
+	Components          []entity.Component
+	Releases            map[string]entity.Release
+	TargetOS            entity.OS
 	VersionRequirements map[string]string
 }
 
 // BackMsg returns to the selection screen carrying the current selection so
 // the user does not lose the choices made on the previous screen.
 type BackMsg struct {
-	Components         []entity.Component
-	Selected           map[int]bool
+	Components          []entity.Component
+	Selected            map[int]bool
 	VersionRequirements map[string]string
 }
 
@@ -48,9 +48,9 @@ type QuitMsg struct{}
 // for the component at the given index. The selection screen emits this
 // internally when the user presses 'v'.
 type OpenVersionScreenMsg struct {
-	ComponentIndex     int
-	Components         []entity.Component
-	Selected           map[int]bool
+	ComponentIndex      int
+	Components          []entity.Component
+	Selected            map[int]bool
 	VersionRequirements map[string]string
 }
 
@@ -59,6 +59,15 @@ type OpenVersionScreenMsg struct {
 type VersionSelectedMsg struct {
 	ComponentID string
 	Version     string
+}
+
+// ViewportMsg carries the root-owned body viewport and the derived Content
+// sub-rect to the active screen. The root is the single owner of terminal
+// dimensions, the outer application chrome and the content size policy; screens
+// lay out relative to Content only.
+type ViewportMsg struct {
+	Viewport Rect
+	Content  Rect
 }
 
 // Quit returns a command producing QuitMsg, which the router turns into

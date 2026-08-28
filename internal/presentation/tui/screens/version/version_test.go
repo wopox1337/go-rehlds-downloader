@@ -51,8 +51,7 @@ func legacyComponent(t *testing.T) entity.Component {
 func newTestModel(t *testing.T, c entity.Component, pinned string) Model {
 	t.Helper()
 	m := New(c, pinned)
-	m.width = 84
-	m.height = 30
+	m.viewport = shared.Rect{Width: 84, Height: 30}
 	m.help.Width = 84
 	return m
 }
@@ -175,14 +174,14 @@ func TestVersionScreenSpaceRejectsYankedVersion(t *testing.T) {
 	}
 }
 
-func TestVersionScreenWindowSize(t *testing.T) {
+func TestVersionScreenViewport(t *testing.T) {
 	c := testComponent(t)
 	m := newTestModel(t, c, "")
 
-	mm, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
+	mm, _ := m.Update(shared.ViewportMsg{Viewport: shared.Rect{Width: 100, Height: 40}, Content: shared.Rect{Width: 100, Height: 40}})
 	updated := mm.(Model)
-	if updated.width != 100 || updated.height != 40 {
-		t.Errorf("size = %dx%d, want 100x40", updated.width, updated.height)
+	if updated.viewport.Width != 100 || updated.viewport.Height != 40 {
+		t.Errorf("viewport = %dx%d, want 100x40", updated.viewport.Width, updated.viewport.Height)
 	}
 }
 

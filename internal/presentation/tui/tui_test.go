@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -76,10 +77,10 @@ func TestOSConfirmedSwitchesToSelection(t *testing.T) {
 	}
 }
 
-// TestSwitchToAppliesWindowSize verifies a screen created by a transition
-// lays out for the current window size immediately, instead of keeping the
-// oversized default widget dimensions until the next WindowSizeMsg.
-func TestSwitchToAppliesWindowSize(t *testing.T) {
+// TestSwitchToAppliesViewport verifies a screen created by a transition lays
+// out for the current root-owned viewport immediately, without waiting for
+// another WindowSizeMsg.
+func TestSwitchToAppliesViewport(t *testing.T) {
 	m := newTestModel(t)
 	mm, _ := m.Update(tea.WindowSizeMsg{Width: 84, Height: 24})
 	m = mm.(model)
@@ -89,6 +90,15 @@ func TestSwitchToAppliesWindowSize(t *testing.T) {
 	lines := strings.Split(m.View(), "\n")
 	if len(lines) > m.height {
 		t.Errorf("view after switch = %d lines, terminal height %d; top would be clipped", len(lines), m.height)
+	}
+
+	// The new OS screen should already hold the root body viewport.
+	osScreen, ok := m.screen.(ostarget.Model)
+	if !ok {
+		t.Fatalf("screen = %T, want ostarget.Model", m.screen)
+	}
+	if osScreen.Viewport() != m.layout.Body {
+		t.Errorf("os viewport = %+v, want root body %+v", osScreen.Viewport(), m.layout.Body)
 	}
 }
 
@@ -172,19 +182,29 @@ func TestAnyKeyAfterQuitStillQuits(t *testing.T) {
 	}
 }
 
-func TestWindowSizeClampsAndForwards(t *testing.T) {
+func TestWindowSizeStoresActualAndForwardsViewport(t *testing.T) {
 	m := newTestModel(t)
 
-	mm, cmd := m.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
+	mm, cmd := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	if cmd != nil {
 		t.Errorf("cmd = %v, want nil", cmd)
 	}
 	upd := mm.(model)
-	if upd.width != minTerminalWidth || upd.height != maxTerminalHeight {
-		t.Errorf("size = %dx%d, want %dx%d", upd.width, upd.height, minTerminalWidth, maxTerminalHeight)
+	// The root stores the actual terminal size, not a clamped one.
+	if upd.width != 120 || upd.height != 40 {
+		t.Errorf("size = %dx%d, want 120x40", upd.width, upd.height)
 	}
 	if upd.terminalTooSmall {
 		t.Error("terminalTooSmall = true, want false")
+	}
+	// The root derives a body viewport and hands it to the active screen.
+	if upd.layout.Body.Width == 0 || upd.layout.Body.Height == 0 {
+		t.Errorf("body viewport not derived: %+v", upd.layout.Body)
+	}
+	// The active welcome screen received the viewport, not the terminal size.
+	w := upd.screen.(welcome.Model)
+	if w.Viewport() != upd.layout.Body {
+		t.Errorf("screen viewport = %+v, want root body %+v", w.Viewport(), upd.layout.Body)
 	}
 }
 
@@ -214,8 +234,8 @@ func TestClampTerminalSize(t *testing.T) {
 		{80, 20, 80, 20, true},
 		{60, 20, 60, 20, true},
 		{80, 15, 80, 15, true},
-		{200, 100, 84, 50, false},
-		{100, 30, 84, 30, false},
+		{200, 100, 200, 100, false},
+		{100, 30, 100, 30, false},
 		{84, 24, 84, 24, false},
 	}
 	for _, c := range cases {
@@ -296,9 +316,9 @@ func TestOpenVersionScreenSwitchesToVersion(t *testing.T) {
 	components := append(m.components, versioned)
 
 	mm, _ = m.Update(shared.OpenVersionScreenMsg{
-		ComponentIndex:     len(components) - 1,
-		Components:         components,
-		Selected:           map[int]bool{0: true},
+		ComponentIndex:      len(components) - 1,
+		Components:          components,
+		Selected:            map[int]bool{0: true},
 		VersionRequirements: nil,
 	})
 	updated := mm.(model)
@@ -346,9 +366,9 @@ func TestVersionSelectedPreservesSelection(t *testing.T) {
 	// Simulate: user selected components 0 and 1, opened version screen for 0.
 	m.selected = map[int]bool{0: true, 1: true}
 	mm, _ := m.Update(shared.OpenVersionScreenMsg{
-		ComponentIndex:     0,
-		Components:         m.components,
-		Selected:           m.selected,
+		ComponentIndex:      0,
+		Components:          m.components,
+		Selected:            m.selected,
 		VersionRequirements: m.versionRequirements,
 	})
 	m = mm.(model)
@@ -413,25 +433,30 @@ func maxLineWidth(s string) int {
 	return maxW
 }
 
-// renderScreenFramed applies the root's current window size to a screen and
-// wraps it in the same frame the root model uses.
+// renderScreenFramed applies the root's current body viewport to a screen and
+// wraps it in the same frame the root model uses, matching the root's vertical
+// clipping of the body to the viewport.
 func renderScreenFramed(t *testing.T, root model, s tea.Model) string {
 	t.Helper()
-	nm, _ := s.Update(tea.WindowSizeMsg{Width: root.width, Height: root.height})
+	nm, _ := s.Update(shared.ViewportMsg{Viewport: root.layout.Body, Content: root.layout.Content})
 	s = nm
-	return shared.FrameStyle.Render(root.headerView() + "\n\n" + s.View())
+	header := shared.ConstrainWidth(root.headerView(), root.layout.Content.Width)
+	body := shared.ConstrainHeight(s.View(), root.layout.Content.Width, root.layout.Content.Height)
+	return shared.FrameStyle.Render(header + "\n\n" + body)
 }
 
-// TestScreensStayWithinFrame verifies that every screen renders no wider than
-// the fixed minTerminalWidth-column layout when wrapped in the shared frame,
-// even when the terminal is wider than that.
-func TestScreensStayWithinFrame(t *testing.T) {
+// TestScreensStayWithinViewport verifies that every screen renders no wider
+// than its root-owned body viewport when wrapped in the shared frame, even on
+// a terminal wider than the minimum.
+func TestScreensStayWithinViewport(t *testing.T) {
 	root := newTestModel(t)
 	mm, _ := root.Update(tea.WindowSizeMsg{Width: 130, Height: 30})
 	root = mm.(model)
 
 	selected := map[int]bool{0: true}
 	releases := map[string]entity.Release{"rehlds": {TagName: "3.8.1.0"}}
+
+	frameWidth := root.layout.Body.Width + shared.FrameChromeWidth
 
 	screens := []struct {
 		name string
@@ -442,13 +467,233 @@ func TestScreensStayWithinFrame(t *testing.T) {
 		{"select", renderScreenFramed(t, root, selection.New(root.components, selected, nil))},
 		{"version", renderScreenFramed(t, root, version.New(root.components[0], ""))},
 		{"confirm", renderScreenFramed(t, root, confirm.New(root.deps.ctx, root.deps.application.GetRelease, root.components, selected, shared.EffectiveTargetOS(), nil))},
-		{"download", renderScreenFramed(t, root, download.New(root.deps.ctx, root.deps.application.Download, root.components, releases, shared.EffectiveTargetOS(), root.width, root.outputPath, nil))},
+		{"download", renderScreenFramed(t, root, download.New(root.deps.ctx, root.deps.application.Download, root.components, releases, shared.EffectiveTargetOS(), root.layout.Body, root.outputPath, nil))},
 		{"done", renderScreenFramed(t, root, done.New(nil, nil, root.components, 0))},
 	}
 
 	for _, s := range screens {
-		if w := maxLineWidth(s.view); w > minTerminalWidth {
-			t.Errorf("%s screen renders %d columns wide, want <= %d", s.name, w, minTerminalWidth)
+		if w := maxLineWidth(s.view); w > frameWidth {
+			t.Errorf("%s screen renders %d columns wide, want <= %d", s.name, w, frameWidth)
 		}
+	}
+}
+
+// TestContentWidthStableAcrossScreensOnWideTerminal is a regression test for
+// the size-policy contract: on a wide terminal the content is capped at the
+// layout's Content width (not stretched to the full terminal width) and the
+// framed width is identical across every screen, so switching screens never
+// changes the outer content geometry.
+func TestContentWidthStableAcrossScreensOnWideTerminal(t *testing.T) {
+	root := newTestModel(t)
+	mm, _ := root.Update(tea.WindowSizeMsg{Width: 200, Height: 60})
+	root = mm.(model)
+
+	if root.layout.Content.Width >= root.layout.Body.Width {
+		t.Errorf("Content.Width = %d must be capped below Body.Width %d on a wide terminal",
+			root.layout.Content.Width, root.layout.Body.Width)
+	}
+
+	selected := map[int]bool{0: true}
+	releases := map[string]entity.Release{"rehlds": {TagName: "3.8.1.0"}}
+	screens := []struct {
+		name string
+		view string
+	}{
+		{"welcome", renderScreenFramed(t, root, welcome.New())},
+		{"ostarget", renderScreenFramed(t, root, ostarget.New())},
+		{"select", renderScreenFramed(t, root, selection.New(root.components, selected, nil))},
+		{"version", renderScreenFramed(t, root, version.New(root.components[0], ""))},
+		{"confirm", renderScreenFramed(t, root, confirm.New(root.deps.ctx, root.deps.application.GetRelease, root.components, selected, shared.EffectiveTargetOS(), nil))},
+		{"download", renderScreenFramed(t, root, download.New(root.deps.ctx, root.deps.application.Download, root.components, releases, shared.EffectiveTargetOS(), root.layout.Body, root.outputPath, nil))},
+		{"done", renderScreenFramed(t, root, done.New(nil, nil, root.components, 0))},
+	}
+
+	var stable int
+	for i, s := range screens {
+		w := maxLineWidth(s.view)
+		if i == 0 {
+			stable = w
+		} else if w != stable {
+			t.Errorf("%s screen width = %d, want stable %d (no layout jumping)", s.name, w, stable)
+		}
+		// The content must not stretch across the whole terminal body.
+		if w > root.layout.Body.Width+shared.FrameChromeWidth {
+			t.Errorf("%s screen %d columns wide, want <= %d (not stretched to terminal)",
+				s.name, w, root.layout.Body.Width+shared.FrameChromeWidth)
+		}
+	}
+	// The frame adds chrome to the capped content width, so the stable width is
+	// strictly between the capped content and the full terminal body.
+	if stable <= root.layout.Content.Width {
+		t.Errorf("stable width %d should exceed capped Content %d by the frame chrome", stable, root.layout.Content.Width)
+	}
+}
+
+// applyViewport routes a ViewportMsg into a screen so it lays out for the
+// root's body viewport and content rect, mirroring switchTo.
+func applyViewport(s tea.Model, v shared.Rect) tea.Model {
+	content := shared.ContentRect(v, shared.DefaultSizePolicy())
+	nm, _ := s.Update(shared.ViewportMsg{Viewport: v, Content: content})
+	return nm
+}
+
+// TestRenderNeverExceedsTerminalHeight is a regression test for the rendering
+// contract: every screen (framed together with the root header) must stay
+// within the terminal height at the minimum size and across resizes, because
+// the root clips the body to Layout.Body.Height.
+func TestRenderNeverExceedsTerminalHeight(t *testing.T) {
+	sizes := []struct{ w, h int }{
+		{84, 24},
+		{120, 40},
+		{200, 60},
+	}
+
+	for _, sz := range sizes {
+		t.Run(fmt.Sprintf("%dx%d", sz.w, sz.h), func(t *testing.T) {
+			root := newTestModel(t)
+			mm, _ := root.Update(tea.WindowSizeMsg{Width: sz.w, Height: sz.h})
+			root = mm.(model)
+
+			// Selecting every component makes the confirm/table screens
+			// overflow their body viewport at the minimum size, so the root's
+			// vertical clipping is actually exercised rather than only screens
+			// that happen to fit.
+			allSelected := map[int]bool{}
+			for i := range root.components {
+				allSelected[i] = true
+			}
+
+			screens := []struct {
+				name string
+				s    tea.Model
+			}{
+				{"welcome", applyViewport(welcome.New(), root.layout.Body)},
+				{"ostarget", applyViewport(ostarget.New(), root.layout.Body)},
+				{"selection", applyViewport(selection.New(root.components, allSelected, nil), root.layout.Body)},
+				{"version", applyViewport(version.New(root.components[0], ""), root.layout.Body)},
+				{"confirm", applyViewport(confirm.New(root.deps.ctx, root.deps.application.GetRelease, root.components, allSelected, shared.EffectiveTargetOS(), nil), root.layout.Body)},
+				{"download", applyViewport(download.New(root.deps.ctx, root.deps.application.Download, root.components, nil, shared.EffectiveTargetOS(), root.layout.Body, root.outputPath, nil), root.layout.Body)},
+				{"done", applyViewport(done.New(nil, nil, root.components, 0), root.layout.Body)},
+			}
+			for _, sc := range screens {
+				root.screen = sc.s
+				root.cur = screenSelect
+				if n := len(strings.Split(root.View(), "\n")); n > root.height {
+					t.Errorf("%s at %dx%d renders %d lines, want <= %d", sc.name, sz.w, sz.h, n, root.height)
+				}
+			}
+		})
+	}
+}
+
+// TestResizeThenTransitionForwardsViewport verifies that a screen created by a
+// transition after a resize receives the current (already recomputed) body
+// viewport, not a stale one.
+func TestResizeThenTransitionForwardsViewport(t *testing.T) {
+	root := newTestModel(t)
+	mm, _ := root.Update(tea.WindowSizeMsg{Width: 84, Height: 24})
+	root = mm.(model)
+	initialBody := root.layout.Body
+
+	// Resize wider -> the root recomputes the layout and re-forwards the body.
+	mm, _ = root.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	root = mm.(model)
+	if root.layout.Body.Width <= initialBody.Width {
+		t.Errorf("body width after resize = %d, want > %d", root.layout.Body.Width, initialBody.Width)
+	}
+
+	// A transition to a new screen must hand it the current body viewport.
+	root = root.switchTo(screenOS, ostarget.New())
+	os, ok := root.screen.(ostarget.Model)
+	if !ok {
+		t.Fatalf("screen = %T, want ostarget.Model", root.screen)
+	}
+	if os.Viewport() != root.layout.Body {
+		t.Errorf("ostarget viewport = %+v, want root body %+v", os.Viewport(), root.layout.Body)
+	}
+}
+
+// TestMouseTranslatedToViewportLocal verifies the root translates terminal
+// mouse coordinates to viewport-local coordinates before forwarding, so a
+// screen's hit-testing is independent of the frame/header geometry. Body.Y+2
+// is the table's first data row, so a click there must toggle component 0.
+func TestMouseTranslatedToViewportLocal(t *testing.T) {
+	root := newTestModel(t)
+	mm, _ := root.Update(tea.WindowSizeMsg{Width: 84, Height: 24})
+	root = mm.(model)
+
+	sel := selection.New(root.components, map[int]bool{}, nil)
+	root.screen = applyViewport(sel, root.layout.Body)
+	root.cur = screenSelect
+
+	// Absolute terminal coordinates, as a real mouse event would report them.
+	mm2, _ := root.Update(tea.MouseEvent{Type: tea.MouseLeft, Action: tea.MouseActionPress, X: root.layout.Body.X + 1, Y: root.layout.Body.Y + 2})
+	updated := mm2.(model)
+	sm := updated.screen.(selection.Model)
+	if !sm.Selected(0) {
+		t.Errorf("click at viewport row 2 did not toggle component 0 (screen-local hit-testing failed)")
+	}
+
+	// A click above the table (viewport row 0, the header) must not toggle.
+	mm3, _ := updated.Update(tea.MouseEvent{Type: tea.MouseLeft, Action: tea.MouseActionPress, X: root.layout.Body.X + 1, Y: root.layout.Body.Y})
+	updated = mm3.(model)
+	sm = updated.screen.(selection.Model)
+	if sm.Selected(1) {
+		t.Error("click in the table header toggled a component; header must not be a selectable row")
+	}
+}
+
+// TestFrameGeometryStableAcrossScreens is a regression test for the size-policy
+// contract: for a given terminal size every screen must be rendered into the
+// same Content rect, so the framed outer geometry (width and height) is
+// identical no matter which screen is active. This guarantees switching between
+// Select, Confirm, Version Select and Download does not cause the UI to jump.
+func TestFrameGeometryStableAcrossScreens(t *testing.T) {
+	sizes := []struct{ w, h int }{{84, 24}, {120, 40}, {200, 60}}
+
+	for _, sz := range sizes {
+		t.Run(fmt.Sprintf("%dx%d", sz.w, sz.h), func(t *testing.T) {
+			root := newTestModel(t)
+			mm, _ := root.Update(tea.WindowSizeMsg{Width: sz.w, Height: sz.h})
+			root = mm.(model)
+
+			selected := map[int]bool{0: true, 1: true, 2: true}
+			releases := map[string]entity.Release{"rehlds": {TagName: "3.8.1.0"}}
+			screens := []struct {
+				name string
+				view string
+			}{
+				{"welcome", renderScreenFramed(t, root, welcome.New())},
+				{"ostarget", renderScreenFramed(t, root, ostarget.New())},
+				{"select", renderScreenFramed(t, root, selection.New(root.components, selected, nil))},
+				{"version", renderScreenFramed(t, root, version.New(root.components[0], ""))},
+				{"confirm", renderScreenFramed(t, root, confirm.New(root.deps.ctx, root.deps.application.GetRelease, root.components, selected, shared.EffectiveTargetOS(), nil))},
+				{"download", renderScreenFramed(t, root, download.New(root.deps.ctx, root.deps.application.Download, root.components, releases, shared.EffectiveTargetOS(), root.layout.Body, root.outputPath, nil))},
+				{"done", renderScreenFramed(t, root, done.New(nil, nil, root.components, 0))},
+			}
+
+			var refWidth, refHeight int
+			for i, s := range screens {
+				w := maxLineWidth(s.view)
+				h := len(strings.Split(s.view, "\n"))
+				if i == 0 {
+					refWidth, refHeight = w, h
+					continue
+				}
+				if w != refWidth {
+					t.Errorf("%s width = %d, want stable %d", s.name, w, refWidth)
+				}
+				if h != refHeight {
+					t.Errorf("%s height = %d, want stable %d", s.name, h, refHeight)
+				}
+			}
+
+			// The framed output must never exceed the terminal even when padded
+			// to the stable Content height.
+			frameHeight := len(strings.Split(root.View(), "\n"))
+			if frameHeight > sz.h {
+				t.Errorf("root render %d lines, want <= %d", frameHeight, sz.h)
+			}
+		})
 	}
 }

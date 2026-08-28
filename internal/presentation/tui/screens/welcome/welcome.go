@@ -15,8 +15,8 @@ type Model struct {
 	help     help.Model
 	showHelp bool
 
-	width  int
-	height int
+	viewport shared.Rect
+	content  shared.Rect
 }
 
 func New() Model {
@@ -25,11 +25,17 @@ func New() Model {
 
 func (m Model) Init() tea.Cmd { return nil }
 
+// Viewport returns the body viewport assigned to this screen.
+func (m Model) Viewport() shared.Rect {
+	return m.viewport
+}
+
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
-		m.width, m.height = msg.Width, msg.Height
-		m.help.Width = m.width
+	case shared.ViewportMsg:
+		m.viewport = msg.Viewport
+		m.content = msg.Content
+		m.help.Width = m.content.Width
 	case tea.KeyMsg:
 		switch {
 		case key.Matches(msg, shared.Keys.Quit):

@@ -21,8 +21,7 @@ func newTestModel(t *testing.T) Model {
 	}
 	components := a.Catalog.Handle(listcomponents.Query{})
 	m := New(context.Background(), a.GetRelease, components, map[int]bool{0: true, 1: true}, shared.EffectiveTargetOS(), nil)
-	m.width = 100
-	m.height = 30
+	m.viewport = shared.Rect{Width: 100, Height: 30}
 	m.help.Width = 100
 	return m
 }
@@ -291,8 +290,7 @@ func TestComponentRowsShowsInstallAndPatchActions(t *testing.T) {
 // the top lines to diagnose vertical clipping.
 func TestDebugRenderConfirm20(t *testing.T) {
 	m := newTestModel(t)
-	m.width = 80
-	m.height = 20
+	m.viewport = shared.Rect{Width: 80, Height: 20}
 	m.help.Width = 80
 
 	view := m.View()
@@ -307,8 +305,7 @@ func TestDebugRenderConfirm20(t *testing.T) {
 // selected components to see whether the component list fits in 20 lines.
 func TestDebugRenderConfirmWithSelection20(t *testing.T) {
 	m := newTestModel(t)
-	m.width = 80
-	m.height = 20
+	m.viewport = shared.Rect{Width: 80, Height: 20}
 	m.help.Width = 80
 	m.resolving = false
 	m.releases = map[string]entity.Release{

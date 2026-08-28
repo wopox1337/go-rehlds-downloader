@@ -1,5 +1,7 @@
 package shared
 
+import "strings"
+
 // Rect is a viewport region in terminal character cells. Coordinates are
 // zero-based from the top-left of the terminal.
 type Rect struct {
@@ -82,4 +84,31 @@ func NewLayout(width, height int) Layout {
 	}
 
 	return l
+}
+
+// ClipToHeight constrains rendered content to at most maxLines lines so the
+// body viewport's Height is an enforced rendering constraint rather than only
+// a declared region. Content beyond the limit is dropped and the ellipsis
+// becomes the final line, so the output is never taller than maxLines.
+// Individual lines are preserved whole (respecting ANSI), so only whole lines
+// are cut; a trailing blank line from the input is trimmed so it never counts
+// as an extra row.
+func ClipToHeight(s string, maxLines int) string {
+	if maxLines <= 0 {
+		return ""
+	}
+	body := strings.TrimRight(s, "\n")
+	if body == "" {
+		return ""
+	}
+	lines := strings.Split(body, "\n")
+	if len(lines) <= maxLines {
+		return body
+	}
+	// Reserve the final line for the clip marker; keep maxLines-1 content rows.
+	if maxLines <= 1 {
+		return "…"
+	}
+	kept := lines[:maxLines-1]
+	return strings.Join(kept, "\n") + "\n…"
 }

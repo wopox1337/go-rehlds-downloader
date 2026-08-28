@@ -21,8 +21,9 @@ func newTestModel(t *testing.T) Model {
 		t.Fatalf("app.New: %v", err)
 	}
 	components := a.Catalog.Handle(listcomponents.Query{})
-	m := New(context.Background(), a.Download, components, nil, shared.EffectiveTargetOS(), 100, a.DefaultOutPath(), nil)
-	m.viewport = shared.Rect{Width: 100, Height: 30}
+	viewport := shared.Rect{Width: 100, Height: 30}
+	m := New(context.Background(), a.Download, components, nil, shared.EffectiveTargetOS(), viewport, a.DefaultOutPath(), nil)
+	m.viewport = viewport
 	return m
 }
 

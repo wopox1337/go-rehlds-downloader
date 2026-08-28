@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -433,12 +434,14 @@ func maxLineWidth(s string) int {
 }
 
 // renderScreenFramed applies the root's current body viewport to a screen and
-// wraps it in the same frame the root model uses.
+// wraps it in the same frame the root model uses, matching the root's vertical
+// clipping of the body to Layout.Body.Height.
 func renderScreenFramed(t *testing.T, root model, s tea.Model) string {
 	t.Helper()
 	nm, _ := s.Update(shared.ViewportMsg{Viewport: root.layout.Body})
 	s = nm
-	return shared.FrameStyle.Render(root.headerView() + "\n\n" + s.View())
+	body := shared.ClipToHeight(s.View(), root.layout.Body.Height)
+	return shared.FrameStyle.Render(root.headerView() + "\n\n" + body)
 }
 
 // TestScreensStayWithinViewport verifies that every screen renders no wider
@@ -463,7 +466,7 @@ func TestScreensStayWithinViewport(t *testing.T) {
 		{"select", renderScreenFramed(t, root, selection.New(root.components, selected, nil))},
 		{"version", renderScreenFramed(t, root, version.New(root.components[0], ""))},
 		{"confirm", renderScreenFramed(t, root, confirm.New(root.deps.ctx, root.deps.application.GetRelease, root.components, selected, shared.EffectiveTargetOS(), nil))},
-		{"download", renderScreenFramed(t, root, download.New(root.deps.ctx, root.deps.application.Download, root.components, releases, shared.EffectiveTargetOS(), root.layout.Body.Width, root.outputPath, nil))},
+		{"download", renderScreenFramed(t, root, download.New(root.deps.ctx, root.deps.application.Download, root.components, releases, shared.EffectiveTargetOS(), root.layout.Body, root.outputPath, nil))},
 		{"done", renderScreenFramed(t, root, done.New(nil, nil, root.components, 0))},
 	}
 
@@ -471,5 +474,117 @@ func TestScreensStayWithinViewport(t *testing.T) {
 		if w := maxLineWidth(s.view); w > frameWidth {
 			t.Errorf("%s screen renders %d columns wide, want <= %d", s.name, w, frameWidth)
 		}
+	}
+}
+
+// applyViewport routes a ViewportMsg into a screen so it lays out for the
+// root's body viewport, mirroring switchTo.
+func applyViewport(s tea.Model, v shared.Rect) tea.Model {
+	nm, _ := s.Update(shared.ViewportMsg{Viewport: v})
+	return nm
+}
+
+// TestRenderNeverExceedsTerminalHeight is a regression test for the rendering
+// contract: every screen (framed together with the root header) must stay
+// within the terminal height at the minimum size and across resizes, because
+// the root clips the body to Layout.Body.Height.
+func TestRenderNeverExceedsTerminalHeight(t *testing.T) {
+	sizes := []struct{ w, h int }{
+		{84, 24},
+		{120, 40},
+		{200, 60},
+	}
+
+	for _, sz := range sizes {
+		t.Run(fmt.Sprintf("%dx%d", sz.w, sz.h), func(t *testing.T) {
+			root := newTestModel(t)
+			mm, _ := root.Update(tea.WindowSizeMsg{Width: sz.w, Height: sz.h})
+			root = mm.(model)
+
+			// Selecting every component makes the confirm/table screens
+			// overflow their body viewport at the minimum size, so the root's
+			// vertical clipping is actually exercised rather than only screens
+			// that happen to fit.
+			allSelected := map[int]bool{}
+			for i := range root.components {
+				allSelected[i] = true
+			}
+
+			screens := []struct {
+				name string
+				s    tea.Model
+			}{
+				{"welcome", applyViewport(welcome.New(), root.layout.Body)},
+				{"ostarget", applyViewport(ostarget.New(), root.layout.Body)},
+				{"selection", applyViewport(selection.New(root.components, allSelected, nil), root.layout.Body)},
+				{"version", applyViewport(version.New(root.components[0], ""), root.layout.Body)},
+				{"confirm", applyViewport(confirm.New(root.deps.ctx, root.deps.application.GetRelease, root.components, allSelected, shared.EffectiveTargetOS(), nil), root.layout.Body)},
+				{"done", applyViewport(done.New(nil, nil, root.components, 0), root.layout.Body)},
+			}
+			for _, sc := range screens {
+				root.screen = sc.s
+				root.cur = screenSelect
+				if n := len(strings.Split(root.View(), "\n")); n > root.height {
+					t.Errorf("%s at %dx%d renders %d lines, want <= %d", sc.name, sz.w, sz.h, n, root.height)
+				}
+			}
+		})
+	}
+}
+
+// TestResizeThenTransitionForwardsViewport verifies that a screen created by a
+// transition after a resize receives the current (already recomputed) body
+// viewport, not a stale one.
+func TestResizeThenTransitionForwardsViewport(t *testing.T) {
+	root := newTestModel(t)
+	mm, _ := root.Update(tea.WindowSizeMsg{Width: 84, Height: 24})
+	root = mm.(model)
+	initialBody := root.layout.Body
+
+	// Resize wider -> the root recomputes the layout and re-forwards the body.
+	mm, _ = root.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	root = mm.(model)
+	if root.layout.Body.Width <= initialBody.Width {
+		t.Errorf("body width after resize = %d, want > %d", root.layout.Body.Width, initialBody.Width)
+	}
+
+	// A transition to a new screen must hand it the current body viewport.
+	root = root.switchTo(screenOS, ostarget.New())
+	os, ok := root.screen.(ostarget.Model)
+	if !ok {
+		t.Fatalf("screen = %T, want ostarget.Model", root.screen)
+	}
+	if os.Viewport() != root.layout.Body {
+		t.Errorf("ostarget viewport = %+v, want root body %+v", os.Viewport(), root.layout.Body)
+	}
+}
+
+// TestMouseTranslatedToViewportLocal verifies the root translates terminal
+// mouse coordinates to viewport-local coordinates before forwarding, so a
+// screen's hit-testing is independent of the frame/header geometry. Body.Y+2
+// is the table's first data row, so a click there must toggle component 0.
+func TestMouseTranslatedToViewportLocal(t *testing.T) {
+	root := newTestModel(t)
+	mm, _ := root.Update(tea.WindowSizeMsg{Width: 84, Height: 24})
+	root = mm.(model)
+
+	sel := selection.New(root.components, map[int]bool{}, nil)
+	root.screen = applyViewport(sel, root.layout.Body)
+	root.cur = screenSelect
+
+	// Absolute terminal coordinates, as a real mouse event would report them.
+	mm2, _ := root.Update(tea.MouseEvent{Type: tea.MouseLeft, Action: tea.MouseActionPress, X: root.layout.Body.X + 1, Y: root.layout.Body.Y + 2})
+	updated := mm2.(model)
+	sm := updated.screen.(selection.Model)
+	if !sm.Selected(0) {
+		t.Errorf("click at viewport row 2 did not toggle component 0 (screen-local hit-testing failed)")
+	}
+
+	// A click above the table (viewport row 0, the header) must not toggle.
+	mm3, _ := updated.Update(tea.MouseEvent{Type: tea.MouseLeft, Action: tea.MouseActionPress, X: root.layout.Body.X + 1, Y: root.layout.Body.Y})
+	updated = mm3.(model)
+	sm = updated.screen.(selection.Model)
+	if sm.Selected(1) {
+		t.Error("click in the table header toggled a component; header must not be a selectable row")
 	}
 }

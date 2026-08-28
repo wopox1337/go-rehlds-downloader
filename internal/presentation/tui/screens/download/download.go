@@ -48,9 +48,9 @@ type Model struct {
 	viewport shared.Rect
 }
 
-// New creates the download screen. bodyWidth is the root-owned body viewport
-// width the progress bars are sized against before the first ViewportMsg.
-func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, releases map[string]entity.Release, targetOS entity.OS, bodyWidth int, outputDir string, versionRequirements map[string]string) Model {
+// New creates the download screen. viewport is the root-owned body viewport
+// the progress bars are sized against before the first ViewportMsg.
+func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, releases map[string]entity.Release, targetOS entity.OS, viewport shared.Rect, outputDir string, versionRequirements map[string]string) Model {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -65,7 +65,7 @@ func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.
 	for _, r := range rows {
 		key := r.Key()
 		order = append(order, key)
-		downloads[key] = componentProgress{progress: newProgressModel(shared.StatusBarWidth(bodyWidth))}
+		downloads[key] = componentProgress{progress: newProgressModel(shared.StatusBarWidth(viewport.Width))}
 	}
 
 	return Model{
@@ -79,11 +79,11 @@ func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.
 		versionRequirements: versionRequirements,
 		downloads:           downloads,
 		order:               order,
-		overall:             newProgressModel(shared.ProgressBarWidth(bodyWidth)),
+		overall:             newProgressModel(shared.ProgressBarWidth(viewport.Width)),
 		downloadCh:          make(chan tea.Msg, len(rows)*16+1),
 		cancel:              cancel,
 		downloadStart:       time.Now(),
-		viewport:            shared.Rect{Width: bodyWidth, Height: 0},
+		viewport:            viewport,
 	}
 }
 

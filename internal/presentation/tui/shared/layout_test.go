@@ -1,6 +1,9 @@
 package shared
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestNewLayoutAtMinimum(t *testing.T) {
 	l := NewLayout(84, 24)
@@ -44,5 +47,44 @@ func TestNewLayoutBodyNeverNegative(t *testing.T) {
 	l := NewLayout(8, 8)
 	if l.Body.Width < 1 || l.Body.Height < 1 {
 		t.Errorf("body must be at least 1x1, got %dx%d", l.Body.Width, l.Body.Height)
+	}
+}
+
+func TestClipToHeight(t *testing.T) {
+	body := "a\nb\nc\nd"
+	short := "x\ny"
+	cases := []struct {
+		name  string
+		in    string
+		max   int
+		lines int
+		clips bool
+	}{
+		{"fits exactly", body, 4, 4, false},
+		{"shorter than limit untouched", short, 10, 2, false},
+		{"clips overflow", body, 2, 2, true},
+		{"clips overflow single", body, 1, 1, true},
+		{"zero limit empty", body, 0, -1, false},
+		{"negative limit empty", body, -1, -1, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := ClipToHeight(c.in, c.max)
+			if c.lines < 0 {
+				if got != "" {
+					t.Errorf("ClipToHeight(%q,%d) = %q, want empty", c.in, c.max, got)
+				}
+				return
+			}
+			if n := len(strings.Split(got, "\n")); n != c.lines {
+				t.Errorf("ClipToHeight(%q,%d) = %d lines, want %d", c.in, c.max, n, c.lines)
+			}
+			if c.clips && !strings.HasSuffix(got, "…") {
+				t.Errorf("clipped output missing ellipsis: %q", got)
+			}
+			if !c.clips && strings.Contains(got, "…") {
+				t.Errorf("unclipped output has ellipsis: %q", got)
+			}
+		})
 	}
 }

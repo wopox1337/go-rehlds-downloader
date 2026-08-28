@@ -143,7 +143,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.switchTo(screenConfirm, c), c.Init()
 
 	case shared.DownloadRequestedMsg:
-		d := download.New(m.deps.ctx, m.deps.application.Download, msg.Components, msg.Releases, msg.TargetOS, m.layout.Body.Width, m.outputPath, msg.VersionRequirements)
+		d := download.New(m.deps.ctx, m.deps.application.Download, msg.Components, msg.Releases, msg.TargetOS, m.layout.Body, m.outputPath, msg.VersionRequirements)
 		return m.switchTo(screenDownload, d), d.Init()
 
 	case shared.OpenVersionScreenMsg:
@@ -229,6 +229,11 @@ func (m model) View() string {
 	if m.screen != nil {
 		body = m.screen.View()
 	}
+	// The body viewport's Height is an enforced rendering constraint: the
+	// screen content is clipped to Layout.Body.Height so the outer frame can
+	// never be pushed past the terminal edge by a screen that exceeds its
+	// allocated region.
+	body = shared.ClipToHeight(body, m.layout.Body.Height)
 	return m.framed(m.headerView() + "\n\n" + body)
 }
 

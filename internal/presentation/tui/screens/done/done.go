@@ -23,6 +23,7 @@ type Model struct {
 	duration   time.Duration
 
 	viewport shared.Rect
+	content  shared.Rect
 }
 
 func New(results []downloadcmd.Result, err error, components []entity.Component, duration time.Duration) Model {
@@ -40,6 +41,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case shared.ViewportMsg:
 		m.viewport = msg.Viewport
+		m.content = msg.Content
 	case tea.KeyMsg:
 		slog.Debug("exiting from done screen")
 		return m, shared.Quit()

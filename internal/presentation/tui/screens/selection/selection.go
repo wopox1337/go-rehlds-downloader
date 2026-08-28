@@ -32,9 +32,10 @@ type Model struct {
 	help     help.Model
 	showHelp bool
 
-	// viewport is the root-owned body region this screen renders into. The
-	// screen owns only the layout of its own widgets relative to the viewport.
+	// viewport is the root-owned body region this screen renders into, and
+	// content is the stable inner region it lays its widgets out within.
 	viewport shared.Rect
+	content  shared.Rect
 }
 
 func New(components []entity.Component, selected map[int]bool, versionRequirements map[string]string) Model {
@@ -60,8 +61,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case shared.ViewportMsg:
 		m.viewport = msg.Viewport
-		m.help.Width = m.viewport.Width
-		m.table.SetWidth(shared.TableWidth(m.viewport.Width))
+		m.content = msg.Content
+		m.help.Width = m.content.Width
+		m.table.SetWidth(m.content.Width)
 		m.table.SetHeight(m.selectionTableHeight())
 	case tea.MouseEvent:
 		return m.updateMouse(msg)

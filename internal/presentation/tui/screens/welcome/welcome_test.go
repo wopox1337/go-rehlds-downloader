@@ -53,7 +53,7 @@ func TestQuitProducesQuitMsg(t *testing.T) {
 func TestViewportSetsHelpWidth(t *testing.T) {
 	m := New()
 
-	mm, _ := m.Update(shared.ViewportMsg{Viewport: shared.Rect{Width: 100, Height: 30}})
+	mm, _ := m.Update(shared.ViewportMsg{Viewport: shared.Rect{Width: 100, Height: 30}, Content: shared.Rect{Width: 100, Height: 30}})
 	updated := mm.(Model)
 	if updated.help.Width != 100 {
 		t.Errorf("help.Width = %d, want 100", updated.help.Width)

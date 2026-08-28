@@ -61,11 +61,13 @@ type VersionSelectedMsg struct {
 	Version     string
 }
 
-// ViewportMsg carries the root-owned body viewport to the active screen. The
-// root is the single owner of terminal dimensions and the outer application
-// chrome; screens lay out relative to this viewport only.
+// ViewportMsg carries the root-owned body viewport and the derived Content
+// sub-rect to the active screen. The root is the single owner of terminal
+// dimensions, the outer application chrome and the content size policy; screens
+// lay out relative to Content only.
 type ViewportMsg struct {
 	Viewport Rect
+	Content  Rect
 }
 
 // Quit returns a command producing QuitMsg, which the router turns into

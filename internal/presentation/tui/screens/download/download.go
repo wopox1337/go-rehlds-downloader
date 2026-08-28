@@ -46,6 +46,7 @@ type Model struct {
 	downloadStart time.Time
 
 	viewport shared.Rect
+	content  shared.Rect
 }
 
 // New creates the download screen. viewport is the root-owned body viewport
@@ -97,9 +98,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case shared.ViewportMsg:
 		m.viewport = msg.Viewport
-		m.overall.Width = shared.ProgressBarWidth(m.viewport.Width)
+		m.content = msg.Content
+		m.overall.Width = shared.ProgressBarWidth(m.content.Width)
 		for id, cp := range m.downloads {
-			cp.progress.Width = shared.StatusBarWidth(m.viewport.Width)
+			cp.progress.Width = shared.StatusBarWidth(m.content.Width)
 			m.downloads[id] = cp
 		}
 	case tea.KeyMsg:
@@ -128,7 +130,7 @@ func (m Model) View() string {
 	b.WriteString(m.overall.View())
 	b.WriteString("\n\n")
 
-	b.WriteString(shared.ComponentTable(m.viewport.Width, m.componentRows()))
+	b.WriteString(shared.ComponentTable(m.content.Width, m.componentRows()))
 	b.WriteString("\n\n")
 
 	if m.cancelling {

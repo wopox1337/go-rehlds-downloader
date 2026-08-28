@@ -438,10 +438,11 @@ func maxLineWidth(s string) int {
 // clipping of the body to the viewport.
 func renderScreenFramed(t *testing.T, root model, s tea.Model) string {
 	t.Helper()
-	nm, _ := s.Update(shared.ViewportMsg{Viewport: root.layout.Body})
+	nm, _ := s.Update(shared.ViewportMsg{Viewport: root.layout.Body, Content: root.layout.Content})
 	s = nm
-	body := shared.ClipToHeight(s.View(), root.layout.Body.Width, root.layout.Body.Height)
-	return shared.FrameStyle.Render(root.headerView() + "\n\n" + body)
+	header := shared.ConstrainWidth(root.headerView(), root.layout.Content.Width)
+	body := shared.ClipToHeight(s.View(), root.layout.Content.Width, root.layout.Body.Height)
+	return shared.FrameStyle.Render(header + "\n\n" + body)
 }
 
 // TestScreensStayWithinViewport verifies that every screen renders no wider
@@ -477,10 +478,62 @@ func TestScreensStayWithinViewport(t *testing.T) {
 	}
 }
 
+// TestContentWidthStableAcrossScreensOnWideTerminal is a regression test for
+// the size-policy contract: on a wide terminal the content is capped at the
+// layout's Content width (not stretched to the full terminal width) and the
+// framed width is identical across every screen, so switching screens never
+// changes the outer content geometry.
+func TestContentWidthStableAcrossScreensOnWideTerminal(t *testing.T) {
+	root := newTestModel(t)
+	mm, _ := root.Update(tea.WindowSizeMsg{Width: 200, Height: 60})
+	root = mm.(model)
+
+	if root.layout.Content.Width >= root.layout.Body.Width {
+		t.Errorf("Content.Width = %d must be capped below Body.Width %d on a wide terminal",
+			root.layout.Content.Width, root.layout.Body.Width)
+	}
+
+	selected := map[int]bool{0: true}
+	releases := map[string]entity.Release{"rehlds": {TagName: "3.8.1.0"}}
+	screens := []struct {
+		name string
+		view string
+	}{
+		{"welcome", renderScreenFramed(t, root, welcome.New())},
+		{"ostarget", renderScreenFramed(t, root, ostarget.New())},
+		{"select", renderScreenFramed(t, root, selection.New(root.components, selected, nil))},
+		{"version", renderScreenFramed(t, root, version.New(root.components[0], ""))},
+		{"confirm", renderScreenFramed(t, root, confirm.New(root.deps.ctx, root.deps.application.GetRelease, root.components, selected, shared.EffectiveTargetOS(), nil))},
+		{"download", renderScreenFramed(t, root, download.New(root.deps.ctx, root.deps.application.Download, root.components, releases, shared.EffectiveTargetOS(), root.layout.Body, root.outputPath, nil))},
+		{"done", renderScreenFramed(t, root, done.New(nil, nil, root.components, 0))},
+	}
+
+	var stable int
+	for i, s := range screens {
+		w := maxLineWidth(s.view)
+		if i == 0 {
+			stable = w
+		} else if w != stable {
+			t.Errorf("%s screen width = %d, want stable %d (no layout jumping)", s.name, w, stable)
+		}
+		// The content must not stretch across the whole terminal body.
+		if w > root.layout.Body.Width+shared.FrameChromeWidth {
+			t.Errorf("%s screen %d columns wide, want <= %d (not stretched to terminal)",
+				s.name, w, root.layout.Body.Width+shared.FrameChromeWidth)
+		}
+	}
+	// The frame adds chrome to the capped content width, so the stable width is
+	// strictly between the capped content and the full terminal body.
+	if stable <= root.layout.Content.Width {
+		t.Errorf("stable width %d should exceed capped Content %d by the frame chrome", stable, root.layout.Content.Width)
+	}
+}
+
 // applyViewport routes a ViewportMsg into a screen so it lays out for the
-// root's body viewport, mirroring switchTo.
+// root's body viewport and content rect, mirroring switchTo.
 func applyViewport(s tea.Model, v shared.Rect) tea.Model {
-	nm, _ := s.Update(shared.ViewportMsg{Viewport: v})
+	content := shared.ContentRect(v, shared.DefaultSizePolicy())
+	nm, _ := s.Update(shared.ViewportMsg{Viewport: v, Content: content})
 	return nm
 }
 

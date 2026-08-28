@@ -186,7 +186,7 @@ func TestViewportResizesTable(t *testing.T) {
 	m.viewport = shared.Rect{}
 	m.table.SetWidth(0)
 
-	mm, cmd := m.Update(shared.ViewportMsg{Viewport: shared.Rect{Width: 100, Height: 30}})
+	mm, cmd := m.Update(shared.ViewportMsg{Viewport: shared.Rect{Width: 100, Height: 30}, Content: shared.Rect{Width: 100, Height: 30}})
 	if cmd != nil {
 		t.Fatalf("Update(ViewportMsg) cmd = %v, want nil", cmd)
 	}

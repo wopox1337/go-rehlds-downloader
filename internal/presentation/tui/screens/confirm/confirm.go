@@ -38,6 +38,7 @@ type Model struct {
 	showHelp bool
 
 	viewport shared.Rect
+	content  shared.Rect
 }
 
 func New(ctx context.Context, getRelease *getrelease.Handler, components []entity.Component, selected map[int]bool, targetOS entity.OS, versionRequirements map[string]string) Model {
@@ -72,7 +73,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case shared.ViewportMsg:
 		m.viewport = msg.Viewport
-		m.help.Width = m.viewport.Width
+		m.content = msg.Content
+		m.help.Width = m.content.Width
 	case tea.KeyMsg:
 		switch {
 		case key.Matches(msg, shared.Keys.Quit):
@@ -123,7 +125,7 @@ func (m Model) View() string {
 		return b.String()
 	}
 
-	b.WriteString(shared.ComponentTable(m.viewport.Width, m.componentRows()))
+	b.WriteString(shared.ComponentTable(m.content.Width, m.componentRows()))
 	b.WriteString("\n\n")
 
 	if m.resolveErr != nil {

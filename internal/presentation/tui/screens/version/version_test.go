@@ -178,7 +178,7 @@ func TestVersionScreenViewport(t *testing.T) {
 	c := testComponent(t)
 	m := newTestModel(t, c, "")
 
-	mm, _ := m.Update(shared.ViewportMsg{Viewport: shared.Rect{Width: 100, Height: 40}})
+	mm, _ := m.Update(shared.ViewportMsg{Viewport: shared.Rect{Width: 100, Height: 40}, Content: shared.Rect{Width: 100, Height: 40}})
 	updated := mm.(Model)
 	if updated.viewport.Width != 100 || updated.viewport.Height != 40 {
 		t.Errorf("viewport = %dx%d, want 100x40", updated.viewport.Width, updated.viewport.Height)

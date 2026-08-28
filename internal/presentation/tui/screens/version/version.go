@@ -35,9 +35,10 @@ type Model struct {
 	help     help.Model
 	showHelp bool
 
-	// viewport is the root-owned body region this screen renders into. The
-	// screen owns only the layout of its own widgets relative to the viewport.
+	// viewport is the root-owned body region this screen renders into, and
+	// content is the stable inner region it lays its widgets out within.
 	viewport shared.Rect
+	content  shared.Rect
 }
 
 // New creates a version selection screen for the given component. pinned is
@@ -58,7 +59,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case shared.ViewportMsg:
 		m.viewport = msg.Viewport
-		m.help.Width = m.viewport.Width
+		m.content = msg.Content
+		m.help.Width = m.content.Width
 		m.table.SetWidth(m.tableWidth())
 		m.table.SetHeight(m.versionTableHeight())
 	case tea.KeyMsg:
@@ -201,7 +203,7 @@ func (m Model) statusBarView() string {
 }
 
 func (m Model) tableWidth() int {
-	w := shared.TableWidth(m.viewport.Width)
+	w := shared.TableWidth(m.content.Width)
 	if w < 40 {
 		w = 40
 	}

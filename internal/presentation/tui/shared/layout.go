@@ -15,10 +15,35 @@ type Rect struct {
 	Height int
 }
 
+// SizePolicy is the single global, layout-layer-owned configuration of the
+// application content dimensions. It intentionally owns every min/max bound so
+// individual screens never decide their own outer size: screens receive the
+// computed Content rect and lay out their widgets relative to it. A zero value
+// for a bound means "no limit in that direction".
+type SizePolicy struct {
+	MinWidth  int
+	MaxWidth  int
+	MinHeight int
+	MaxHeight int
+}
+
+// DefaultSizePolicy caps the content width so wide terminals do not stretch
+// the UI across the whole screen, while leaving the height unbounded: screens
+// are top-aligned and fill the body, and the root enforces the vertical limit
+// by clipping the body to Layout.Body.Height.
+func DefaultSizePolicy() SizePolicy {
+	return SizePolicy{
+		MinWidth:  84,
+		MaxWidth:  100,
+		MinHeight: 0,
+		MaxHeight: 0,
+	}
+}
+
 // Layout is the root-owned application layout. The root model owns the
 // terminal dimensions, the shared frame and the header, and hands each active
-// screen only its Body viewport so a screen never has to know about the outer
-// application chrome.
+// screen only its Body viewport plus the Content sub-rect so a screen never has
+// to know about the outer application chrome or the content size policy.
 type Layout struct {
 	// TerminalWidth / TerminalHeight are the actual terminal dimensions.
 	TerminalWidth  int
@@ -29,6 +54,12 @@ type Layout struct {
 
 	// Body is the viewport handed to the active screen.
 	Body Rect
+
+	// Content is the stable inner region of the body derived from Body and the
+	// content SizePolicy (width capped / height-clamped, centered within the
+	// body). All screens lay their widgets out relative to Content so the
+	// outer geometry does not change when switching between screens.
+	Content Rect
 
 	// Footer is reserved for future use (e.g. global controls / panes, #26).
 	Footer Rect
@@ -55,7 +86,14 @@ const (
 // NewLayout computes the application layout for a terminal of the given size.
 // The body viewport excludes the frame chrome and the header, so screens can
 // lay out relative to it without knowing about the outer application surface.
+// The Content rect is derived from the body port and the content SizePolicy.
 func NewLayout(width, height int) Layout {
+	return NewLayoutWithPolicy(width, height, DefaultSizePolicy())
+}
+
+// NewLayoutWithPolicy computes the application layout using an explicit content
+// SizePolicy, so tests can exercise the bound and centering behavior.
+func NewLayoutWithPolicy(width, height int, policy SizePolicy) Layout {
 	l := Layout{
 		TerminalWidth:  width,
 		TerminalHeight: height,
@@ -86,8 +124,48 @@ func NewLayout(width, height int) Layout {
 		Width:  bodyWidth,
 		Height: bodyHeight,
 	}
+	l.Content = ContentRect(l.Body, policy)
 
 	return l
+}
+
+// ContentRect computes the stable content region of a body across a size
+// policy. The width is capped at MaxWidth, and the MinWidth floor is only
+// honoured when the body can actually provide it (so a tiny body is never
+// forced wider than it is); the height is clamped the same way. The result is
+// centered within the body.
+func ContentRect(body Rect, policy SizePolicy) Rect {
+	w := bound(body.Width, policy.MinWidth, policy.MaxWidth)
+	h := bound(body.Height, policy.MinHeight, policy.MaxHeight)
+	// A floor must never push the content past what the body can supply.
+	if w > body.Width {
+		w = body.Width
+	}
+	if h > body.Height {
+		h = body.Height
+	}
+	return Rect{
+		X:      body.X + (body.Width-w)/2,
+		Y:      body.Y,
+		Width:  w,
+		Height: h,
+	}
+}
+
+// bound clamps v into [min, max]; zero min/max mean "no limit" on that side.
+// The result never exceeds v's own magnitude on the min side unless v already
+// meets the floor, so a tiny body is never forced wider than it is.
+func bound(v, min, max int) int {
+	if v < 1 {
+		v = 1
+	}
+	if max > 0 && v > max {
+		v = max
+	}
+	if min > 0 && v < min {
+		v = min
+	}
+	return v
 }
 
 // ClipToHeight constrains rendered content to at most maxLines *terminal rows*,
@@ -160,4 +238,24 @@ func renderedRows(ln string, width int) int {
 		rows++
 	}
 	return rows
+}
+
+// ConstrainWidth wraps s so every logical line renders to exactly width columns
+// (padding shorter lines and wrapping longer ones). The root uses it to render
+// the header and body at a fixed Content width, so the framed total width is
+// stable across screens and never stretches across a wide terminal.
+func ConstrainWidth(s string, width int) string {
+	if width < 1 {
+		return s
+	}
+	return lipgloss.NewStyle().Width(width).Render(s)
+}
+
+// ConstrainBlock centers a framed block horizontally within a width by padding
+// the leading margin, leaving the block itself untouched.
+func ConstrainBlock(s string, width int) string {
+	if width < 1 {
+		return s
+	}
+	return lipgloss.NewStyle().Width(width).Align(lipgloss.Center).Render(s)
 }

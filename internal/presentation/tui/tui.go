@@ -206,13 +206,14 @@ func (m model) switchTo(id screenID, s tea.Model) model {
 	return m
 }
 
-// forwardViewport sends the current body viewport to the active screen so it
-// lays out relative to the viewport instead of the terminal size.
+// forwardViewport sends the current body viewport and derived content rect to
+// the active screen so it lays out relative to them instead of the terminal
+// size.
 func (m model) forwardViewport() (tea.Model, tea.Cmd) {
 	if m.screen == nil {
 		return m.screen, nil
 	}
-	nm, cmd := m.screen.Update(shared.ViewportMsg{Viewport: m.layout.Body})
+	nm, cmd := m.screen.Update(shared.ViewportMsg{Viewport: m.layout.Body, Content: m.layout.Content})
 	return nm, cmd
 }
 
@@ -229,12 +230,18 @@ func (m model) View() string {
 	if m.screen != nil {
 		body = m.screen.View()
 	}
-	// The body viewport's Height is an enforced rendering constraint: the
-	// screen content is clipped to Layout.Body.Height rows so the outer frame
-	// can never be pushed past the terminal edge by a screen that exceeds its
+	// Constrain the header and body to the stable content width so the framed
+	// total width is the same for every screen and never stretches across a
+	// wide terminal. The body height is then an enforced rendering constraint:
+	// the content is clipped to Layout.Body.Height rows so the outer frame can
+	// never be pushed past the terminal edge by a screen that exceeds its
 	// allocated region.
-	body = shared.ClipToHeight(body, m.layout.Body.Width, m.layout.Body.Height)
-	return m.framed(m.headerView() + "\n\n" + body)
+	header := shared.ConstrainWidth(m.headerView(), m.layout.Content.Width)
+	body = shared.ClipToHeight(body, m.layout.Content.Width, m.layout.Body.Height)
+	framed := m.framed(header + "\n\n" + body)
+	// Center the frame horizontally within the terminal body so wide terminals
+	// show the UI centered rather than stretched across the whole width.
+	return shared.ConstrainBlock(framed, m.layout.Body.Width+shared.FrameChromeWidth)
 }
 
 // framed wraps a screen body in the shared rounded border so every step of the

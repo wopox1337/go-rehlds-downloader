@@ -114,3 +114,63 @@ func TestClipToHeightAccountsForWrapping(t *testing.T) {
 		t.Errorf("wrapping fits = %q, want unchanged", got)
 	}
 }
+
+func TestContentRectCapsWidthOnWideTerminal(t *testing.T) {
+	// At a wide terminal the body is wider than the policy's MaxWidth, so the
+	// content width is capped and the content rect is centered within the body.
+	l := NewLayout(200, 60)
+	pol := DefaultSizePolicy()
+	if l.Content.Width != pol.MaxWidth {
+		t.Errorf("Content.Width = %d, want MaxWidth %d", l.Content.Width, pol.MaxWidth)
+	}
+	if l.Content.Width > l.Body.Width {
+		t.Errorf("content %d wider than body %d", l.Content.Width, l.Body.Width)
+	}
+	wantX := l.Body.X + (l.Body.Width-l.Content.Width)/2
+	if l.Content.X != wantX {
+		t.Errorf("Content.X = %d, want centered %d", l.Content.X, wantX)
+	}
+}
+
+func TestContentRectFillsBodyAtMinimum(t *testing.T) {
+	// At the minimum terminal the body is narrower than MaxWidth, so the content
+	// fills the body (no cap, no centering offset).
+	l := NewLayout(84, 24)
+	if l.Content.Width != l.Body.Width {
+		t.Errorf("Content.Width = %d, want body %d at minimum", l.Content.Width, l.Body.Width)
+	}
+	if l.Content.X != l.Body.X {
+		t.Errorf("Content.X = %d, want body.X %d at minimum (no offset)", l.Content.X, l.Body.X)
+	}
+	if l.Content.Height != l.Body.Height {
+		t.Errorf("Content.Height = %d, want body %d", l.Content.Height, l.Body.Height)
+	}
+}
+
+func TestContentNeverForcedAboveAvailableWidth(t *testing.T) {
+	// On a very narrow body the MinWidth floor must not push the content wider
+	// than the available body width.
+	body := Rect{Width: 30, Height: 20}
+	pol := SizePolicy{MinWidth: 84, MaxWidth: 100, MinHeight: 0, MaxHeight: 0}
+	got := ContentRect(body, pol)
+	if got.Width != 30 {
+		t.Errorf("Content.Width = %d, want available 30 (min must not exceed body)", got.Width)
+	}
+}
+
+func TestContentRectRecomputesOnResize(t *testing.T) {
+	// Resizing across the MaxWidth boundary must recompute Content: a terminal
+	// just above the minimum yields Content == Body, while a wide terminal caps
+	// Content at MaxWidth.
+	narrow := NewLayout(84, 24)
+	wide := NewLayout(200, 60)
+	if narrow.Content.Width != narrow.Body.Width {
+		t.Errorf("narrow Content.Width = %d, want body %d", narrow.Content.Width, narrow.Body.Width)
+	}
+	if wide.Content.Width != DefaultSizePolicy().MaxWidth {
+		t.Errorf("wide Content.Width = %d, want MaxWidth %d", wide.Content.Width, DefaultSizePolicy().MaxWidth)
+	}
+	if wide.Content.Width == narrow.Content.Width {
+		t.Errorf("resize did not change Content width (%d)", wide.Content.Width)
+	}
+}

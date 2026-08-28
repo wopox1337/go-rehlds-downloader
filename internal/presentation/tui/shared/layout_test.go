@@ -53,31 +53,33 @@ func TestNewLayoutBodyNeverNegative(t *testing.T) {
 func TestClipToHeight(t *testing.T) {
 	body := "a\nb\nc\nd"
 	short := "x\ny"
+	// width 100 is wider than every line, so rows == logical lines.
 	cases := []struct {
 		name  string
 		in    string
+		width int
 		max   int
 		lines int
 		clips bool
 	}{
-		{"fits exactly", body, 4, 4, false},
-		{"shorter than limit untouched", short, 10, 2, false},
-		{"clips overflow", body, 2, 2, true},
-		{"clips overflow single", body, 1, 1, true},
-		{"zero limit empty", body, 0, -1, false},
-		{"negative limit empty", body, -1, -1, false},
+		{"fits exactly", body, 100, 4, 4, false},
+		{"shorter than limit untouched", short, 100, 10, 2, false},
+		{"clips overflow", body, 100, 2, 2, true},
+		{"clips overflow single", body, 100, 1, 1, true},
+		{"zero limit empty", body, 100, 0, -1, false},
+		{"negative limit empty", body, 100, -1, -1, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := ClipToHeight(c.in, c.max)
+			got := ClipToHeight(c.in, c.width, c.max)
 			if c.lines < 0 {
 				if got != "" {
-					t.Errorf("ClipToHeight(%q,%d) = %q, want empty", c.in, c.max, got)
+					t.Errorf("ClipToHeight(%q,%d,%d) = %q, want empty", c.in, c.width, c.max, got)
 				}
 				return
 			}
 			if n := len(strings.Split(got, "\n")); n != c.lines {
-				t.Errorf("ClipToHeight(%q,%d) = %d lines, want %d", c.in, c.max, n, c.lines)
+				t.Errorf("ClipToHeight(%q,%d,%d) = %d rows, want %d", c.in, c.width, c.max, n, c.lines)
 			}
 			if c.clips && !strings.HasSuffix(got, "…") {
 				t.Errorf("clipped output missing ellipsis: %q", got)
@@ -86,5 +88,29 @@ func TestClipToHeight(t *testing.T) {
 				t.Errorf("unclipped output has ellipsis: %q", got)
 			}
 		})
+	}
+}
+
+// TestClipToHeightAccountsForWrapping verifies the rendered-row budget accounts
+// for a single logical line wrapping to several terminal rows at the width, so
+// the output is bounded by maxLines terminal rows and never by logical lines.
+func TestClipToHeightAccountsForWrapping(t *testing.T) {
+	// "aaaaaaaaaa" is 10 chars; at width 5 it wraps to 2 terminal rows.
+
+	// max 2 rows: reserved 1 for the ellipsis, and the 2-row line alone
+	// exceeds the 1-row budget, so nothing content survives.
+	if got := ClipToHeight("aaaaaaaaaa\nb", 5, 2); got != "…" {
+		t.Errorf("wrapping max2 = %q, want ellipsis-only", got)
+	}
+
+	// max 3 rows: "aaaaaaaaaa" (2 rows) fits the 2-row budget; the next line
+	// would overflow, so it is clipped and the ellipsis becomes row 3.
+	if got := ClipToHeight("aaaaaaaaaa\nb\nc", 5, 3); got != "aaaaaaaaaa\n…" {
+		t.Errorf("wrapping max3 = %q, want %q", got, "aaaaaaaaaa\n…")
+	}
+
+	// A wrapping body whose total rows fit exactly within maxLines is untouched.
+	if got := ClipToHeight("aaaaaaaaaa\nb", 5, 3); got != "aaaaaaaaaa\nb" {
+		t.Errorf("wrapping fits = %q, want unchanged", got)
 	}
 }

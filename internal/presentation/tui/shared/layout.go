@@ -1,6 +1,10 @@
 package shared
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/charmbracelet/lipgloss"
+)
 
 // Rect is a viewport region in terminal character cells. Coordinates are
 // zero-based from the top-left of the terminal.
@@ -86,29 +90,74 @@ func NewLayout(width, height int) Layout {
 	return l
 }
 
-// ClipToHeight constrains rendered content to at most maxLines lines so the
-// body viewport's Height is an enforced rendering constraint rather than only
-// a declared region. Content beyond the limit is dropped and the ellipsis
-// becomes the final line, so the output is never taller than maxLines.
-// Individual lines are preserved whole (respecting ANSI), so only whole lines
-// are cut; a trailing blank line from the input is trimmed so it never counts
-// as an extra row.
-func ClipToHeight(s string, maxLines int) string {
+// ClipToHeight constrains rendered content to at most maxLines *terminal rows*,
+// so the body viewport's Height is an enforced rendering constraint rather than
+// only a declared region. Because a single logical line may wrap to several
+// terminal rows at the given width, the row count accounts for wrapping: each
+// line contributes ceil(display_width/width) rows, matching how the terminal
+// would lay the body out at that width.
+//
+// Content beyond the limit is dropped and the ellipsis becomes the final line,
+// so the kept output is never taller than maxLines rows. Whole logical lines
+// are preserved (so ANSI is never split mid-line); consequently a single line
+// that alone exceeds the budget is dropped rather than partially shown. A
+// trailing blank line from the input is trimmed so it never counts as an extra
+// row. Rows are estimated conservatively (hard char-wrap upper bound), so the
+// result is guaranteed to fit even when word-wrap would produce fewer rows.
+func ClipToHeight(s string, width, maxLines int) string {
 	if maxLines <= 0 {
 		return ""
+	}
+	if width < 1 {
+		width = 1
 	}
 	body := strings.TrimRight(s, "\n")
 	if body == "" {
 		return ""
 	}
 	lines := strings.Split(body, "\n")
-	if len(lines) <= maxLines {
+
+	total := 0
+	for _, ln := range lines {
+		total += renderedRows(ln, width)
+	}
+	if total <= maxLines {
 		return body
 	}
-	// Reserve the final line for the clip marker; keep maxLines-1 content rows.
 	if maxLines <= 1 {
 		return "…"
 	}
-	kept := lines[:maxLines-1]
-	return strings.Join(kept, "\n") + "\n…"
+
+	// Keep whole logical lines while they fit below the ellipsis row, which
+	// reserves the final row for the clip marker.
+	budget := maxLines - 1
+	rows := 0
+	end := 0
+	for i, ln := range lines {
+		r := renderedRows(ln, width)
+		if rows+r > budget {
+			break
+		}
+		rows += r
+		end = i + 1
+	}
+	if end == 0 {
+		return "…"
+	}
+	return strings.Join(lines[:end], "\n") + "\n…"
+}
+
+// renderedRows returns the number of terminal rows a single logical line
+// occupies when rendered at the given width: an empty or zero-width line is one
+// row, otherwise ceil(display_width/width) with a minimum of one.
+func renderedRows(ln string, width int) int {
+	w := lipgloss.Width(ln)
+	if w <= 0 {
+		return 1
+	}
+	rows := w / width
+	if w%width != 0 {
+		rows++
+	}
+	return rows
 }

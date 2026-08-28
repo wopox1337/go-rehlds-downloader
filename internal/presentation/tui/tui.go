@@ -230,10 +230,10 @@ func (m model) View() string {
 		body = m.screen.View()
 	}
 	// The body viewport's Height is an enforced rendering constraint: the
-	// screen content is clipped to Layout.Body.Height so the outer frame can
-	// never be pushed past the terminal edge by a screen that exceeds its
+	// screen content is clipped to Layout.Body.Height rows so the outer frame
+	// can never be pushed past the terminal edge by a screen that exceeds its
 	// allocated region.
-	body = shared.ClipToHeight(body, m.layout.Body.Height)
+	body = shared.ClipToHeight(body, m.layout.Body.Width, m.layout.Body.Height)
 	return m.framed(m.headerView() + "\n\n" + body)
 }
 

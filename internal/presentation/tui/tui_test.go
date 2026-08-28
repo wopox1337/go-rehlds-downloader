@@ -435,12 +435,12 @@ func maxLineWidth(s string) int {
 
 // renderScreenFramed applies the root's current body viewport to a screen and
 // wraps it in the same frame the root model uses, matching the root's vertical
-// clipping of the body to Layout.Body.Height.
+// clipping of the body to the viewport.
 func renderScreenFramed(t *testing.T, root model, s tea.Model) string {
 	t.Helper()
 	nm, _ := s.Update(shared.ViewportMsg{Viewport: root.layout.Body})
 	s = nm
-	body := shared.ClipToHeight(s.View(), root.layout.Body.Height)
+	body := shared.ClipToHeight(s.View(), root.layout.Body.Width, root.layout.Body.Height)
 	return shared.FrameStyle.Render(root.headerView() + "\n\n" + body)
 }
 
@@ -519,6 +519,7 @@ func TestRenderNeverExceedsTerminalHeight(t *testing.T) {
 				{"selection", applyViewport(selection.New(root.components, allSelected, nil), root.layout.Body)},
 				{"version", applyViewport(version.New(root.components[0], ""), root.layout.Body)},
 				{"confirm", applyViewport(confirm.New(root.deps.ctx, root.deps.application.GetRelease, root.components, allSelected, shared.EffectiveTargetOS(), nil), root.layout.Body)},
+				{"download", applyViewport(download.New(root.deps.ctx, root.deps.application.Download, root.components, nil, shared.EffectiveTargetOS(), root.layout.Body, root.outputPath, nil), root.layout.Body)},
 				{"done", applyViewport(done.New(nil, nil, root.components, 0), root.layout.Body)},
 			}
 			for _, sc := range screens {

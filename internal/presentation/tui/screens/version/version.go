@@ -218,7 +218,7 @@ func (m Model) versionTableHeight() int {
 		lipgloss.Height(m.statusBarView()) +
 		1 + // blank
 		lipgloss.Height(m.helpView())
-	h := m.viewport.Height - above - below
+	h := m.content.Height - above - below
 	if h < 3 {
 		h = 3
 	}

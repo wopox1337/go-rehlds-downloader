@@ -239,7 +239,7 @@ func (m Model) selectionVisibleRows() int {
 		1 + // blank
 		lipgloss.Height(m.helpView()) +
 		1 // scroll hint line
-	h := m.viewport.Height - below
+	h := m.content.Height - below
 	if h < 3 {
 		h = 3
 	}

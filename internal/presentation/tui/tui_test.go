@@ -441,7 +441,7 @@ func renderScreenFramed(t *testing.T, root model, s tea.Model) string {
 	nm, _ := s.Update(shared.ViewportMsg{Viewport: root.layout.Body, Content: root.layout.Content})
 	s = nm
 	header := shared.ConstrainWidth(root.headerView(), root.layout.Content.Width)
-	body := shared.ClipToHeight(s.View(), root.layout.Content.Width, root.layout.Body.Height)
+	body := shared.ConstrainHeight(s.View(), root.layout.Content.Width, root.layout.Content.Height)
 	return shared.FrameStyle.Render(header + "\n\n" + body)
 }
 
@@ -640,5 +640,60 @@ func TestMouseTranslatedToViewportLocal(t *testing.T) {
 	sm = updated.screen.(selection.Model)
 	if sm.Selected(1) {
 		t.Error("click in the table header toggled a component; header must not be a selectable row")
+	}
+}
+
+// TestFrameGeometryStableAcrossScreens is a regression test for the size-policy
+// contract: for a given terminal size every screen must be rendered into the
+// same Content rect, so the framed outer geometry (width and height) is
+// identical no matter which screen is active. This guarantees switching between
+// Select, Confirm, Version Select and Download does not cause the UI to jump.
+func TestFrameGeometryStableAcrossScreens(t *testing.T) {
+	sizes := []struct{ w, h int }{{84, 24}, {120, 40}, {200, 60}}
+
+	for _, sz := range sizes {
+		t.Run(fmt.Sprintf("%dx%d", sz.w, sz.h), func(t *testing.T) {
+			root := newTestModel(t)
+			mm, _ := root.Update(tea.WindowSizeMsg{Width: sz.w, Height: sz.h})
+			root = mm.(model)
+
+			selected := map[int]bool{0: true, 1: true, 2: true}
+			releases := map[string]entity.Release{"rehlds": {TagName: "3.8.1.0"}}
+			screens := []struct {
+				name string
+				view string
+			}{
+				{"welcome", renderScreenFramed(t, root, welcome.New())},
+				{"ostarget", renderScreenFramed(t, root, ostarget.New())},
+				{"select", renderScreenFramed(t, root, selection.New(root.components, selected, nil))},
+				{"version", renderScreenFramed(t, root, version.New(root.components[0], ""))},
+				{"confirm", renderScreenFramed(t, root, confirm.New(root.deps.ctx, root.deps.application.GetRelease, root.components, selected, shared.EffectiveTargetOS(), nil))},
+				{"download", renderScreenFramed(t, root, download.New(root.deps.ctx, root.deps.application.Download, root.components, releases, shared.EffectiveTargetOS(), root.layout.Body, root.outputPath, nil))},
+				{"done", renderScreenFramed(t, root, done.New(nil, nil, root.components, 0))},
+			}
+
+			var refWidth, refHeight int
+			for i, s := range screens {
+				w := maxLineWidth(s.view)
+				h := len(strings.Split(s.view, "\n"))
+				if i == 0 {
+					refWidth, refHeight = w, h
+					continue
+				}
+				if w != refWidth {
+					t.Errorf("%s width = %d, want stable %d", s.name, w, refWidth)
+				}
+				if h != refHeight {
+					t.Errorf("%s height = %d, want stable %d", s.name, h, refHeight)
+				}
+			}
+
+			// The framed output must never exceed the terminal even when padded
+			// to the stable Content height.
+			frameHeight := len(strings.Split(root.View(), "\n"))
+			if frameHeight > sz.h {
+				t.Errorf("root render %d lines, want <= %d", frameHeight, sz.h)
+			}
+		})
 	}
 }

@@ -34,6 +34,7 @@ type Model struct {
 	showHelp bool
 
 	viewport shared.Rect
+	content  shared.Rect
 }
 
 // New creates the OS selection screen with "All" preselected.
@@ -59,7 +60,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case shared.ViewportMsg:
 		m.viewport = msg.Viewport
-		m.help.Width = m.viewport.Width
+		m.content = msg.Content
+		m.help.Width = m.content.Width
 	case tea.KeyMsg:
 		switch {
 		case key.Matches(msg, shared.Keys.Quit):

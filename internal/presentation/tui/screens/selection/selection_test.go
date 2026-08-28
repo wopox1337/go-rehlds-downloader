@@ -20,6 +20,7 @@ func newTestModel(t *testing.T) Model {
 	components := a.Catalog.Handle(listcomponents.Query{})
 	m := New(components, nil, nil)
 	m.viewport = shared.Rect{Width: 100, Height: 30}
+	m.content = shared.Rect{Width: 100, Height: 30}
 	m.help.Width = 100
 	m.table.SetWidth(shared.TableWidth(100))
 	m.table.SetHeight(m.selectionTableHeight())
@@ -203,9 +204,9 @@ func TestViewportResizesTable(t *testing.T) {
 // viewport so the component list scrolls instead of overflowing.
 func TestSelectionTableHeightAdapts(t *testing.T) {
 	m := newTestModel(t)
-	m.viewport.Height = 40
+	m.content.Height = 40
 	tall := m.selectionTableHeight()
-	m.viewport.Height = 14
+	m.content.Height = 14
 	short := m.selectionTableHeight()
 
 	if short >= tall {
@@ -219,6 +220,7 @@ func TestSelectionTableHeightAdapts(t *testing.T) {
 // TestSelectionViewLayout ensures the table renders the right header and rows.
 func TestSelectionViewLayout(t *testing.T) {
 	m := newTestModel(t)
+	m.content.Height = 40
 	view := m.View()
 
 	if !strings.Contains(view, "Component") {
@@ -241,12 +243,12 @@ func TestSelectionViewLayout(t *testing.T) {
 // can be scrolled when the rows do not fit the window.
 func TestScrollHintShowsOnSmallWindows(t *testing.T) {
 	m := newTestModel(t)
-	m.viewport.Height = 40
+	m.content.Height = 40
 	if hint := m.scrollHint(); hint != "" {
 		t.Errorf("scrollHint with tall window = %q, want empty", hint)
 	}
 
-	m.viewport.Height = 14
+	m.content.Height = 14
 	m.table.SetHeight(m.selectionTableHeight())
 	if !m.selectionScrollable() {
 		t.Fatal("list should be scrollable on a small window")

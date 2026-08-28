@@ -230,14 +230,13 @@ func (m model) View() string {
 	if m.screen != nil {
 		body = m.screen.View()
 	}
-	// Constrain the header and body to the stable content width so the framed
-	// total width is the same for every screen and never stretches across a
-	// wide terminal. The body height is then an enforced rendering constraint:
-	// the content is clipped to Layout.Body.Height rows so the outer frame can
-	// never be pushed past the terminal edge by a screen that exceeds its
-	// allocated region.
+	// Render the header and body at the stable Content rect so the framed total
+	// geometry is identical for every screen: the width is capped/centered
+	// (never stretched across a wide terminal) and the body is padded/clipped to
+	// exactly Content.Height rows, so a screen that renders fewer or more lines
+	// cannot change the outer height when switching screens.
 	header := shared.ConstrainWidth(m.headerView(), m.layout.Content.Width)
-	body = shared.ClipToHeight(body, m.layout.Content.Width, m.layout.Body.Height)
+	body = shared.ConstrainHeight(body, m.layout.Content.Width, m.layout.Content.Height)
 	framed := m.framed(header + "\n\n" + body)
 	// Center the frame horizontally within the terminal body so wide terminals
 	// show the UI centered rather than stretched across the whole width.

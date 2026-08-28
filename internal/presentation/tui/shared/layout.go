@@ -27,16 +27,17 @@ type SizePolicy struct {
 	MaxHeight int
 }
 
-// DefaultSizePolicy caps the content width so wide terminals do not stretch
-// the UI across the whole screen, while leaving the height unbounded: screens
-// are top-aligned and fill the body, and the root enforces the vertical limit
-// by clipping the body to Layout.Body.Height.
+// DefaultSizePolicy is the single, deterministic content contract. It caps the
+// content width and height so wide/tall terminals do not stretch the UI across
+// the whole screen, and it provides a stable minimum for both dimensions. Every
+// screen is rendered into the same Content rect, so the outer geometry does not
+// depend on which screen is active.
 func DefaultSizePolicy() SizePolicy {
 	return SizePolicy{
 		MinWidth:  84,
 		MaxWidth:  100,
-		MinHeight: 0,
-		MaxHeight: 0,
+		MinHeight: 16,
+		MaxHeight: 40,
 	}
 }
 
@@ -249,6 +250,31 @@ func ConstrainWidth(s string, width int) string {
 		return s
 	}
 	return lipgloss.NewStyle().Width(width).Render(s)
+}
+
+// ConstrainHeight renders s to exactly height terminal rows at the given width:
+// it wraps to width, pads shorter content with blank rows and clips overflow so
+// the result is exactly height rows tall. Unlike ClipToHeight (which only caps
+// overflow), this makes every screen occupy the stable Content height, so the
+// framed outer geometry is identical no matter which screen is active.
+func ConstrainHeight(s string, width, height int) string {
+	if height < 1 {
+		return ""
+	}
+	w := ConstrainWidth(s, width)
+	lines := strings.Split(w, "\n")
+	if len(lines) > height {
+		// Reserve the final row for the clip marker; keep the first height-1.
+		if height <= 1 {
+			return "…"
+		}
+		lines = append(lines[:height-1], "…")
+	} else {
+		for len(lines) < height {
+			lines = append(lines, "")
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // ConstrainBlock centers a framed block horizontally within a width by padding

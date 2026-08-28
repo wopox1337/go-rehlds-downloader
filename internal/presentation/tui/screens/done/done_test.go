@@ -93,7 +93,7 @@ func TestResultsTableInterrupted(t *testing.T) {
 // truncated on an 80-column terminal.
 func TestResultsTableFitsNarrowWidth(t *testing.T) {
 	m := newTestModel(t)
-	m.width = 80
+	m.viewport = shared.Rect{Width: 80, Height: 24}
 	m.components = []entity.Component{{ID: "rechecker", Name: "ReChecker"}}
 	m.results = []downloadcmd.Result{
 		{

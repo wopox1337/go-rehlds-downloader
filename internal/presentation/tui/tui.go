@@ -26,7 +26,6 @@ const (
 
 	minTerminalWidth  = 84
 	minTerminalHeight = 24
-	maxTerminalHeight = 50
 )
 
 // screenID identifies the active screen for the shared chrome (step bar).
@@ -54,18 +53,21 @@ type deps struct {
 // Init/Update/View; screens communicate with the router through typed
 // transition messages (see the shared package).
 type model struct {
-	deps               deps
-	components         []entity.Component
-	outputPath         string
-	targetOS           entity.OS
-	selected           map[int]bool
+	deps                deps
+	components          []entity.Component
+	outputPath          string
+	targetOS            entity.OS
+	selected            map[int]bool
 	versionRequirements map[string]string
 
 	screen tea.Model
 	cur    screenID
 
+	// width/height store the actual terminal dimensions (never clamped); the
+	// derived layout is what screens receive.
 	width  int
 	height int
+	layout shared.Layout
 
 	terminalTooSmall bool
 	quitting         bool
@@ -88,13 +90,13 @@ func newModel(ctx context.Context, application *app.Application) model {
 	components := application.Catalog.Handle(listcomponents.Query{})
 	slog.Info("TUI started", "screen", "welcome", "components", len(components))
 	return model{
-		deps:               deps{ctx: ctx, application: application},
-		components:         components,
-		outputPath:         application.DefaultOutPath(),
-		selected:           make(map[int]bool),
+		deps:                deps{ctx: ctx, application: application},
+		components:          components,
+		outputPath:          application.DefaultOutPath(),
+		selected:            make(map[int]bool),
 		versionRequirements: make(map[string]string),
-		screen:             welcome.New(),
-		cur:                screenWelcome,
+		screen:              welcome.New(),
+		cur:                 screenWelcome,
 	}
 }
 
@@ -113,8 +115,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.terminalTooSmall {
 			return m, nil
 		}
-		// Screens keep their own size and resize their widgets.
-		nm, cmd := m.screen.Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
+		// The root is the single owner of the terminal dimensions: it stores
+		// the actual size (never truncating a wider terminal) and derives the
+		// application layout, then hands the body viewport to the screen.
+		m.layout = shared.NewLayout(msg.Width, msg.Height)
+		nm, cmd := m.forwardViewport()
 		m.screen = nm
 		return m, cmd
 
@@ -138,7 +143,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.switchTo(screenConfirm, c), c.Init()
 
 	case shared.DownloadRequestedMsg:
-		d := download.New(m.deps.ctx, m.deps.application.Download, msg.Components, msg.Releases, msg.TargetOS, m.width, m.outputPath, msg.VersionRequirements)
+		d := download.New(m.deps.ctx, m.deps.application.Download, msg.Components, msg.Releases, msg.TargetOS, m.layout.Body.Width, m.outputPath, msg.VersionRequirements)
 		return m.switchTo(screenDownload, d), d.Init()
 
 	case shared.OpenVersionScreenMsg:
@@ -173,6 +178,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 
 	default:
+		// Mouse events are translated to viewport-relative coordinates so
+		// screens never interpret the outer frame/header geometry when
+		// hit-testing their own widgets.
+		if me, ok := msg.(tea.MouseEvent); ok && m.layout.Body.Width > 0 {
+			me.X -= m.layout.Body.X
+			me.Y -= m.layout.Body.Y
+			msg = me
+		}
 		nm, cmd := m.screen.Update(msg)
 		m.screen = nm
 		return m, cmd
@@ -180,16 +193,27 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // switchTo replaces the active screen and records the new step for the chrome.
-// The current window size is forwarded to the new screen right away so it lays
-// out its widgets immediately instead of waiting for the next WindowSizeMsg.
+// The current root-owned viewport is forwarded to the new screen right away so
+// it lays out its widgets immediately instead of waiting for the next
+// WindowSizeMsg.
 func (m model) switchTo(id screenID, s tea.Model) model {
 	m.cur = id
 	m.screen = s
-	if m.width > 0 && m.height > 0 {
-		nm, _ := s.Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
+	if m.layout.Body.Width > 0 && m.layout.Body.Height > 0 {
+		nm, _ := m.forwardViewport()
 		m.screen = nm
 	}
 	return m
+}
+
+// forwardViewport sends the current body viewport to the active screen so it
+// lays out relative to the viewport instead of the terminal size.
+func (m model) forwardViewport() (tea.Model, tea.Cmd) {
+	if m.screen == nil {
+		return m.screen, nil
+	}
+	nm, cmd := m.screen.Update(shared.ViewportMsg{Viewport: m.layout.Body})
+	return nm, cmd
 }
 
 func (m model) View() string {
@@ -284,7 +308,7 @@ func (m model) tabsView() string {
 		}
 		// The tab cells carry their own horizontal padding via the tab
 		// styles, so the label itself stays compact to keep all six steps
-		// within the fixed minTerminalWidth-column layout.
+		// within the minimum supported width (minTerminalWidth).
 		label := fmt.Sprintf("%s · %s", s.num, s.label)
 		// Append triangle only for non-final steps so the last "Done"
 		// item doesn't render a trailing glyph.
@@ -298,16 +322,11 @@ func (m model) tabsView() string {
 	return lipgloss.JoinHorizontal(lipgloss.Top, cells...)
 }
 
-// clampTerminalSize caps the size handed to screens. The app renders a fixed
-// minTerminalWidth-column layout, so wider terminals are clamped to that width
-// to keep every screen's frame the same size.
+// clampTerminalSize validates the minimum supported terminal dimensions. The
+// minimums are a floor, not a fixed layout size: the actual terminal width is
+// always preserved and handed to the layout so wider terminals use all their
+// available space.
 func clampTerminalSize(width, height int) (int, int, bool) {
 	tooSmall := width < minTerminalWidth || height < minTerminalHeight
-	if width > minTerminalWidth {
-		width = minTerminalWidth
-	}
-	if height > maxTerminalHeight {
-		height = maxTerminalHeight
-	}
 	return width, height, tooSmall
 }

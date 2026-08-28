@@ -20,10 +20,6 @@ const (
 	yankedLabel   = "yanked"
 	defaultLabel  = "default"
 	selectedLabel = "selected"
-
-	titleBarHeight   = 2
-	subtitleHeight   = 1
-	chromeLinesAbove = 2 // title + subtitle + blank
 )
 
 // Model is the version selection screen: a table of declared versions for a
@@ -39,8 +35,9 @@ type Model struct {
 	help     help.Model
 	showHelp bool
 
-	width  int
-	height int
+	// viewport is the root-owned body region this screen renders into. The
+	// screen owns only the layout of its own widgets relative to the viewport.
+	viewport shared.Rect
 }
 
 // New creates a version selection screen for the given component. pinned is
@@ -59,9 +56,9 @@ func (m Model) Init() tea.Cmd { return nil }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
-		m.width, m.height = msg.Width, msg.Height
-		m.help.Width = m.width
+	case shared.ViewportMsg:
+		m.viewport = msg.Viewport
+		m.help.Width = m.viewport.Width
 		m.table.SetWidth(m.tableWidth())
 		m.table.SetHeight(m.versionTableHeight())
 	case tea.KeyMsg:
@@ -204,7 +201,7 @@ func (m Model) statusBarView() string {
 }
 
 func (m Model) tableWidth() int {
-	w := shared.TableWidth(m.width)
+	w := shared.TableWidth(m.viewport.Width)
 	if w < 40 {
 		w = 40
 	}
@@ -212,12 +209,14 @@ func (m Model) tableWidth() int {
 }
 
 func (m Model) versionTableHeight() int {
-	above := 2 + titleBarHeight + subtitleHeight + chromeLinesAbove
+	// The screen's own first line (component name + blank) sits above the
+	// table; only this local chrome is accounted for, never the root frame.
+	above := 2   // component name + blank
 	below := 2 + // blank + status bar
 		lipgloss.Height(m.statusBarView()) +
 		1 + // blank
 		lipgloss.Height(m.helpView())
-	h := m.height - above - below
+	h := m.viewport.Height - above - below
 	if h < 3 {
 		h = 3
 	}

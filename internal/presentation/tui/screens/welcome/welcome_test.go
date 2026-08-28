@@ -50,15 +50,15 @@ func TestQuitProducesQuitMsg(t *testing.T) {
 	}
 }
 
-func TestWindowSizeSetsHelpWidth(t *testing.T) {
+func TestViewportSetsHelpWidth(t *testing.T) {
 	m := New()
 
-	mm, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	mm, _ := m.Update(shared.ViewportMsg{Viewport: shared.Rect{Width: 100, Height: 30}})
 	updated := mm.(Model)
 	if updated.help.Width != 100 {
 		t.Errorf("help.Width = %d, want 100", updated.help.Width)
 	}
-	if updated.width != 100 {
-		t.Errorf("width = %d, want 100", updated.width)
+	if updated.viewport.Width != 100 {
+		t.Errorf("viewport.Width = %d, want 100", updated.viewport.Width)
 	}
 }

@@ -16,19 +16,16 @@ const (
 	// StatusColWidth is the fixed width of the Status column of the done
 	// screen results table.
 	StatusColWidth = 6
-
-	// FrameChromeWidth is the horizontal space the frame style reserves around
-	// its content: rounded border (1+1), padding (1+1) and margin (2+2).
-	FrameChromeWidth = 8
 )
 
-// TableWidth returns the usable table width for a terminal of the given width,
-// leaving room for the surrounding frame (border, padding and margin).
+// TableWidth returns the content width a screen may use for a viewport of the
+// given width. Screens receive the root-owned body viewport already stripped
+// of the outer frame chrome, so the viewport width is the usable table width.
 func TableWidth(width int) int {
-	if width > FrameChromeWidth {
-		return width - FrameChromeWidth
+	if width <= 0 {
+		return 100
 	}
-	return 100
+	return width
 }
 
 // StatusColumnWidth sizes the Status column to fill the remaining table width
@@ -54,9 +51,10 @@ func StatusBarWidth(width int) int {
 	return w
 }
 
-// ProgressBarWidth sizes the overall download progress bar.
+// ProgressBarWidth sizes the overall download progress bar to fill the given
+// viewport width.
 func ProgressBarWidth(width int) int {
-	if w := width - 8; w >= 10 {
+	if w := width; w >= 10 {
 		return w
 	}
 	return 40

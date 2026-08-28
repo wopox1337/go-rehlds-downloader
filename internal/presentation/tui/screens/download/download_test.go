@@ -22,7 +22,7 @@ func newTestModel(t *testing.T) Model {
 	}
 	components := a.Catalog.Handle(listcomponents.Query{})
 	m := New(context.Background(), a.Download, components, nil, shared.EffectiveTargetOS(), 100, a.DefaultOutPath(), nil)
-	m.height = 30
+	m.viewport = shared.Rect{Width: 100, Height: 30}
 	return m
 }
 
@@ -165,7 +165,7 @@ func TestUpdateProgressReArmsChannelRead(t *testing.T) {
 // progress bar, percentage and speed, and a release tag when available.
 func TestComponentTableDownloadStatus(t *testing.T) {
 	m := newTestModel(t)
-	m.width = 100
+	m.viewport = shared.Rect{Width: 100, Height: 30}
 	m.releases = map[string]entity.Release{m.components[0].ID: {TagName: "3.13.0.779"}}
 	m.order = []string{m.components[0].ID}
 	cp := m.downloads[m.components[0].ID]
@@ -190,7 +190,7 @@ func TestComponentTableDownloadStatus(t *testing.T) {
 // a progress bar and speed for every component.
 func TestDownloadViewRenders(t *testing.T) {
 	m := newTestModel(t)
-	m.width = 100
+	m.viewport = shared.Rect{Width: 100, Height: 30}
 	m.overall = newProgressModel(shared.ProgressBarWidth(100))
 	m.downloads = map[string]componentProgress{
 		"rehlds": {

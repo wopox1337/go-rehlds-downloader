@@ -45,11 +45,12 @@ type Model struct {
 
 	downloadStart time.Time
 
-	width  int
-	height int
+	viewport shared.Rect
 }
 
-func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, releases map[string]entity.Release, targetOS entity.OS, width int, outputDir string, versionRequirements map[string]string) Model {
+// New creates the download screen. bodyWidth is the root-owned body viewport
+// width the progress bars are sized against before the first ViewportMsg.
+func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, releases map[string]entity.Release, targetOS entity.OS, bodyWidth int, outputDir string, versionRequirements map[string]string) Model {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -64,7 +65,7 @@ func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.
 	for _, r := range rows {
 		key := r.Key()
 		order = append(order, key)
-		downloads[key] = componentProgress{progress: newProgressModel(shared.StatusBarWidth(width))}
+		downloads[key] = componentProgress{progress: newProgressModel(shared.StatusBarWidth(bodyWidth))}
 	}
 
 	return Model{
@@ -78,11 +79,11 @@ func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.
 		versionRequirements: versionRequirements,
 		downloads:           downloads,
 		order:               order,
-		overall:             newProgressModel(shared.ProgressBarWidth(width)),
+		overall:             newProgressModel(shared.ProgressBarWidth(bodyWidth)),
 		downloadCh:          make(chan tea.Msg, len(rows)*16+1),
 		cancel:              cancel,
 		downloadStart:       time.Now(),
-		width:               width,
+		viewport:            shared.Rect{Width: bodyWidth, Height: 0},
 	}
 }
 
@@ -94,11 +95,11 @@ func (m Model) Init() tea.Cmd {
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
-		m.width, m.height = msg.Width, msg.Height
-		m.overall.Width = shared.ProgressBarWidth(m.width)
+	case shared.ViewportMsg:
+		m.viewport = msg.Viewport
+		m.overall.Width = shared.ProgressBarWidth(m.viewport.Width)
 		for id, cp := range m.downloads {
-			cp.progress.Width = shared.StatusBarWidth(m.width)
+			cp.progress.Width = shared.StatusBarWidth(m.viewport.Width)
 			m.downloads[id] = cp
 		}
 	case tea.KeyMsg:
@@ -127,7 +128,7 @@ func (m Model) View() string {
 	b.WriteString(m.overall.View())
 	b.WriteString("\n\n")
 
-	b.WriteString(shared.ComponentTable(m.width, m.componentRows()))
+	b.WriteString(shared.ComponentTable(m.viewport.Width, m.componentRows()))
 	b.WriteString("\n\n")
 
 	if m.cancelling {

@@ -22,8 +22,7 @@ type Model struct {
 	components []entity.Component
 	duration   time.Duration
 
-	width  int
-	height int
+	viewport shared.Rect
 }
 
 func New(results []downloadcmd.Result, err error, components []entity.Component, duration time.Duration) Model {
@@ -39,8 +38,8 @@ func (m Model) Init() tea.Cmd { return nil }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
-		m.width, m.height = msg.Width, msg.Height
+	case shared.ViewportMsg:
+		m.viewport = msg.Viewport
 	case tea.KeyMsg:
 		slog.Debug("exiting from done screen")
 		return m, shared.Quit()

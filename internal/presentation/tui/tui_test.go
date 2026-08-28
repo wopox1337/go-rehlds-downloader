@@ -76,10 +76,10 @@ func TestOSConfirmedSwitchesToSelection(t *testing.T) {
 	}
 }
 
-// TestSwitchToAppliesWindowSize verifies a screen created by a transition
-// lays out for the current window size immediately, instead of keeping the
-// oversized default widget dimensions until the next WindowSizeMsg.
-func TestSwitchToAppliesWindowSize(t *testing.T) {
+// TestSwitchToAppliesViewport verifies a screen created by a transition lays
+// out for the current root-owned viewport immediately, without waiting for
+// another WindowSizeMsg.
+func TestSwitchToAppliesViewport(t *testing.T) {
 	m := newTestModel(t)
 	mm, _ := m.Update(tea.WindowSizeMsg{Width: 84, Height: 24})
 	m = mm.(model)
@@ -89,6 +89,15 @@ func TestSwitchToAppliesWindowSize(t *testing.T) {
 	lines := strings.Split(m.View(), "\n")
 	if len(lines) > m.height {
 		t.Errorf("view after switch = %d lines, terminal height %d; top would be clipped", len(lines), m.height)
+	}
+
+	// The new OS screen should already hold the root body viewport.
+	osScreen, ok := m.screen.(ostarget.Model)
+	if !ok {
+		t.Fatalf("screen = %T, want ostarget.Model", m.screen)
+	}
+	if osScreen.Viewport() != m.layout.Body {
+		t.Errorf("os viewport = %+v, want root body %+v", osScreen.Viewport(), m.layout.Body)
 	}
 }
 
@@ -172,19 +181,29 @@ func TestAnyKeyAfterQuitStillQuits(t *testing.T) {
 	}
 }
 
-func TestWindowSizeClampsAndForwards(t *testing.T) {
+func TestWindowSizeStoresActualAndForwardsViewport(t *testing.T) {
 	m := newTestModel(t)
 
-	mm, cmd := m.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
+	mm, cmd := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	if cmd != nil {
 		t.Errorf("cmd = %v, want nil", cmd)
 	}
 	upd := mm.(model)
-	if upd.width != minTerminalWidth || upd.height != maxTerminalHeight {
-		t.Errorf("size = %dx%d, want %dx%d", upd.width, upd.height, minTerminalWidth, maxTerminalHeight)
+	// The root stores the actual terminal size, not a clamped one.
+	if upd.width != 120 || upd.height != 40 {
+		t.Errorf("size = %dx%d, want 120x40", upd.width, upd.height)
 	}
 	if upd.terminalTooSmall {
 		t.Error("terminalTooSmall = true, want false")
+	}
+	// The root derives a body viewport and hands it to the active screen.
+	if upd.layout.Body.Width == 0 || upd.layout.Body.Height == 0 {
+		t.Errorf("body viewport not derived: %+v", upd.layout.Body)
+	}
+	// The active welcome screen received the viewport, not the terminal size.
+	w := upd.screen.(welcome.Model)
+	if w.Viewport() != upd.layout.Body {
+		t.Errorf("screen viewport = %+v, want root body %+v", w.Viewport(), upd.layout.Body)
 	}
 }
 
@@ -214,8 +233,8 @@ func TestClampTerminalSize(t *testing.T) {
 		{80, 20, 80, 20, true},
 		{60, 20, 60, 20, true},
 		{80, 15, 80, 15, true},
-		{200, 100, 84, 50, false},
-		{100, 30, 84, 30, false},
+		{200, 100, 200, 100, false},
+		{100, 30, 100, 30, false},
 		{84, 24, 84, 24, false},
 	}
 	for _, c := range cases {
@@ -296,9 +315,9 @@ func TestOpenVersionScreenSwitchesToVersion(t *testing.T) {
 	components := append(m.components, versioned)
 
 	mm, _ = m.Update(shared.OpenVersionScreenMsg{
-		ComponentIndex:     len(components) - 1,
-		Components:         components,
-		Selected:           map[int]bool{0: true},
+		ComponentIndex:      len(components) - 1,
+		Components:          components,
+		Selected:            map[int]bool{0: true},
 		VersionRequirements: nil,
 	})
 	updated := mm.(model)
@@ -346,9 +365,9 @@ func TestVersionSelectedPreservesSelection(t *testing.T) {
 	// Simulate: user selected components 0 and 1, opened version screen for 0.
 	m.selected = map[int]bool{0: true, 1: true}
 	mm, _ := m.Update(shared.OpenVersionScreenMsg{
-		ComponentIndex:     0,
-		Components:         m.components,
-		Selected:           m.selected,
+		ComponentIndex:      0,
+		Components:          m.components,
+		Selected:            m.selected,
 		VersionRequirements: m.versionRequirements,
 	})
 	m = mm.(model)
@@ -413,25 +432,27 @@ func maxLineWidth(s string) int {
 	return maxW
 }
 
-// renderScreenFramed applies the root's current window size to a screen and
+// renderScreenFramed applies the root's current body viewport to a screen and
 // wraps it in the same frame the root model uses.
 func renderScreenFramed(t *testing.T, root model, s tea.Model) string {
 	t.Helper()
-	nm, _ := s.Update(tea.WindowSizeMsg{Width: root.width, Height: root.height})
+	nm, _ := s.Update(shared.ViewportMsg{Viewport: root.layout.Body})
 	s = nm
 	return shared.FrameStyle.Render(root.headerView() + "\n\n" + s.View())
 }
 
-// TestScreensStayWithinFrame verifies that every screen renders no wider than
-// the fixed minTerminalWidth-column layout when wrapped in the shared frame,
-// even when the terminal is wider than that.
-func TestScreensStayWithinFrame(t *testing.T) {
+// TestScreensStayWithinViewport verifies that every screen renders no wider
+// than its root-owned body viewport when wrapped in the shared frame, even on
+// a terminal wider than the minimum.
+func TestScreensStayWithinViewport(t *testing.T) {
 	root := newTestModel(t)
 	mm, _ := root.Update(tea.WindowSizeMsg{Width: 130, Height: 30})
 	root = mm.(model)
 
 	selected := map[int]bool{0: true}
 	releases := map[string]entity.Release{"rehlds": {TagName: "3.8.1.0"}}
+
+	frameWidth := root.layout.Body.Width + shared.FrameChromeWidth
 
 	screens := []struct {
 		name string
@@ -442,13 +463,13 @@ func TestScreensStayWithinFrame(t *testing.T) {
 		{"select", renderScreenFramed(t, root, selection.New(root.components, selected, nil))},
 		{"version", renderScreenFramed(t, root, version.New(root.components[0], ""))},
 		{"confirm", renderScreenFramed(t, root, confirm.New(root.deps.ctx, root.deps.application.GetRelease, root.components, selected, shared.EffectiveTargetOS(), nil))},
-		{"download", renderScreenFramed(t, root, download.New(root.deps.ctx, root.deps.application.Download, root.components, releases, shared.EffectiveTargetOS(), root.width, root.outputPath, nil))},
+		{"download", renderScreenFramed(t, root, download.New(root.deps.ctx, root.deps.application.Download, root.components, releases, shared.EffectiveTargetOS(), root.layout.Body.Width, root.outputPath, nil))},
 		{"done", renderScreenFramed(t, root, done.New(nil, nil, root.components, 0))},
 	}
 
 	for _, s := range screens {
-		if w := maxLineWidth(s.view); w > minTerminalWidth {
-			t.Errorf("%s screen renders %d columns wide, want <= %d", s.name, w, minTerminalWidth)
+		if w := maxLineWidth(s.view); w > frameWidth {
+			t.Errorf("%s screen renders %d columns wide, want <= %d", s.name, w, frameWidth)
 		}
 	}
 }

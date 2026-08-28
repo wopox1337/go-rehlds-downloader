@@ -19,26 +19,22 @@ const (
 	// Filled circle for selected, hollow circle for unselected.
 	checkedMark   = "●"
 	uncheckedMark = "○"
-
-	// Height budget of the root chrome above the selection table: the frame's
-	// top border, title bar (title + tabs), subtitle and one blank line.
-	titleBarHeight = 2
-	subtitleHeight = 1
 )
 
 // Model is the component selection screen: a table of every catalog component
 // with a toggleable selection marker.
 type Model struct {
-	components         []entity.Component
-	selected           map[int]bool
+	components          []entity.Component
+	selected            map[int]bool
 	versionRequirements map[string]string // componentID → pinned version, empty = latest
 
 	table    table.Model
 	help     help.Model
 	showHelp bool
 
-	width  int
-	height int
+	// viewport is the root-owned body region this screen renders into. The
+	// screen owns only the layout of its own widgets relative to the viewport.
+	viewport shared.Rect
 }
 
 func New(components []entity.Component, selected map[int]bool, versionRequirements map[string]string) Model {
@@ -49,11 +45,11 @@ func New(components []entity.Component, selected map[int]bool, versionRequiremen
 		versionRequirements = make(map[string]string)
 	}
 	m := Model{
-		components:         components,
-		selected:           selected,
+		components:          components,
+		selected:            selected,
 		versionRequirements: versionRequirements,
-		table:              newSelectionTable(components, selected, versionRequirements),
-		help:               help.New(),
+		table:               newSelectionTable(components, selected, versionRequirements),
+		help:                help.New(),
 	}
 	return m
 }
@@ -62,10 +58,10 @@ func (m Model) Init() tea.Cmd { return nil }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
-		m.width, m.height = msg.Width, msg.Height
-		m.help.Width = m.width
-		m.table.SetWidth(shared.TableWidth(m.width))
+	case shared.ViewportMsg:
+		m.viewport = msg.Viewport
+		m.help.Width = m.viewport.Width
+		m.table.SetWidth(shared.TableWidth(m.viewport.Width))
 		m.table.SetHeight(m.selectionTableHeight())
 	case tea.MouseEvent:
 		return m.updateMouse(msg)
@@ -177,9 +173,9 @@ func (m Model) openVersionScreen() (Model, tea.Cmd) {
 	slog.Debug("opening version screen", "component", c.ID)
 	return m, func() tea.Msg {
 		return shared.OpenVersionScreenMsg{
-			ComponentIndex:     cursor,
-			Components:         m.components,
-			Selected:           m.selected,
+			ComponentIndex:      cursor,
+			Components:          m.components,
+			Selected:            m.selected,
 			VersionRequirements: m.versionRequirements,
 		}
 	}
@@ -232,27 +228,16 @@ func (m Model) selectedComponents() []entity.Component {
 	return out
 }
 
-// selectionTableTop returns the terminal Y of the table header line, assuming
-// the app renders from the top of the alternate screen. The header block is
-// the frame border, title bar, subtitle, and one blank line, then the table.
-func (m Model) selectionTableTop() int {
-	// Reserve an extra top line to account for the frame's rounded border
-	// which may occupy a visual row in some terminals; this prevents the
-	// top border from being clipped on small (20-line) terminals.
-	return 2 + titleBarHeight + subtitleHeight + 1
-}
-
 // selectionVisibleRows computes how many component rows the table can display
-// for the current window size, independent of the table widget itself. One
+// within the root-owned viewport, independent of the table widget itself. One
 // line below the table is always reserved for the scroll hint.
 func (m Model) selectionVisibleRows() int {
-	above := m.selectionTableTop()
 	below := 2 + // blank + status bar border
 		lipgloss.Height(m.statusBarView()) +
 		1 + // blank
 		lipgloss.Height(m.helpView()) +
 		1 // scroll hint line
-	h := m.height - above - below
+	h := m.viewport.Height - below
 	if h < 3 {
 		h = 3
 	}
@@ -260,7 +245,7 @@ func (m Model) selectionVisibleRows() int {
 }
 
 // selectionTableHeight returns the number of lines the selection table may
-// occupy so that it scrolls instead of overflowing on small windows.
+// occupy so that it scrolls instead of overflowing on small viewports.
 func (m Model) selectionTableHeight() int {
 	return m.selectionVisibleRows() + 2
 }
@@ -271,11 +256,11 @@ func (m Model) selectionScrollable() bool {
 	return len(m.components) > m.selectionVisibleRows()
 }
 
-// rowAt converts a terminal Y coordinate into a table row index. The table
-// header renders as two lines (title + bottom border), so the first data row
-// sits two lines below the header line.
+// rowAt converts a viewport-relative Y coordinate into a table row index. The
+// table renders at the top of the viewport and its header takes two lines
+// (title + bottom border), so the first data row sits two lines below.
 func (m Model) rowAt(y int) int {
-	return y - m.selectionTableTop() - 2
+	return y - 2
 }
 
 // updateMouse routes mouse events; the cursor follows the pointer and a left

@@ -84,6 +84,62 @@ func TestToggleMarks(t *testing.T) {
 	}
 }
 
+// TestSelectAllKeySelectsEverything verifies that the 'a' key marks every
+// component as selected and refreshes the table rows.
+func TestSelectAllKeySelectsEverything(t *testing.T) {
+	m := newTestModel(t)
+
+	mm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")})
+	if cmd != nil {
+		t.Errorf("Update(a) cmd = %v, want nil", cmd)
+	}
+	updated := mm.(Model)
+	for i := range updated.components {
+		if !updated.selected[i] {
+			t.Errorf("component %d not selected after select all", i)
+		}
+	}
+	rows := updated.table.Rows()
+	if len(rows) == 0 {
+		t.Fatal("table has no rows")
+	}
+	for i := range rows {
+		if rows[i][0] != checkedMark {
+			t.Errorf("rows[%d] marker = %q, want %q", i, rows[i][0], checkedMark)
+		}
+	}
+}
+
+// TestDeselectAllKeyClearsSelection verifies that the 'd' key clears every
+// selection and refreshes the table rows.
+func TestDeselectAllKeyClearsSelection(t *testing.T) {
+	m := newTestModel(t)
+	m = m.selectAll()
+	if m.selectedCount() == 0 {
+		t.Fatal("precondition: nothing selected after select all")
+	}
+
+	mm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")})
+	if cmd != nil {
+		t.Errorf("Update(d) cmd = %v, want nil", cmd)
+	}
+	updated := mm.(Model)
+	if updated.selectedCount() != 0 {
+		t.Errorf("selectedCount after deselect all = %d, want 0", updated.selectedCount())
+	}
+	for i := range updated.components {
+		if updated.selected[i] {
+			t.Errorf("component %d still selected after deselect all", i)
+		}
+	}
+	rows := updated.table.Rows()
+	for i := range rows {
+		if rows[i][0] != uncheckedMark {
+			t.Errorf("rows[%d] marker = %q, want %q", i, rows[i][0], uncheckedMark)
+		}
+	}
+}
+
 // TestSelectedComponents verifies selectedComponents returns the selected
 // components in catalog order without mutating their metadata.
 func TestSelectedComponents(t *testing.T) {

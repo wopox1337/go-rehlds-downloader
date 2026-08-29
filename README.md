@@ -121,6 +121,8 @@ not inside a pipe or an editor emulator without a TTY.
 |-----|--------|
 | `↑` / `↓` or `j` / `k` | Move through the component / OS list |
 | `SPACE` | Select / deselect a component, choose an OS |
+| `a` | Select all components (Select step) |
+| `d` | Deselect all components (Select step) |
 | `v` | Open the version picker for the highlighted component (Select step) |
 | `ENTER` | Confirm OS / selection, start download |
 | `ESC` / `BACKSPACE` | Go back |

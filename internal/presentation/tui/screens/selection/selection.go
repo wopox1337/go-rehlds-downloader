@@ -85,6 +85,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.table.MoveDown(1)
 		case key.Matches(msg, shared.Keys.Toggle):
 			return m.toggleAt(m.table.Cursor()), nil
+		case key.Matches(msg, shared.Keys.SelectAll):
+			return m.selectAll(), nil
+		case key.Matches(msg, shared.Keys.DeselectAll):
+			return m.deselectAll(), nil
 		case key.Matches(msg, shared.Keys.Versions):
 			return m.openVersionScreen()
 		case key.Matches(msg, shared.Keys.Help):
@@ -166,6 +170,22 @@ func selectionRows(components []entity.Component, selected map[int]bool, version
 
 func (m Model) toggleAt(i int) Model {
 	m.selected[i] = !m.selected[i]
+	return m.refreshSelectionRows()
+}
+
+// selectAll marks every component as selected.
+func (m Model) selectAll() Model {
+	for i := range m.components {
+		m.selected[i] = true
+	}
+	return m.refreshSelectionRows()
+}
+
+// deselectAll clears the selection of every component.
+func (m Model) deselectAll() Model {
+	for i := range m.components {
+		m.selected[i] = false
+	}
 	return m.refreshSelectionRows()
 }
 

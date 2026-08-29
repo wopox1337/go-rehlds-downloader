@@ -71,6 +71,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch {
 		case key.Matches(msg, shared.Keys.Quit):
 			return m, shared.Quit()
+		case key.Matches(msg, shared.Keys.Back):
+			return m, func() tea.Msg {
+				return shared.BackToOSMsg{
+					Components:          m.components,
+					Selected:            m.selected,
+					VersionRequirements: m.versionRequirements,
+				}
+			}
 		case key.Matches(msg, shared.Keys.Up):
 			m.table.MoveUp(1)
 		case key.Matches(msg, shared.Keys.Down):
@@ -186,6 +194,12 @@ func (m Model) openVersionScreen() (Model, tea.Cmd) {
 // Selected reports whether the component at index i is currently selected.
 func (m Model) Selected(i int) bool {
 	return m.selected[i]
+}
+
+// SelectedRequirement returns the pinned version (or empty) for the component
+// with the given id.
+func (m Model) SelectedRequirement(id string) string {
+	return m.versionRequirements[id]
 }
 
 // refreshSelectionRows rebuilds the table rows so the selection markers stay

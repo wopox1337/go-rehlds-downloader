@@ -41,6 +41,17 @@ type BackMsg struct {
 	VersionRequirements map[string]string
 }
 
+// BackToOSMsg returns from the selection screen to the target OS screen
+// carrying the current selection so nothing is lost on the way back.
+type BackToOSMsg struct {
+	Components          []entity.Component
+	Selected            map[int]bool
+	VersionRequirements map[string]string
+}
+
+// BackToWelcomeMsg returns from the target OS screen to the welcome screen.
+type BackToWelcomeMsg struct{}
+
 // QuitMsg asks the router to stop the program.
 type QuitMsg struct{}
 

@@ -47,6 +47,18 @@ func TestSpaceConfirmsHighlighted(t *testing.T) {
 	}
 }
 
+func TestEscEmitsBackToWelcome(t *testing.T) {
+	m := New()
+
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if cmd == nil {
+		t.Fatal("Update(Esc) returned nil cmd")
+	}
+	if _, ok := cmd().(shared.BackToWelcomeMsg); !ok {
+		t.Errorf("cmd() = %T, want shared.BackToWelcomeMsg", cmd())
+	}
+}
+
 func TestCursorNavigation(t *testing.T) {
 	m := New()
 	mm, _ := m.Update(tea.KeyMsg{Type: tea.KeyDown})

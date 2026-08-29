@@ -129,13 +129,26 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case shared.OSConfirmedMsg:
 		m.targetOS = msg.TargetOS
 		slog.Info("target OS set", "os", string(m.targetOS))
-		return m.switchTo(screenSelect, selection.New(m.components, nil, m.versionRequirements)), nil
+		return m.switchTo(screenSelect, selection.New(m.components, m.selected, m.versionRequirements)), nil
 
 	case shared.BackMsg:
 		if msg.VersionRequirements != nil {
 			m.versionRequirements = msg.VersionRequirements
 		}
 		return m.switchTo(screenSelect, selection.New(msg.Components, msg.Selected, m.versionRequirements)), nil
+
+	case shared.BackToOSMsg:
+		m.selected = msg.Selected
+		if msg.VersionRequirements != nil {
+			m.versionRequirements = msg.VersionRequirements
+		}
+		slog.Debug("going back to target OS")
+		return m.switchTo(screenOS, ostarget.New()), nil
+
+	case shared.BackToWelcomeMsg:
+		m.targetOS = ""
+		slog.Debug("going back to welcome")
+		return m.switchTo(screenWelcome, welcome.New()), nil
 
 	case shared.SelectionConfirmedMsg:
 		m.versionRequirements = msg.VersionRequirements

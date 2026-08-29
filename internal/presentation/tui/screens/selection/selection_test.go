@@ -148,6 +148,29 @@ func TestQuitProducesQuitMsg(t *testing.T) {
 	}
 }
 
+// TestEscEmitsBackToOS verifies esc returns to the OS screen carrying the
+// current selection and version requirements.
+func TestEscEmitsBackToOS(t *testing.T) {
+	m := newTestModel(t)
+	m.selected[0] = true
+	m.versionRequirements[m.components[0].ID] = "3.8.1.0"
+
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if cmd == nil {
+		t.Fatal("Update(Esc) returned nil cmd")
+	}
+	msg, ok := cmd().(shared.BackToOSMsg)
+	if !ok {
+		t.Fatalf("cmd() = %T, want shared.BackToOSMsg", cmd())
+	}
+	if !msg.Selected[0] {
+		t.Errorf("BackToOSMsg lost selection: %v", msg.Selected)
+	}
+	if msg.VersionRequirements[m.components[0].ID] != "3.8.1.0" {
+		t.Errorf("BackToOSMsg lost version requirements: %v", msg.VersionRequirements)
+	}
+}
+
 // TestMouseClickToggles verifies a left click on the selection table toggles
 // the hovered row using viewport-relative Y coordinates.
 func TestMouseClickToggles(t *testing.T) {

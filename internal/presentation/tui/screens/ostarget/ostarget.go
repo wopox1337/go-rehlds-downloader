@@ -66,6 +66,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch {
 		case key.Matches(msg, shared.Keys.Quit):
 			return m, shared.Quit()
+		case key.Matches(msg, shared.Keys.Back):
+			return m, func() tea.Msg {
+				return shared.BackToWelcomeMsg{}
+			}
 		case key.Matches(msg, shared.Keys.Up):
 			if m.cursor > 0 {
 				m.cursor--

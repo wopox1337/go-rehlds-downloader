@@ -52,7 +52,7 @@ var Keys = KeyMap{
 }
 
 func (k KeyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Up, k.Down, k.Toggle, k.Start, k.Help, k.Quit}
+	return []key.Binding{k.Up, k.Down, k.Toggle, k.Start, k.Back, k.Help, k.Quit}
 }
 
 func (k KeyMap) FullHelp() [][]key.Binding {

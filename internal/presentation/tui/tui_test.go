@@ -113,6 +113,62 @@ func TestBackReturnsToSelectionWithSelection(t *testing.T) {
 	}
 }
 
+func TestBackToOSPreservesSelectionAndVersionRequirements(t *testing.T) {
+	m := newTestModel(t)
+	selected := map[int]bool{0: true, 2: true}
+	requirements := map[string]string{"rehlds": "3.8.1.0"}
+
+	mm, cmd := m.Update(shared.BackToOSMsg{Components: m.components, Selected: selected, VersionRequirements: requirements})
+	if cmd != nil {
+		t.Errorf("cmd = %v, want nil", cmd)
+	}
+	upd := mm.(model)
+	if upd.cur != screenOS {
+		t.Errorf("cur = %v, want screenOS", upd.cur)
+	}
+	if _, ok := upd.screen.(ostarget.Model); !ok {
+		t.Errorf("screen = %T, want ostarget.Model", upd.screen)
+	}
+	if !upd.selected[0] || !upd.selected[2] {
+		t.Errorf("router selected = %v, want preserved", upd.selected)
+	}
+	if upd.versionRequirements["rehlds"] != "3.8.1.0" {
+		t.Errorf("router versionRequirements = %v, want preserved", upd.versionRequirements)
+	}
+
+	// Re-confirming the OS must hand the preserved selection back to the
+	// selection screen instead of resetting it.
+	mm, _ = upd.Update(shared.OSConfirmedMsg{TargetOS: entity.OSLinux})
+	sm := mm.(model).screen.(selection.Model)
+	if !sm.Selected(0) || !sm.Selected(2) {
+		t.Errorf("selection after OS re-confirm = %v, want preserved", sm)
+	}
+	if sm.SelectedRequirement("rehlds") == "" {
+		t.Errorf("selection after OS re-confirm lost pin")
+	}
+}
+
+func TestBackToWelcomeSwitchesToWelcome(t *testing.T) {
+	m := newTestModel(t)
+	m.targetOS = entity.OSLinux
+	m.selected = map[int]bool{0: true}
+
+	mm, cmd := m.Update(shared.BackToWelcomeMsg{})
+	if cmd != nil {
+		t.Errorf("cmd = %v, want nil", cmd)
+	}
+	upd := mm.(model)
+	if upd.cur != screenWelcome {
+		t.Errorf("cur = %v, want screenWelcome", upd.cur)
+	}
+	if _, ok := upd.screen.(welcome.Model); !ok {
+		t.Errorf("screen = %T, want welcome.Model", upd.screen)
+	}
+	if upd.targetOS != "" {
+		t.Errorf("targetOS = %q, want reset to empty", upd.targetOS)
+	}
+}
+
 func TestSelectionConfirmedStartsConfirm(t *testing.T) {
 	m := newTestModel(t)
 

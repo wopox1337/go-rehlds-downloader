@@ -194,7 +194,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Mouse events are translated to viewport-relative coordinates so
 		// screens never interpret the outer frame/header geometry when
 		// hit-testing their own widgets.
-		if me, ok := msg.(tea.MouseEvent); ok && m.layout.Body.Width > 0 {
+		if me, ok := msg.(tea.MouseMsg); ok && m.layout.Body.Width > 0 {
 			me.X -= m.layout.Body.X
 			me.Y -= m.layout.Body.Y
 			msg = me

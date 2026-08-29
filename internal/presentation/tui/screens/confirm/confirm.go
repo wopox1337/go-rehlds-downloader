@@ -79,7 +79,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.content = msg.Content
 		m.help.Width = m.content.Width
 		m = m.refit()
-	case tea.MouseEvent:
+	case tea.MouseMsg:
 		return m.updateMouse(msg), nil
 	case tea.KeyMsg:
 		switch {
@@ -325,7 +325,7 @@ func (m Model) outsideRows() int {
 }
 
 // updateMouse routes mouse events: the wheel scrolls the component list.
-func (m Model) updateMouse(msg tea.MouseEvent) Model {
+func (m Model) updateMouse(msg tea.MouseMsg) Model {
 	switch msg.Type {
 	case tea.MouseWheelUp:
 		m.scroll = m.scroll.MoveUp()

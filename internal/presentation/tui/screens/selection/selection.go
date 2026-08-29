@@ -65,7 +65,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.help.Width = m.content.Width
 		m.table.SetWidth(m.content.Width)
 		m.table.SetHeight(m.selectionTableHeight())
-	case tea.MouseEvent:
+	case tea.MouseMsg:
 		return m.updateMouse(msg)
 	case tea.KeyMsg:
 		switch {
@@ -301,7 +301,7 @@ func (m Model) rowAt(y int) int {
 
 // updateMouse routes mouse events; the cursor follows the pointer and a left
 // click toggles the hovered row.
-func (m Model) updateMouse(msg tea.MouseEvent) (tea.Model, tea.Cmd) {
+func (m Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	switch msg.Type {
 	case tea.MouseWheelUp:
 		m.table.MoveUp(1)

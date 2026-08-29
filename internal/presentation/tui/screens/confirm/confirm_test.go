@@ -410,7 +410,7 @@ func TestConfirmMouseWheelScrolls(t *testing.T) {
 	})
 	m = mm.(Model)
 
-	mm, _ = m.Update(tea.MouseEvent{Type: tea.MouseWheelDown})
+	mm, _ = m.Update(tea.MouseMsg{Type: tea.MouseWheelDown})
 	m = mm.(Model)
 
 	view := m.View()

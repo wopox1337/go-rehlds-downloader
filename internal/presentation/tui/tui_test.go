@@ -683,7 +683,7 @@ func TestMouseTranslatedToViewportLocal(t *testing.T) {
 	root.cur = screenSelect
 
 	// Absolute terminal coordinates, as a real mouse event would report them.
-	mm2, _ := root.Update(tea.MouseEvent{Type: tea.MouseLeft, Action: tea.MouseActionPress, X: root.layout.Body.X + 1, Y: root.layout.Body.Y + 2})
+	mm2, _ := root.Update(tea.MouseMsg{Type: tea.MouseLeft, Action: tea.MouseActionPress, X: root.layout.Body.X + 1, Y: root.layout.Body.Y + 2})
 	updated := mm2.(model)
 	sm := updated.screen.(selection.Model)
 	if !sm.Selected(0) {
@@ -691,7 +691,7 @@ func TestMouseTranslatedToViewportLocal(t *testing.T) {
 	}
 
 	// A click above the table (viewport row 0, the header) must not toggle.
-	mm3, _ := updated.Update(tea.MouseEvent{Type: tea.MouseLeft, Action: tea.MouseActionPress, X: root.layout.Body.X + 1, Y: root.layout.Body.Y})
+	mm3, _ := updated.Update(tea.MouseMsg{Type: tea.MouseLeft, Action: tea.MouseActionPress, X: root.layout.Body.X + 1, Y: root.layout.Body.Y})
 	updated = mm3.(model)
 	sm = updated.screen.(selection.Model)
 	if sm.Selected(1) {

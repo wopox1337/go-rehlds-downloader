@@ -15,6 +15,10 @@ import (
 const (
 	checkedMark   = "●"
 	uncheckedMark = "○"
+
+	// optionRowOffset is how many viewport lines precede the option list:
+	// the title, the subtitle and one blank line.
+	optionRowOffset = 3
 )
 
 // option pairs a human-readable label with the target OS it selects. An empty
@@ -62,6 +66,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.viewport = msg.Viewport
 		m.content = msg.Content
 		m.help.Width = m.content.Width
+	case tea.MouseMsg:
+		return m.updateMouse(msg)
 	case tea.KeyMsg:
 		switch {
 		case key.Matches(msg, shared.Keys.Quit):
@@ -132,6 +138,44 @@ func (m Model) toggleAt(i int) (tea.Model, tea.Cmd) {
 // TargetOS returns the OS of the currently highlighted option.
 func (m Model) TargetOS() entity.OS {
 	return m.options[m.cursor].targetOS
+}
+
+// optionAt maps a viewport-relative Y coordinate to the option under the
+// pointer, or -1 when the pointer is not over the option list. Each option
+// renders as a single line.
+func (m Model) optionAt(y int) int {
+	row := y - optionRowOffset
+	if row < 0 || row >= len(m.options) {
+		return -1
+	}
+	return row
+}
+
+// updateMouse routes mouse events: wheel and motion move the highlight, a left
+// click selects the hovered option.
+func (m Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	switch msg.Type {
+	case tea.MouseWheelUp:
+		if m.cursor > 0 {
+			m.cursor--
+		}
+	case tea.MouseWheelDown:
+		if m.cursor < len(m.options)-1 {
+			m.cursor++
+		}
+	case tea.MouseMotion:
+		if row := m.optionAt(msg.Y); row >= 0 {
+			m.cursor = row
+		}
+	case tea.MouseLeft:
+		if msg.Action == tea.MouseActionPress {
+			if row := m.optionAt(msg.Y); row >= 0 {
+				m.cursor = row
+				return m.toggleAt(row)
+			}
+		}
+	}
+	return m, nil
 }
 
 func (m Model) toggleHelp() Model {

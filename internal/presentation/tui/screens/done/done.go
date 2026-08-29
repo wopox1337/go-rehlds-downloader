@@ -46,7 +46,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.viewport = msg.Viewport
 		m.content = msg.Content
 		m = m.refit()
-	case tea.MouseEvent:
+	case tea.MouseMsg:
 		return m.updateMouse(msg)
 	case tea.KeyMsg:
 		if key.Matches(msg, shared.Keys.Up) {
@@ -123,7 +123,7 @@ func (m Model) outsideRows() int {
 
 // updateMouse routes mouse events: the wheel scrolls the results list, a left
 // click exits.
-func (m Model) updateMouse(msg tea.MouseEvent) (Model, tea.Cmd) {
+func (m Model) updateMouse(msg tea.MouseMsg) (Model, tea.Cmd) {
 	switch msg.Type {
 	case tea.MouseWheelUp:
 		m.scroll = m.scroll.MoveUp()

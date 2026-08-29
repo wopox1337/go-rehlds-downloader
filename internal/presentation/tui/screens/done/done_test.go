@@ -140,7 +140,7 @@ func TestAnyKeyExits(t *testing.T) {
 func TestMouseClickExits(t *testing.T) {
 	m := newTestModel(t)
 
-	_, cmd := m.Update(tea.MouseEvent{Type: tea.MouseLeft, Action: tea.MouseActionPress})
+	_, cmd := m.Update(tea.MouseMsg{Type: tea.MouseLeft, Action: tea.MouseActionPress})
 	if cmd == nil {
 		t.Fatal("Update(click) returned nil cmd")
 	}
@@ -225,7 +225,7 @@ func TestDoneMouseWheelScrolls(t *testing.T) {
 	})
 	m = mm.(Model)
 
-	mm, cmd := m.Update(tea.MouseEvent{Type: tea.MouseWheelDown})
+	mm, cmd := m.Update(tea.MouseMsg{Type: tea.MouseWheelDown})
 	m = mm.(Model)
 	if cmd != nil {
 		t.Errorf("wheel-down should scroll, not quit (cmd = %v)", cmd)

@@ -107,3 +107,67 @@ func TestQuitProducesQuitMsg(t *testing.T) {
 		t.Errorf("cmd() = %T, want shared.QuitMsg", cmd())
 	}
 }
+
+func TestMouseClickSelectsOption(t *testing.T) {
+	m := New()
+
+	mm, cmd := m.Update(tea.MouseMsg{Type: tea.MouseLeft, Action: tea.MouseActionPress, X: 2, Y: optionRowOffset + 1})
+	if cmd == nil {
+		t.Fatal("Update(click on Linux) returned nil cmd")
+	}
+	m = mm.(Model)
+	if m.cursor != 1 {
+		t.Errorf("cursor = %d, want 1 (Linux)", m.cursor)
+	}
+	if m.TargetOS() != entity.OSLinux {
+		t.Errorf("TargetOS() = %q, want linux", m.TargetOS())
+	}
+	if _, ok := cmd().(shared.OSConfirmedMsg); !ok {
+		t.Errorf("cmd() = %T, want shared.OSConfirmedMsg", cmd())
+	}
+}
+
+func TestMouseClickOutsideOptionsDoesNothing(t *testing.T) {
+	m := New()
+
+	mm, cmd := m.Update(tea.MouseMsg{Type: tea.MouseLeft, Action: tea.MouseActionPress, X: 2, Y: optionRowOffset + len(m.options)})
+	if cmd != nil {
+		t.Fatal("Update(click below options) returned non-nil cmd")
+	}
+	m = mm.(Model)
+	if m.cursor != 0 {
+		t.Errorf("cursor = %d, want 0 unchanged", m.cursor)
+	}
+}
+
+func TestMouseMotionHighlightsOption(t *testing.T) {
+	m := New()
+
+	mm, cmd := m.Update(tea.MouseMsg{Type: tea.MouseMotion, X: 2, Y: optionRowOffset + 2})
+	if cmd != nil {
+		t.Fatal("Update(motion) returned non-nil cmd")
+	}
+	m = mm.(Model)
+	if m.cursor != 2 {
+		t.Errorf("cursor = %d, want 2 (Win32)", m.cursor)
+	}
+	if m.TargetOS() != entity.OSWin32 {
+		t.Errorf("TargetOS() = %q, want win32", m.TargetOS())
+	}
+}
+
+func TestMouseWheelMovesCursor(t *testing.T) {
+	m := New()
+
+	mm, _ := m.Update(tea.MouseMsg{Type: tea.MouseWheelDown})
+	m = mm.(Model)
+	if m.TargetOS() != entity.OSLinux {
+		t.Errorf("after wheel down TargetOS = %q, want linux", m.TargetOS())
+	}
+
+	mm, _ = m.Update(tea.MouseMsg{Type: tea.MouseWheelUp})
+	m = mm.(Model)
+	if m.TargetOS() != "" {
+		t.Errorf("after wheel up TargetOS = %q, want empty (all)", m.TargetOS())
+	}
+}

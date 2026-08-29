@@ -234,7 +234,7 @@ func TestMouseClickToggles(t *testing.T) {
 	row := 1
 	y := 2 + row
 
-	mm, _ := m.updateMouse(tea.MouseEvent{Type: tea.MouseLeft, Action: tea.MouseActionPress, X: 5, Y: y})
+	mm, _ := m.updateMouse(tea.MouseMsg{Type: tea.MouseLeft, Action: tea.MouseActionPress, X: 5, Y: y})
 	updated := mm.(Model)
 
 	if !updated.selected[row] {
@@ -247,13 +247,13 @@ func TestMouseWheelScrolls(t *testing.T) {
 	m := newTestModel(t)
 	m.table.SetCursor(3)
 
-	mm, _ := m.updateMouse(tea.MouseEvent{Type: tea.MouseWheelDown})
+	mm, _ := m.updateMouse(tea.MouseMsg{Type: tea.MouseWheelDown})
 	updated := mm.(Model)
 	if updated.table.Cursor() != 4 {
 		t.Errorf("cursor after wheel down = %d, want 4", updated.table.Cursor())
 	}
 
-	mm, _ = updated.updateMouse(tea.MouseEvent{Type: tea.MouseWheelUp})
+	mm, _ = updated.updateMouse(tea.MouseMsg{Type: tea.MouseWheelUp})
 	updated = mm.(Model)
 	if updated.table.Cursor() != 3 {
 		t.Errorf("cursor after wheel up = %d, want 3", updated.table.Cursor())

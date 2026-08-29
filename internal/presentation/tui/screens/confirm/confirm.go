@@ -37,6 +37,8 @@ type Model struct {
 	help     help.Model
 	showHelp bool
 
+	scroll shared.Scroll
+
 	viewport shared.Rect
 	content  shared.Rect
 }
@@ -62,6 +64,7 @@ func New(ctx context.Context, getRelease *getrelease.Handler, components []entit
 		resolving:           true,
 		spinner:             sp,
 		help:                help.New(),
+		scroll:              shared.NewScroll(shared.UnboundedRows),
 	}
 }
 
@@ -75,10 +78,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.viewport = msg.Viewport
 		m.content = msg.Content
 		m.help.Width = m.content.Width
+		m = m.refit()
+	case tea.MouseEvent:
+		return m.updateMouse(msg), nil
 	case tea.KeyMsg:
 		switch {
 		case key.Matches(msg, shared.Keys.Quit):
 			return m, shared.Quit()
+		case key.Matches(msg, shared.Keys.Up):
+			m.scroll = m.scroll.MoveUp()
+		case key.Matches(msg, shared.Keys.Down):
+			m.scroll = m.scroll.MoveDown(len(m.componentRows()))
 		case key.Matches(msg, shared.Keys.Back):
 			slog.Debug("going back to selection")
 			return m, func() tea.Msg {
@@ -125,8 +135,14 @@ func (m Model) View() string {
 		return b.String()
 	}
 
-	b.WriteString(shared.ComponentTable(m.content.Width, m.componentRows()))
-	b.WriteString("\n\n")
+	rows := m.componentRows()
+	m = m.refit()
+	b.WriteString(shared.ComponentTable(m.content.Width, m.scroll.WindowRows(rows)))
+	if hint := m.scroll.Hint(len(rows)); hint != "" {
+		b.WriteString(hint)
+		b.WriteString("\n")
+	}
+	b.WriteString("\n")
 
 	if m.resolveErr != nil {
 		b.WriteString(shared.ErrBoxStyle.Render("✗ " + m.resolveErr.Error()))
@@ -263,11 +279,58 @@ func (m Model) helpView() string {
 	}
 	start := shared.Keys.Start
 	start.SetHelp("enter", "download")
-	return m.help.View(shared.BindingList{shared.Keys.Back, start, shared.Keys.Quit})
+	return m.help.View(shared.BindingList{shared.Keys.Up, shared.Keys.Down, shared.Keys.Back, start, shared.Keys.Quit})
 }
 
 func (m Model) toggleHelp() Model {
 	m.showHelp = !m.showHelp
 	m.help.ShowAll = m.showHelp
+	return m
+}
+
+// refit sizes the scroll window against the enforced content height using the
+// component-table rows' wrapping-aware heights plus the surrounding chrome, so
+// the screen fits and the scroll hint stays visible instead of being clipped.
+func (m Model) refit() Model {
+	if m.content.Height > 0 {
+		rows := m.componentRows()
+		m.scroll = m.scroll.FitHeights(
+			shared.ComponentRowHeights(rows, m.content.Width),
+			m.content.Height,
+			m.outsideRows(),
+		)
+	}
+	return m
+}
+
+// outsideRows measures, at the content width, the terminal rows the component
+// table and scroll hint share with the surrounding chrome: the table header
+// plus the status/help lines below.
+func (m Model) outsideRows() int {
+	var chrome strings.Builder
+	chrome.WriteString("\n") // blank after the table
+	if m.resolveErr != nil {
+		chrome.WriteString(shared.ErrBoxStyle.Render("✗ " + m.resolveErr.Error()))
+		chrome.WriteString("\n\n")
+		chrome.WriteString(shared.MutedStyle.Render("Could not resolve versions — press esc to go back and retry"))
+		chrome.WriteString("\n\n")
+	} else if m.resolving {
+		chrome.WriteString(shared.MutedStyle.Render(m.spinner.View() + " Resolving latest versions..."))
+		chrome.WriteString("\n\n")
+	}
+	chrome.WriteString(m.statusBarView())
+	chrome.WriteString("\n\n")
+	chrome.WriteString(m.helpView())
+	return shared.TableHeaderRows + shared.RenderHeight(chrome.String(), m.content.Width)
+}
+
+// updateMouse routes mouse events: the wheel scrolls the component list.
+func (m Model) updateMouse(msg tea.MouseEvent) Model {
+	switch msg.Type {
+	case tea.MouseWheelUp:
+		m.scroll = m.scroll.MoveUp()
+	case tea.MouseWheelDown:
+		m.scroll = m.scroll.MoveDown(len(m.componentRows()))
+	}
 	return m
 }

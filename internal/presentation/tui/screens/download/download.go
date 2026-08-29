@@ -45,6 +45,8 @@ type Model struct {
 
 	downloadStart time.Time
 
+	scroll shared.Scroll
+
 	viewport shared.Rect
 	content  shared.Rect
 }
@@ -85,6 +87,7 @@ func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.
 		cancel:              cancel,
 		downloadStart:       time.Now(),
 		viewport:            viewport,
+		scroll:              shared.NewScroll(shared.UnboundedRows),
 	}
 }
 
@@ -104,13 +107,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cp.progress.Width = shared.StatusBarWidth(m.content.Width)
 			m.downloads[id] = cp
 		}
+		m = m.refit()
+	case tea.MouseEvent:
+		return m.updateMouse(msg), nil
 	case tea.KeyMsg:
-		if key.Matches(msg, shared.Keys.Quit) {
+		switch {
+		case key.Matches(msg, shared.Keys.Quit):
 			slog.Info("user requested download cancellation")
 			if m.cancel != nil {
 				m.cancel()
 			}
 			m.cancelling = true
+		case key.Matches(msg, shared.Keys.Up):
+			m.scroll = m.scroll.MoveUp()
+		case key.Matches(msg, shared.Keys.Down):
+			m.scroll = m.scroll.MoveDown(len(m.componentRows()))
 		}
 	case progressMsg:
 		return m.updateProgress(msg)
@@ -130,14 +141,16 @@ func (m Model) View() string {
 	b.WriteString(m.overall.View())
 	b.WriteString("\n\n")
 
-	b.WriteString(shared.ComponentTable(m.content.Width, m.componentRows()))
-	b.WriteString("\n\n")
-
-	if m.cancelling {
-		b.WriteString(shared.MutedStyle.Render("Cancelling downloads..."))
-	} else {
-		b.WriteString(shared.MutedStyle.Render("Press q/ctrl+c to cancel"))
+	rows := m.componentRows()
+	m = m.refit()
+	b.WriteString(shared.ComponentTable(m.content.Width, m.scroll.WindowRows(rows)))
+	if hint := m.scroll.Hint(len(rows)); hint != "" {
+		b.WriteString(hint)
+		b.WriteString("\n")
 	}
+	b.WriteString("\n")
+
+	b.WriteString(m.cancelView())
 
 	return b.String()
 }
@@ -382,6 +395,56 @@ func (m Model) downloadStatus(cp componentProgress) string {
 		status += fmt.Sprintf(" · %s/s", shared.FormatBytes(int64(cp.speed)))
 	}
 	return status
+}
+
+// refit sizes the scroll window against the enforced content height using the
+// component-table rows' wrapping-aware heights plus the surrounding chrome, so
+// the screen fits and the scroll hint stays visible instead of being clipped.
+func (m Model) refit() Model {
+	if m.content.Height > 0 {
+		rows := m.componentRows()
+		m.scroll = m.scroll.FitHeights(
+			shared.ComponentRowHeights(rows, m.content.Width),
+			m.content.Height,
+			m.outsideRows(),
+		)
+	}
+	return m
+}
+
+// outsideRows measures, at the content width, the terminal rows the component
+// table and scroll hint share with the surrounding chrome: the progress
+// summary, the table header and the cancel line.
+func (m Model) outsideRows() int {
+	var chrome strings.Builder
+	doneCount := m.downloadsDoneCount()
+	totalCount := len(m.downloads)
+	chrome.WriteString(fmt.Sprintf("%d/%d complete", doneCount, totalCount))
+	chrome.WriteString("\n")
+	chrome.WriteString(m.overall.View())
+	chrome.WriteString("\n\n")
+	chrome.WriteString(m.cancelView())
+	chrome.WriteString("\n")
+	return shared.TableHeaderRows + shared.RenderHeight(chrome.String(), m.content.Width)
+}
+
+// cancelView is the single status line under the table.
+func (m Model) cancelView() string {
+	if m.cancelling {
+		return shared.MutedStyle.Render("Cancelling downloads...")
+	}
+	return shared.MutedStyle.Render("Press q/ctrl+c to cancel")
+}
+
+// updateMouse routes mouse events: the wheel scrolls the component list.
+func (m Model) updateMouse(msg tea.MouseEvent) Model {
+	switch msg.Type {
+	case tea.MouseWheelUp:
+		m.scroll = m.scroll.MoveUp()
+	case tea.MouseWheelDown:
+		m.scroll = m.scroll.MoveDown(len(m.componentRows()))
+	}
+	return m
 }
 
 // toVersionRequirements builds the entity.VersionRequirement slice from the

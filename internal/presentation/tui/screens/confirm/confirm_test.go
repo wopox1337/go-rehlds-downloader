@@ -341,3 +341,80 @@ func splitLinesLocal(s string) []string {
 	}
 	return out
 }
+
+// TestConfirmScrollHint verifies a small content window turns the component
+// list scrollable and shows a hint pointing at the hidden rows.
+func TestConfirmScrollHint(t *testing.T) {
+	m := newTestModel(t)
+	m.resolving = false
+	m.releases = map[string]entity.Release{
+		m.components[0].ID: {TagName: "1.0.0"},
+		m.components[1].ID: {TagName: "2.0.0"},
+	}
+
+	// Position the screen into a tight window: only one table row fits.
+	mm, _ := m.Update(shared.ViewportMsg{
+		Viewport: shared.Rect{Width: 100, Height: 5},
+		Content:  shared.Rect{Width: 100, Height: 5},
+	})
+	m = mm.(Model)
+
+	view := m.View()
+	if !strings.Contains(view, "▼ 1 below") {
+		t.Errorf("confirm view with a small window missing scroll hint: %q", view)
+	}
+	// The first row is visible.
+	if !strings.Contains(view, m.components[0].Name) {
+		t.Errorf("confirm view should show the first component: %q", view)
+	}
+}
+
+// TestConfirmScrollDownRevealsRows verifies pressing down moves the window so
+// later rows become visible.
+func TestConfirmScrollDownRevealsRows(t *testing.T) {
+	m := newTestModel(t)
+	m.resolving = false
+	m.releases = map[string]entity.Release{
+		m.components[0].ID: {TagName: "1.0.0"},
+		m.components[1].ID: {TagName: "2.0.0"},
+	}
+	mm, _ := m.Update(shared.ViewportMsg{
+		Viewport: shared.Rect{Width: 100, Height: 5},
+		Content:  shared.Rect{Width: 100, Height: 5},
+	})
+	m = mm.(Model)
+
+	mm, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = mm.(Model)
+
+	view := m.View()
+	if !strings.Contains(view, m.components[1].Name) {
+		t.Errorf("after Down the confirm view should show the second component: %q", view)
+	}
+	if !strings.Contains(view, "▲ 1 above") {
+		t.Errorf("after Down the hint should point above: %q", view)
+	}
+}
+
+// TestConfirmMouseWheelScrolls verifies the mouse wheel moves the window.
+func TestConfirmMouseWheelScrolls(t *testing.T) {
+	m := newTestModel(t)
+	m.resolving = false
+	m.releases = map[string]entity.Release{
+		m.components[0].ID: {TagName: "1.0.0"},
+		m.components[1].ID: {TagName: "2.0.0"},
+	}
+	mm, _ := m.Update(shared.ViewportMsg{
+		Viewport: shared.Rect{Width: 100, Height: 5},
+		Content:  shared.Rect{Width: 100, Height: 5},
+	})
+	m = mm.(Model)
+
+	mm, _ = m.Update(tea.MouseEvent{Type: tea.MouseWheelDown})
+	m = mm.(Model)
+
+	view := m.View()
+	if !strings.Contains(view, m.components[1].Name) {
+		t.Errorf("after wheel-down the confirm view should show the second component: %q", view)
+	}
+}

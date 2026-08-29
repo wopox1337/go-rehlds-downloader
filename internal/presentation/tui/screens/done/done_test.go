@@ -1,6 +1,7 @@
 package done
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -152,3 +153,84 @@ func TestMouseClickExits(t *testing.T) {
 type errorString string
 
 func (e errorString) Error() string { return string(e) }
+
+// doneWithResults builds the done model with a summary and a results table of
+// the given size so a small window has to scroll.
+func doneWithResults(t *testing.T, n int) Model {
+	t.Helper()
+	a, err := app.New(app.Options{})
+	if err != nil {
+		t.Fatalf("app.New: %v", err)
+	}
+	components := a.Catalog.Handle(listcomponents.Query{})[:n]
+	results := make([]downloadcmd.Result, 0, n)
+	for i, c := range components {
+		results = append(results, downloadcmd.Result{
+			Component: c,
+			Archives:  []downloadcmd.ArchiveResult{{Artifact: entity.Artifact{Version: fmt.Sprintf("%d.0.0", i), Size: 1024}, SavedPath: fmt.Sprintf("./rehlds_output/%s.zip", c.ID)}},
+		})
+	}
+	return New(results, nil, components, time.Second)
+}
+
+// TestDoneScrollHint verifies a small content window turns the results list
+// scrollable and shows a hint pointing at hidden rows.
+func TestDoneScrollHint(t *testing.T) {
+	m := doneWithResults(t, 6)
+	mm, _ := m.Update(shared.ViewportMsg{
+		Viewport: shared.Rect{Width: 100, Height: 5},
+		Content:  shared.Rect{Width: 100, Height: 5},
+	})
+	m = mm.(Model)
+
+	view := m.View()
+	if !strings.Contains(view, "▼") {
+		t.Errorf("done view with a small window missing scroll hint: %q", view)
+	}
+	if !strings.Contains(view, m.components[0].Name) {
+		t.Errorf("done view should show the first component: %q", view)
+	}
+}
+
+// TestDoneScrollDown verifies Down moves the window so later rows appear, and
+// that the quit-on-any-key behavior is preserved for other keys.
+func TestDoneScrollDown(t *testing.T) {
+	m := doneWithResults(t, 6)
+	mm, _ := m.Update(shared.ViewportMsg{
+		Viewport: shared.Rect{Width: 100, Height: 5},
+		Content:  shared.Rect{Width: 100, Height: 5},
+	})
+	m = mm.(Model)
+
+	mm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = mm.(Model)
+	if cmd != nil {
+		t.Errorf("Down should scroll, not quit (cmd = %v)", cmd)
+	}
+	view := m.View()
+	if !strings.Contains(view, m.components[1].Name) {
+		t.Errorf("after Down the done view should show the second component: %q", view)
+	}
+	if strings.Contains(view, m.components[0].Name) {
+		t.Errorf("after Down the first row should be scrolled out: %q", view)
+	}
+}
+
+// TestDoneMouseWheelScrolls verifies the wheel moves the results window.
+func TestDoneMouseWheelScrolls(t *testing.T) {
+	m := doneWithResults(t, 6)
+	mm, _ := m.Update(shared.ViewportMsg{
+		Viewport: shared.Rect{Width: 100, Height: 5},
+		Content:  shared.Rect{Width: 100, Height: 5},
+	})
+	m = mm.(Model)
+
+	mm, cmd := m.Update(tea.MouseEvent{Type: tea.MouseWheelDown})
+	m = mm.(Model)
+	if cmd != nil {
+		t.Errorf("wheel-down should scroll, not quit (cmd = %v)", cmd)
+	}
+	if !strings.Contains(m.View(), m.components[1].Name) {
+		t.Errorf("after wheel-down the done view should show the second component: %q", m.View())
+	}
+}

@@ -2,6 +2,7 @@ package download
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -238,5 +239,64 @@ func TestCancelRequested(t *testing.T) {
 	updated := mm.(Model)
 	if !updated.cancelling {
 		t.Error("cancelling should be true after q")
+	}
+}
+
+// TestDownloadViewScrollHint verifies a small content window turns the list
+// scrollable and shows a hint pointing at hidden rows.
+func TestDownloadViewScrollHint(t *testing.T) {
+	m := newTestModel(t)
+	// Force a table with more rows than the window can show: use the full
+	// component list as the tracked rows.
+	m.order = make([]string, 0, len(m.components))
+	m.downloads = make(map[string]componentProgress, len(m.components))
+	m.releases = make(map[string]entity.Release, len(m.components))
+	for i, c := range m.components {
+		m.order = append(m.order, c.ID)
+		m.downloads[c.ID] = componentProgress{progress: newProgressModel(shared.StatusBarWidth(100))}
+		m.releases[c.ID] = entity.Release{TagName: fmt.Sprintf("%d.0.0", i)}
+	}
+
+	mm, _ := m.Update(shared.ViewportMsg{
+		Viewport: shared.Rect{Width: 100, Height: 6},
+		Content:  shared.Rect{Width: 100, Height: 6},
+	})
+	m = mm.(Model)
+
+	view := m.View()
+	if !strings.Contains(view, "below") {
+		t.Errorf("download view with a small window missing scroll hint: %q", view)
+	}
+	if !strings.Contains(view, m.components[0].Name) {
+		t.Errorf("download view should show the first component: %q", view)
+	}
+}
+
+// TestDownloadScrollRevealsRows verifies pressing down moves the window so
+// later rows become visible.
+func TestDownloadScrollRevealsRows(t *testing.T) {
+	m := newTestModel(t)
+	m.order = make([]string, 0, len(m.components))
+	m.downloads = make(map[string]componentProgress, len(m.components))
+	for _, c := range m.components {
+		m.order = append(m.order, c.ID)
+		m.downloads[c.ID] = componentProgress{progress: newProgressModel(shared.StatusBarWidth(100))}
+	}
+	mm, _ := m.Update(shared.ViewportMsg{
+		Viewport: shared.Rect{Width: 100, Height: 6},
+		Content:  shared.Rect{Width: 100, Height: 6},
+	})
+	m = mm.(Model)
+
+	// Scroll to the bottom.
+	last := m.components[len(m.components)-1]
+	for i := 0; i < len(m.components); i++ {
+		mm, _ := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		m = mm.(Model)
+	}
+
+	view := m.View()
+	if !strings.Contains(view, last.Name) {
+		t.Errorf("after scrolling down the download view should show the last component: %q", view)
 	}
 }

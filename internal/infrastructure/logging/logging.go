@@ -4,12 +4,31 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
+
+	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/cache"
 )
 
-// DefaultPath is the file every run logs into. It is truncated on startup so
-// each launch starts from a clean log.
-const DefaultPath = "downloader.log"
+// defaultFileName is the fallback log file (in the working directory) used
+// when no writable location next to the binary is available.
+const defaultFileName = "downloader.log"
+
+// DefaultPath returns the log file for the current run. It is named after the
+// executable (e.g. go-rehlds-downloader.log) and placed next to the binary,
+// falling back to the OS user cache dir — the same location resolution the
+// release/catalog caches use. Falls back to an in-directory downloader.log
+// when no writable location exists.
+func DefaultPath() string {
+	exe, err := os.Executable()
+	if err == nil {
+		base := strings.TrimSuffix(filepath.Base(exe), filepath.Ext(exe))
+		if p, ok := cache.PathFor(base + ".log"); ok {
+			return p
+		}
+	}
+	return defaultFileName
+}
 
 // Setup opens the log file (overwriting any previous run), creates a slog
 // logger at the given level and registers it as the process default.

@@ -72,7 +72,7 @@ explicitly.
 - Release caching — repeat runs make **zero** GitHub API calls while the cache
   is fresh (default `1h`)
 - Optional rate limiting for testing (`--rate-limit 500k`)
-- Everything is logged to `downloader.log`
+- Everything is logged to a `<binary-name>.log` file next to the binary
 
 ## Requirements
 
@@ -224,7 +224,7 @@ other component a pin fails with "version is not declared" — enable it by
 During a CLI download, one live status line shows the current archive and its
 transfer size. When it finishes, a compact colourised summary lists installed
 archives, versions, elapsed time, and the final `dist/` directory. Detailed
-install and patch steps remain in `downloader.log`.
+install and patch steps remain in the binary-named log file.
 
 **Component ids** (for `--component`):
 
@@ -842,8 +842,9 @@ entry is served as a fallback, so the tool stays usable under rate limits.
 
 ## Logging
 
-Every run writes a detailed log to **`downloader.log`** in the current
-directory; the file is truncated on each run.
+Every run writes a detailed log named after the binary (e.g.
+**`go-rehlds-downloader.log`**) next to the executable, falling back to the OS
+user cache dir; the file is truncated on each run.
 
 - `debug` — maximal detail (API requests, per-byte progress, TUI transitions)
 - `info` — main events (startup, component selection, downloads, results)

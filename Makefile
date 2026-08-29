@@ -4,6 +4,7 @@ GOFLAGS := -trimpath -ldflags="-s -w"
 
 BIN_DIR := bin
 BINARY  := $(BIN_DIR)/$(APP)
+LOGS    := $(BINARY).log
 
 DIST_DIR := dist
 
@@ -28,4 +29,4 @@ test:
 # Release builds are handled by GoReleaser (.github/.goreleaser.yaml), not Make.
 clean:
 	rm -rf $(BIN_DIR) $(DIST_DIR) rehlds_output
-	rm -f downloader *.log .releases-cache.json .catalog-cache.json
+	rm -f $(LOGS) downloader *.log .releases-cache.json .catalog-cache.json

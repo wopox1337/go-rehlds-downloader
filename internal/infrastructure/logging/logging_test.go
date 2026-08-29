@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/cache"
 )
 
 func TestParseLevel(t *testing.T) {
@@ -59,5 +61,29 @@ func TestSetupTruncatesPreviousRun(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "fresh run") {
 		t.Errorf("log file missing new entry: %q", data)
+	}
+}
+
+func TestDefaultPathNamedAfterBinary(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Skipf("os.Executable() failed: %v", err)
+	}
+	wantName := strings.TrimSuffix(filepath.Base(exe), filepath.Ext(exe)) + ".log"
+
+	path := DefaultPath()
+	if filepath.Base(path) != wantName {
+		t.Errorf("DefaultPath() = %q, base = %q; want log named after binary %q", path, filepath.Base(path), wantName)
+	}
+}
+
+func TestDefaultPathBesideCache(t *testing.T) {
+	cachePath, ok := cache.PathFor(".releases-cache.json")
+	if !ok {
+		t.Fatal("cache.PathFor() returned no writable location")
+	}
+
+	if dir := filepath.Dir(DefaultPath()); dir != filepath.Dir(cachePath) {
+		t.Errorf("log dir %q differs from cache dir %q", dir, filepath.Dir(cachePath))
 	}
 }

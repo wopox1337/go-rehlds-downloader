@@ -63,7 +63,7 @@ func NewRootCommand(run func(cmd *cobra.Command, args []string) int, opts ...Roo
 (ReHLDS, ReGameDLL, Metamod-R, ReAPI, ReSemiclip, ReUnion, ReChecker,
 AMX Mod X) from GitHub into ./rehlds_output/.
 
-All logs go to downloader.log (truncated on each run).
+All logs go to <binary-name>.log next to the binary (truncated on each run).
 
 Environment:
   GITHUB_TOKEN   optional GitHub API token (higher rate limits)

@@ -61,7 +61,7 @@ func run() int {
 // runTUI starts the interactive interface. It is only reached when the binary
 // is launched without arguments.
 func runTUI() int {
-	if _, err := logging.Setup(resolveLogLevel(""), logging.DefaultPath); err != nil {
+	if _, err := logging.Setup(resolveLogLevel(""), logging.DefaultPath()); err != nil {
 		fmt.Fprintf(os.Stderr, "failed to init logger: %v\n", err)
 		return 1
 	}
@@ -97,7 +97,7 @@ func runCLI(ctx context.Context, cancel context.CancelFunc, cmd *cobra.Command) 
 	logLevel, _ := cmd.Flags().GetString("log-level")
 	exportComponents, _ := cmd.Flags().GetBool("export-components")
 
-	if _, err := logging.Setup(resolveLogLevel(logLevel), logging.DefaultPath); err != nil {
+	if _, err := logging.Setup(resolveLogLevel(logLevel), logging.DefaultPath()); err != nil {
 		fmt.Fprintf(os.Stderr, "failed to init logger: %v\n", err)
 		return 1
 	}
@@ -135,7 +135,7 @@ func wireApplication(ctx context.Context, cancel context.CancelFunc, cmd *cobra.
 	rateLimit, _ := cmd.Flags().GetString("rate-limit")
 	catalogs, _ := cmd.Flags().GetStringArray("catalog")
 
-	if _, err := logging.Setup(resolveLogLevel(logLevel), logging.DefaultPath); err != nil {
+	if _, err := logging.Setup(resolveLogLevel(logLevel), logging.DefaultPath()); err != nil {
 		return nil, fmt.Errorf("init logger: %w", err)
 	}
 	slog.Info("downloader started", "mode", "cli")

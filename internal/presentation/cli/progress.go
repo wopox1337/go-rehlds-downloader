@@ -25,7 +25,7 @@ var (
 
 // progressRenderer turns the many low-level download, install and patch events
 // into one live status line. Install and patch events remain available to other
-// reporters (and in downloader.log), but do not flood the CLI.
+// reporters (and in the binary-named log file), but do not flood the CLI.
 type progressRenderer struct {
 	w io.Writer
 

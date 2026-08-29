@@ -325,7 +325,7 @@ func (m model) tabsView() string {
 	}
 
 	cells := make([]string, 0, len(steps))
-	for i, s := range steps {
+	for _, s := range steps {
 		style := shared.TabInactiveStyle
 		if s.active {
 			style = shared.TabActiveStyle
@@ -334,14 +334,7 @@ func (m model) tabsView() string {
 		// styles, so the label itself stays compact to keep all six steps
 		// within the minimum supported width (minTerminalWidth).
 		label := fmt.Sprintf("%s · %s", s.num, s.label)
-		// Append triangle only for non-final steps so the last "Done"
-		// item doesn't render a trailing glyph.
-		if i < len(steps)-1 {
-			arrow := "❯"
-			cells = append(cells, style.Render(label+arrow))
-		} else {
-			cells = append(cells, style.Render(label))
-		}
+		cells = append(cells, style.Render(label))
 	}
 	return lipgloss.JoinHorizontal(lipgloss.Top, cells...)
 }

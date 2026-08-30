@@ -128,7 +128,8 @@ func TestResolveSelectsHighestSemver(t *testing.T) {
 
 func TestResolveRanksUnparseableVersionsByDeclaration(t *testing.T) {
 	// "3.8.1.0" has four numeric segments and does not parse as SemVer; both
-	// declared versions are unparseable so the last declared one wins.
+	// declared versions are unparseable so the first declared one wins
+	// (catalogs list versions in descending order).
 	r := mustResolver(t, []Component{
 		multi("rehlds",
 			ComponentVersion{Version: "4.x"},
@@ -136,8 +137,8 @@ func TestResolveRanksUnparseableVersionsByDeclaration(t *testing.T) {
 		),
 	})
 	res := mustResolve(t, r, ResolutionRequest{Requirements: []VersionRequirement{{ID: "rehlds"}}})
-	if got := res.Components["rehlds"].Version; got != "3.8.1.0" {
-		t.Errorf("Version = %q, want 3.8.1.0 (last declared)", got)
+	if got := res.Components["rehlds"].Version; got != "4.x" {
+		t.Errorf("Version = %q, want 4.x (first declared)", got)
 	}
 }
 

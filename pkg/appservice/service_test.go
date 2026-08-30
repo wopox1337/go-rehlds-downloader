@@ -615,10 +615,10 @@ func TestResolveLatestOnlyComponent(t *testing.T) {
 	}
 	rc := res.Components["rehlds"]
 	if rc.Version == "" || rc.Pinned {
-		t.Errorf("rehlds = %+v, want the resolved latest version (3.12.0.780) unpinned", rc)
+		t.Errorf("rehlds = %+v, want the resolved latest version (3.15.0.896) unpinned", rc)
 	}
-	if rc.Version != "3.12.0.780" {
-		t.Errorf("Version = %q, want 3.12.0.780 (highest non-yanked declared)", rc.Version)
+	if rc.Version != "3.15.0.896" {
+		t.Errorf("Version = %q, want 3.15.0.896 (highest non-yanked declared)", rc.Version)
 	}
 }
 

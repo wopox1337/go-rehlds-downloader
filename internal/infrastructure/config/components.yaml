@@ -20,31 +20,124 @@ components:
           {
             version: "3.15.0.896",
             tag: "3.15.0.896",
-            name: "ReHLDS 3.15",
-            dependencies: [{ id: "reapi" }],
+            name: "ReHLDS 3.15.0.896",
           },
           {
             version: "3.14.0.857",
             tag: "3.14.0.857",
-            name: "ReHLDS 3.14",
-            dependencies: [{ id: "reapi" }],
+            name: "ReHLDS 3.14.0.857",
+          },
+          {
+            version: "3.14.0.856",
+            tag: "3.14.0.856",
+            name: "ReHLDS 3.14.0.856",
           },
           {
             version: "3.13.0.788",
             tag: "3.13.0.788",
-            name: "ReHLDS 3.13",
+            name: "ReHLDS 3.13.0.788",
           },
           {
             version: "3.12.0.780",
             tag: "3.12.0.780",
-            name: "ReHLDS 3.12",
+            name: "ReHLDS 3.12.0.780",
+          },
+          {
+            version: "3.11.0.779",
+            tag: "3.11.0.779",
+            name: "ReHLDS 3.11.0.779",
           },
           {
             version: "3.11.0.777",
             tag: "3.11.0.777",
-            name: "ReHLDS 3.11 (old)",
+            name: "ReHLDS 3.11.0.777",
             yanked: true,
             yanked_reason: "superseded by 3.12.0.780",
+          },
+          {
+            version: "3.11.0.776",
+            tag: "3.11.0.776",
+            name: "ReHLDS 3.11.0.776",
+          },
+          {
+            version: "3.11.0.767",
+            tag: "3.11.0.767",
+            name: "ReHLDS 3.11.0.767",
+          },
+          {
+            version: "3.10.0.761",
+            tag: "v3.10.0.761",
+            name: "ReHLDS 3.10.0.761",
+          },
+          {
+            version: "3.10.0.760-dev",
+            tag: "3.10.0.760-dev",
+            name: "ReHLDS 3.10.0.760 (dev)",
+          },
+          {
+            version: "3.10.0.760",
+            tag: "3.10.0.760",
+            name: "ReHLDS 3.10.0.760",
+          },
+          {
+            version: "3.10.0.759",
+            tag: "3.10.0.759",
+            name: "ReHLDS 3.10.0.759",
+          },
+          {
+            version: "3.9.0.752",
+            tag: "3.9.0.752",
+            name: "ReHLDS 3.9.0.752",
+          },
+          {
+            version: "3.8.0.739",
+            tag: "3.8.0.739",
+            name: "ReHLDS 3.8.0.739",
+          },
+          {
+            version: "3.8.0.723",
+            tag: "3.8.0.723",
+            name: "ReHLDS 3.8.0.723",
+          },
+          {
+            version: "3.8.0.715",
+            tag: "3.8.0.715",
+            name: "ReHLDS 3.8.0.715",
+          },
+          {
+            version: "3.8.0.711",
+            tag: "3.8.0.711",
+            name: "ReHLDS 3.8.0.711",
+          },
+          {
+            version: "3.8.0.702",
+            tag: "3.8.0.702",
+            name: "ReHLDS 3.8.0.702",
+          },
+          {
+            version: "3.7.0.698",
+            tag: "3.7.0.698",
+            name: "ReHLDS 3.7.0.698",
+          },
+          {
+            version: "3.7.0.697",
+            tag: "3.7.0.697",
+            name: "ReHLDS 3.7.0.697",
+          },
+          {
+            version: "3.7.0.696",
+            tag: "3.7.0.696",
+            name: "ReHLDS 3.7.0.696",
+          },
+          {
+            version: "3.7.0.695",
+            tag: "3.7.0.695",
+            name: "ReHLDS 3.7.0.695",
+          },
+          {
+            version: "3.7.0.694",
+            tag: "3.7.0.694",
+            name: "ReHLDS 3.7.0.694",
           },
         ],
       install_plan:
@@ -71,25 +164,197 @@ components:
           {
             version: "5.30.0.814",
             tag: "5.30.0.814",
-            name: "ReGameDLL 5.30",
-            dependencies: [{ id: "rehlds" }, { id: "reapi" }],
+            name: "ReGameDLL 5.30.0.814",
           },
           {
             version: "5.28.0.756",
             tag: "5.28.0.756",
-            name: "ReGameDLL 5.28",
-            dependencies: [{ id: "rehlds" }],
+            name: "ReGameDLL 5.28.0.756",
+          },
+          {
+            version: "5.28.0.755",
+            tag: "5.28.0.755",
+            name: "ReGameDLL 5.28.0.755",
           },
           {
             version: "5.26.0.668",
             tag: "5.26.0.668",
-            name: "ReGameDLL 5.26",
-            dependencies: [{ id: "rehlds" }],
+            name: "ReGameDLL 5.26.0.668",
           },
           {
             version: "5.22.0.593",
             tag: "5.22.0.593",
-            name: "ReGameDLL 5.22",
+            name: "ReGameDLL 5.22.0.593",
+          },
+          {
+            version: "5.21.0.593",
+            tag: "5.21.0.593",
+            name: "ReGameDLL 5.21.0.593",
+          },
+          {
+            version: "5.21.0.576",
+            tag: "5.21.0.576",
+            name: "ReGameDLL 5.21.0.576",
+          },
+          {
+            version: "5.21.0.575",
+            tag: "5.21.0.575",
+            name: "ReGameDLL 5.21.0.575",
+          },
+          {
+            version: "5.21.0.556",
+            tag: "5.21.0.556",
+            name: "ReGameDLL 5.21.0.556",
+          },
+          {
+            version: "5.21.0.547",
+            tag: "5.21.0.547",
+            name: "ReGameDLL 5.21.0.547",
+          },
+          {
+            version: "5.21.0.546",
+            tag: "5.21.0.546",
+            name: "ReGameDLL 5.21.0.546",
+          },
+          {
+            version: "5.21.0.540",
+            tag: "5.21.0.540",
+            name: "ReGameDLL 5.21.0.540",
+          },
+          {
+            version: "5.21.0.534",
+            tag: "5.21.0.534",
+            name: "ReGameDLL 5.21.0.534",
+          },
+          {
+            version: "5.20.0.525",
+            tag: "5.20.0.525",
+            name: "ReGameDLL 5.20.0.525",
+          },
+          {
+            version: "5.20.0.516",
+            tag: "5.20.0.516",
+            name: "ReGameDLL 5.20.0.516",
+          },
+          {
+            version: "5.20.0.505",
+            tag: "5.20.0.505",
+            name: "ReGameDLL 5.20.0.505",
+          },
+          {
+            version: "5.20.0.498",
+            tag: "5.20.0.498",
+            name: "ReGameDLL 5.20.0.498",
+          },
+          {
+            version: "5.20.0.496",
+            tag: "5.20.0.496",
+            name: "ReGameDLL 5.20.0.496",
+          },
+          {
+            version: "5.20.0.492",
+            tag: "5.20.0.492",
+            name: "ReGameDLL 5.20.0.492",
+          },
+          {
+            version: "5.19.0.486",
+            tag: "5.19.0.486",
+            name: "ReGameDLL 5.19.0.486",
+          },
+          {
+            version: "5.19.0.485",
+            tag: "5.19.0.485",
+            name: "ReGameDLL 5.19.0.485",
+          },
+          {
+            version: "5.19.0.484",
+            tag: "5.19.0.484",
+            name: "ReGameDLL 5.19.0.484",
+          },
+          {
+            version: "5.18.0.482",
+            tag: "5.18.0.482",
+            name: "ReGameDLL 5.18.0.482",
+          },
+          {
+            version: "5.18.0.481",
+            tag: "5.18.0.481",
+            name: "ReGameDLL 5.18.0.481",
+          },
+          {
+            version: "5.18.0.480",
+            tag: "5.18.0.480",
+            name: "ReGameDLL 5.18.0.480",
+          },
+          {
+            version: "5.18.0.479",
+            tag: "5.18.0.479",
+            name: "ReGameDLL 5.18.0.479",
+          },
+          {
+            version: "5.18.0.475",
+            tag: "5.18.0.475",
+            name: "ReGameDLL 5.18.0.475",
+          },
+          {
+            version: "5.18.0.474",
+            tag: "5.18.0.474",
+            name: "ReGameDLL 5.18.0.474",
+          },
+          {
+            version: "5.18.0.473",
+            tag: "5.18.0.473",
+            name: "ReGameDLL 5.18.0.473",
+          },
+          {
+            version: "5.18.0.472",
+            tag: "5.18.0.472",
+            name: "ReGameDLL 5.18.0.472",
+          },
+          {
+            version: "5.18.0.470",
+            tag: "5.18.0.470",
+            name: "ReGameDLL 5.18.0.470",
+          },
+          {
+            version: "5.18.0.469",
+            tag: "5.18.0.469",
+            name: "ReGameDLL 5.18.0.469",
+          },
+          {
+            version: "5.18.0.468",
+            tag: "5.18.0.468",
+            name: "ReGameDLL 5.18.0.468",
+          },
+          {
+            version: "5.18.0.467",
+            tag: "5.18.0.467",
+            name: "ReGameDLL 5.18.0.467",
+          },
+          {
+            version: "5.17.0.466",
+            tag: "5.17.0.466",
+            name: "ReGameDLL 5.17.0.466",
+          },
+          {
+            version: "5.16.0.465",
+            tag: "5.16.0.465",
+            name: "ReGameDLL 5.16.0.465",
+          },
+          {
+            version: "5.16.0.460",
+            tag: "5.16.0.460",
+            name: "ReGameDLL 5.16.0.460",
+          },
+          {
+            version: "5.15.0.459",
+            tag: "5.15.0.459",
+            name: "ReGameDLL 5.15.0.459",
+          },
+          {
+            version: "5.15.0.457",
+            tag: "5.15.0.457",
+            name: "ReGameDLL 5.15.0.457",
           },
         ],
       install_plan:
@@ -158,6 +423,29 @@ components:
         ],
       supported_os: ["linux", "win32"],
       games: ["cstrike", "czero"],
+      versions:
+        [
+          {
+            version: "1.3.0.149",
+            tag: "1.3.0.149",
+            name: "Metamod-R 1.3.0.149",
+          },
+          {
+            version: "1.3.0.138",
+            tag: "1.3.0.138",
+            name: "Metamod-R 1.3.0.138",
+          },
+          {
+            version: "1.3.0.131",
+            tag: "1.3.0.131",
+            name: "Metamod-R 1.3.0.131",
+          },
+          {
+            version: "1.3.0.128",
+            tag: "1.3.0.128",
+            name: "Metamod-R 1.3.0.128",
+          },
+        ],
       install_plan:
         [
           {
@@ -196,6 +484,24 @@ components:
         ],
       supported_os: ["linux", "win32"],
       games: ["cstrike"],
+      versions:
+        [
+          {
+            version: "0.2.0.34",
+            tag: "0.2.0.34",
+            name: "ReUnion 0.2.0.34",
+          },
+          {
+            version: "0.2.0.25",
+            tag: "0.2.0.25",
+            name: "ReUnion 0.2.0.25",
+          },
+          {
+            version: "0.2.0.13",
+            tag: "0.2.0.13",
+            name: "ReUnion 0.2.0.13",
+          },
+        ],
       install_plan:
         [
           {
@@ -305,6 +611,24 @@ components:
         ],
       supported_os: ["linux", "win32"],
       games: ["cstrike"],
+      versions:
+        [
+          {
+            version: "2.4.3",
+            tag: "2.4.3",
+            name: "ReSemiclip 2.4.3",
+          },
+          {
+            version: "2.3.9",
+            tag: "2.3.9",
+            name: "ReSemiclip 2.3.9",
+          },
+          {
+            version: "2.3.8",
+            tag: "2.3.8",
+            name: "ReSemiclip 2.3.8",
+          },
+        ],
       install_plan:
         [
           {
@@ -341,6 +665,29 @@ components:
         ],
       supported_os: ["linux", "win32"],
       games: ["cstrike"],
+      versions:
+        [
+          {
+            version: "2.7",
+            tag: "2.7",
+            name: "ReChecker 2.7",
+          },
+          {
+            version: "2.5",
+            tag: "2.5",
+            name: "ReChecker 2.5",
+          },
+          {
+            version: "2.4",
+            tag: "2.4",
+            name: "ReChecker 2.4",
+          },
+          {
+            version: "2.3",
+            tag: "2.3",
+            name: "ReChecker 2.3",
+          },
+        ],
       install_plan:
         [
           {
@@ -377,6 +724,29 @@ components:
         ],
       supported_os: ["linux", "win32"],
       games: ["cstrike"],
+      versions:
+        [
+          {
+            version: "5.29.0.358",
+            tag: "5.29.0.358",
+            name: "ReAPI 5.29.0.358",
+          },
+          {
+            version: "5.26.0.339",
+            tag: "5.26.0.339",
+            name: "ReAPI 5.26.0.339",
+          },
+          {
+            version: "5.24.0.300",
+            tag: "5.24.0.300",
+            name: "ReAPI 5.24.0.300",
+          },
+          {
+            version: "5.22.0.254",
+            tag: "5.22.0.254",
+            name: "ReAPI 5.22.0.254",
+          },
+        ],
       install_plan:
         [
           {

@@ -118,7 +118,7 @@ const (
 	// merged constraint was selected.
 	ReasonHighestSemver
 	// ReasonHighestNonSemver means no declared version parsed as SemVer; the
-	// highest non-SemVer version (by declaration order) was selected.
+	// newest non-SemVer version (first in descending catalog order) was selected.
 	ReasonHighestNonSemver
 	// ReasonImplicitLatest means the component has no declared versions; its
 	// implicit latest version was selected (constraints are assumed satisfied).
@@ -226,7 +226,8 @@ type Resolution struct {
 //     the declared, non-yanked versions satisfying the merged constraint.
 //     Versions that parse as SemVer are ranked by SemVer precedence (highest
 //     wins); versions that do not parse rank below any parseable version and,
-//     among themselves, by declaration order (the last declared wins).
+//     among themselves, by descending catalog order (the first declared wins,
+//     i.e. the newest).
 //   - A component without declared versions (legacy latest-only mode) resolves
 //     to its implicit latest version. Constraints on it cannot be evaluated
 //     and are assumed satisfied; a pin on it fails with ErrVersionNotFound.
@@ -937,8 +938,9 @@ func copyContribSources(in map[string][]ConstraintSource) map[string][]Constrain
 // rankGreater reports whether version a declared at index ia ranks above
 // version b declared at index ib under the deterministic selection policy:
 // SemVer precedence decides between parseable versions, parseable versions
-// rank above unparseable ones, and unparseable versions rank by declaration
-// order (later wins). Ties fall back to the later declaration.
+// rank above unparseable ones, and unparseable versions rank by descending
+// catalog order (the first declared wins, i.e. the newest). Ties fall back to
+// the later declaration.
 func rankGreater(a string, ia int, b string, ib int) bool {
 	pa, ea := version.Parse(a)
 	pb, eb := version.Parse(b)
@@ -950,6 +952,6 @@ func rankGreater(a string, ia int, b string, ib int) bool {
 	case eb == nil:
 		return false
 	default:
-		return ia > ib
+		return ia < ib
 	}
 }

@@ -73,16 +73,6 @@ type componentEntry struct {
 	SupportedGames []string           `json:"supported_games,omitempty" yaml:"supported_games,omitempty"`
 	InstallPlan    entity.InstallPlan `json:"install_plan,omitempty" yaml:"install_plan,omitempty"`
 	Versions       []versionEntry     `json:"versions,omitempty" yaml:"versions,omitempty"`
-
-	// Legacy pre-install_plan keys, parsed only to reject them with a
-	// migration hint instead of silently ignoring them in old catalogs.
-	LegacyInstallMappings []legacyMapping `json:"install_mappings,omitempty" yaml:"install_mappings,omitempty"`
-	LegacyConfigPatches   []legacyPatch   `json:"config_patches,omitempty" yaml:"config_patches,omitempty"`
-
-	// LegacyDownloadPath is the superseded component-level output location.
-	// Staging and output paths are owned by the application/runtime layer;
-	// component catalogs must not declare them.
-	LegacyDownloadPath string `json:"download_path,omitempty" yaml:"download_path,omitempty"`
 }
 
 // versionEntry is the catalog-level representation of one component version.
@@ -112,22 +102,6 @@ type profileEntry struct {
 	Name        string                        `json:"name,omitempty" yaml:"name,omitempty"`
 	Description string                        `json:"description,omitempty" yaml:"description,omitempty"`
 	Components  []entity.ComponentRequirement `json:"components" yaml:"components"`
-}
-
-// legacyMapping mirrors the superseded install_mappings entry shape.
-type legacyMapping struct {
-	From string `json:"from" yaml:"from"`
-	To   string `json:"to" yaml:"to"`
-	OS   string `json:"os,omitempty" yaml:"os,omitempty"`
-}
-
-// legacyPatch mirrors the superseded config_patches entry shape.
-type legacyPatch struct {
-	File   string `json:"file" yaml:"file"`
-	Action string `json:"action" yaml:"action"`
-	Key    string `json:"key,omitempty" yaml:"key,omitempty"`
-	Value  string `json:"value" yaml:"value"`
-	OS     string `json:"os,omitempty" yaml:"os,omitempty"`
 }
 
 // NewCatalog loads the default component catalog (external components.yaml
@@ -301,17 +275,6 @@ func parseCatalog(contents []byte, source string, kind entity.CatalogSourceKind)
 		// catalog load with an actionable message instead of silently no-oping
 		if err := entry.InstallPlan.Validate(); err != nil {
 			return entity.Catalog{}, fmt.Errorf("%w: component %q: invalid install_plan: %v", entity.ErrInvalidCatalog, entry.ID, err)
-		}
-		// install_mappings/config_patches are superseded by install_plan;
-		// reject them explicitly so old catalogs do not silently install nothing.
-		if len(entry.LegacyInstallMappings) > 0 || len(entry.LegacyConfigPatches) > 0 {
-			return entity.Catalog{}, fmt.Errorf("%w: component %q uses superseded install_mappings/config_patches fields; migrate them to a declarative install_plan (op: extract / op: patch)", entity.ErrInvalidCatalog, entry.ID)
-		}
-		// download_path is superseded by runtime output configuration (the CLI
-		// --output flag / application options); reject it so old catalogs do
-		// not silently stage archives somewhere the user did not expect.
-		if entry.LegacyDownloadPath != "" {
-			return entity.Catalog{}, fmt.Errorf("%w: component %q uses superseded download_path field; configure the output directory at runtime (--output / application options) instead", entity.ErrInvalidCatalog, entry.ID)
 		}
 		c.InstallPlan = entry.InstallPlan
 

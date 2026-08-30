@@ -234,7 +234,7 @@ func (c Component) ResolveReleaseTag(versionID string) string {
 }
 
 // BuildContext holds information about the target build/install environment used when applying
-// install mappings and config patches.
+// a component's declarative install_plan.
 type BuildContext struct {
 	TargetGame string // e.g. "cstrike"
 	TargetOS   OS     // "linux" | "win32"

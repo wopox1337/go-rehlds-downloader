@@ -25,20 +25,6 @@ func TestNewCatalogLoadsEmbeddedCatalog(t *testing.T) {
 	}
 }
 
-func TestNewCatalogRejectsDownloadPath(t *testing.T) {
-	catalog, err := newCatalog([]byte("components:\n  - id: custom\n    name: Custom\n    sources:\n      - url: https://example.com/archive.zip\n    download_path: ./custom_output\n"))
-	if err == nil {
-		t.Fatal("expected an error for superseded download_path")
-	}
-	if !strings.Contains(err.Error(), "download_path") {
-		t.Errorf("error must point to the download_path migration, got %q", err)
-	}
-
-	if catalog != nil {
-		t.Fatal("no catalog must be returned on a legacy config")
-	}
-}
-
 func TestNewCatalogParsesSourceKind(t *testing.T) {
 	catalog, err := newCatalog([]byte(`components:
   - id: custom
@@ -137,28 +123,6 @@ func TestNewCatalogParsesInstallPlan(t *testing.T) {
 	}
 	if ops[1].Kind != "patch" || ops[1].Action != "append_unique" {
 		t.Errorf("ops[1] = %+v, want append_unique patch", ops[1])
-	}
-}
-
-func TestNewCatalogRejectsLegacyInstallFields(t *testing.T) {
-	catalog, err := newCatalog([]byte(`components:
-  - id: custom
-    name: Custom
-    sources:
-      - url: https://example.com/archive.zip
-    install_mappings:
-      - from: addons/*.so
-        to: addons/
-`))
-	if err == nil {
-		t.Fatal("expected an error for superseded install_mappings")
-	}
-	if !strings.Contains(err.Error(), "install_plan") {
-		t.Errorf("error must point to the install_plan migration, got %q", err)
-	}
-
-	if catalog != nil {
-		t.Fatal("no catalog must be returned on a legacy config")
 	}
 }
 

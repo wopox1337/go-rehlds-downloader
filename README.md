@@ -325,21 +325,17 @@ Fields:
   GitHub release, e.g. `*bin*.zip` or `*{{ .OS }}*.zip` (the `{{ .OS }}`
   variable is filled from the source's `os`, falling back to the run's target
   OS). When absent, the first `.zip`/`.tar.gz` asset of the release is used;
-- `download_path` — **rejected** with a migration error; the staging directory
-  is runtime configuration (see below);
 - `supported_os` — which OSes the component supports;
 - `games` — the game ids the component installs for (e.g. `cstrike`). This
-  drives target-game compatibility (`--game`, the API's `TargetGame`) and, in
-  legacy mode without a games registry, the `{{ .GameDir }}` template;
+  drives target-game compatibility (`--game`, the API's `TargetGame`) and, when
+  no games registry is declared, the `{{ .GameDir }}` template;
 - `install_plan` — the declarative steps that assemble the archive into the
   output directory's `dist/` subfolder and patch config files after install.
   Each step is an operation with `op` (`extract`, `create_dir`, `copy`,
   `move`, `delete`, `patch`) and an optional `os` filter; `extract` needs
   `from` (glob inside the archive) and `to`, `patch` needs `file` plus
   `action` (`append_unique` / `replace_or_add`) and `value` (and `key` for
-  `replace_or_add`). Paths support the `{{ .GameDir }}` template. The
-  superseded `install_mappings` / `config_patches` keys are rejected with a
-  migration error;
+  `replace_or_add`). Paths support the `{{ .GameDir }}` template;
 - `versions` — optional version-specific metadata (dependencies, yanked
   state, notes); see [Component versions](#component-versions). A component
   without a `versions` block keeps the legacy latest-only behavior.
@@ -347,9 +343,7 @@ Fields:
 The staging/output directory is runtime configuration, not component metadata:
 archives are saved under `./rehlds_output/` by default (overridable with the
 CLI `--output` flag or the appservice `OutputPath`) and installed files are
-materialized under its `dist/` subdirectory. The legacy per-component
-`download_path` key is rejected with a migration error pointing at the runtime
-option.
+materialized under its `dist/` subdirectory.
 
 ### The games registry
 

@@ -34,13 +34,13 @@ func TestResultsTableRows(t *testing.T) {
 	}
 
 	view := m.View()
-	if !strings.Contains(view, "✓ OK") {
+	if !strings.Contains(view, "[OK]") {
 		t.Errorf("results table missing success row: %q", view)
 	}
 	if !strings.Contains(view, "a.zip") {
 		t.Errorf("results table missing saved file name: %q", view)
 	}
-	if !strings.Contains(view, "✗ FAIL") {
+	if !strings.Contains(view, "[FAIL]") {
 		t.Errorf("results table missing failed row: %q", view)
 	}
 }
@@ -57,13 +57,13 @@ func TestResultsTablePerComponentErrors(t *testing.T) {
 	}
 
 	view := m.View()
-	if !strings.Contains(view, "✓ OK") {
+	if !strings.Contains(view, "[OK]") {
 		t.Errorf("results table missing OK row for completed component: %q", view)
 	}
 	if !strings.Contains(view, "ReAPI: context canceled") {
 		t.Errorf("results table missing per-row error: %q", view)
 	}
-	if !strings.Contains(view, "✗ FAIL") {
+	if !strings.Contains(view, "[FAIL]") {
 		t.Errorf("results table missing FAIL row: %q", view)
 	}
 }
@@ -79,13 +79,13 @@ func TestResultsTableInterrupted(t *testing.T) {
 	}
 
 	view := m.View()
-	if !strings.Contains(view, "✓ OK") {
+	if !strings.Contains(view, "[OK]") {
 		t.Errorf("results table missing OK row for finished component: %q", view)
 	}
 	if !strings.Contains(view, "ReGameDLL: context canceled") {
 		t.Errorf("results table missing failed component error: %q", view)
 	}
-	if !strings.Contains(view, "✗ FAIL") {
+	if !strings.Contains(view, "[FAIL]") {
 		t.Errorf("results table missing FAIL rows: %q", view)
 	}
 }

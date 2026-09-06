@@ -148,7 +148,7 @@ func printDownloadSummary(w io.Writer, results []download.Result, elapsed time.D
 	for _, result := range results {
 		if len(result.Archives) == 0 {
 			failed++
-			fmt.Fprintf(w, "  %s %s — %v\n", downloadErrorStyle.Render("✗"), packageNameStyle.Render(result.Component.Name), result.Err)
+			fmt.Fprintf(w, "  %s %s — %v\n", downloadErrorStyle.Render("[FAIL]"), packageNameStyle.Render(result.Component.Name), result.Err)
 			continue
 		}
 		for _, archive := range result.Archives {
@@ -158,12 +158,12 @@ func printDownloadSummary(w io.Writer, results []download.Result, elapsed time.D
 			}
 			if archive.Err != nil {
 				failed++
-				fmt.Fprintf(w, "  %s %s — %v\n", downloadErrorStyle.Render("✗"), packageNameStyle.Render(label), archive.Err)
+				fmt.Fprintf(w, "  %s %s — %v\n", downloadErrorStyle.Render("[FAIL]"), packageNameStyle.Render(label), archive.Err)
 				continue
 			}
 			installed++
 			totalDownloaded += archive.Artifact.Size
-			fmt.Fprintf(w, "  %s %-34s %s\n", downloadSuccessStyle.Render("✓"), label, archive.Artifact.Version)
+			fmt.Fprintf(w, "  %s %-34s %s\n", downloadSuccessStyle.Render("[OK]"), label, archive.Artifact.Version)
 		}
 	}
 

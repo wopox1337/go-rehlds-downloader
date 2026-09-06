@@ -151,7 +151,7 @@ func (m Model) resultsRows() [][]string {
 	for _, c := range m.components {
 		r, ok := byID[c.ID]
 		if !ok || len(r.Archives) == 0 {
-			rows = append(rows, []string{shared.FailStyle.Render("✗ FAIL"), c.Name, "-", "-"})
+			rows = append(rows, []string{shared.FailStyle.Render("[FAIL]"), c.Name, "-", "-"})
 			continue
 		}
 		for _, ar := range r.Archives {
@@ -166,14 +166,14 @@ func (m Model) resultsRows() [][]string {
 			switch {
 			case ar.Err != nil:
 				rows = append(rows, []string{
-					shared.FailStyle.Render("✗ FAIL"),
+					shared.FailStyle.Render("[FAIL]"),
 					label,
 					release,
 					ar.Err.Error(),
 				})
 			default:
 				rows = append(rows, []string{
-					shared.OkStyle.Render("✓ OK"),
+					shared.OkStyle.Render("[OK]"),
 					label,
 					release,
 					filepath.Base(ar.SavedPath),

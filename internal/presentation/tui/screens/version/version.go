@@ -14,8 +14,10 @@ import (
 )
 
 const (
-	defaultMark   = "◆"
-	pinnedMark    = "●"
+	// ASCII markers so the row glyphs render on any terminal, including
+	// Windows where the Unicode circle/diamond rendered as a box.
+	defaultMark   = "*"
+	pinnedMark    = ">"
 	emptyMark     = " "
 	yankedLabel   = "yanked"
 	defaultLabel  = "default"

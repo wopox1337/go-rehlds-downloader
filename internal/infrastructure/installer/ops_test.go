@@ -121,6 +121,52 @@ func TestExecute_PatchReplaceOrAddIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestReplaceFile_OverwritesExistingDestination(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src.tmp")
+	dst := filepath.Join(dir, "dst.cfg")
+	if err := os.WriteFile(src, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := replaceFile(src, dst); err != nil {
+		t.Fatalf("replaceFile over existing dst failed: %v", err)
+	}
+	data, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "new" {
+		t.Errorf("dst content = %q, want %q", data, "new")
+	}
+	if _, err := os.Stat(src); !os.IsNotExist(err) {
+		t.Errorf("src must be gone after replace, stat err = %v", err)
+	}
+}
+
+func TestReplaceFile_NoExistingDestination(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src.tmp")
+	dst := filepath.Join(dir, "dst.cfg")
+	if err := os.WriteFile(src, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := replaceFile(src, dst); err != nil {
+		t.Fatalf("replaceFile to new dst failed: %v", err)
+	}
+	data, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "new" {
+		t.Errorf("dst content = %q, want %q", data, "new")
+	}
+}
+
 func TestExecute_PatchReplaceOrAddKeySeparator(t *testing.T) {
 	targetDir := t.TempDir()
 	cfg := filepath.Join(targetDir, "liblist.gam")

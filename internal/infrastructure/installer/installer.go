@@ -436,29 +436,10 @@ func replaceOrAdd(filePath, key, value string) error {
 	if err := os.WriteFile(tmp, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
 		return fmt.Errorf("write temp file %s: %w", tmp, err)
 	}
-	if err := replaceFile(tmp, filePath); err != nil {
+	if err := os.Rename(tmp, filePath); err != nil {
 		return fmt.Errorf("replace file %s: %w", filePath, err)
 	}
 	return nil
-}
-
-// replaceFile atomically replaces dst with the contents of src. On Unix
-// os.Rename already overwrites an existing dst; on Windows it can fail with
-// "Access is denied" / a sharing violation (e.g. when an old read handle was
-// not released yet or the destination file is locked). When the direct
-// rename fails and dst exists, fall back to removing dst first (both paths
-// live in the same directory, so the remove+rename is safe and idempotent).
-func replaceFile(src, dst string) error {
-	if err := os.Rename(src, dst); err == nil {
-		return nil
-	}
-	if _, statErr := os.Stat(dst); statErr != nil {
-		return os.Rename(src, dst)
-	}
-	if err := os.Remove(dst); err != nil {
-		return err
-	}
-	return os.Rename(src, dst)
 }
 
 // copyPath copies a file or a whole directory tree from src to dst.

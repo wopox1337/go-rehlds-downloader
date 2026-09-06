@@ -89,6 +89,32 @@ func TestExecute_PatchAppendUniqueIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestExecute_PatchReplacesExistingConfigFile(t *testing.T) {
+	targetDir := t.TempDir()
+	cfg := filepath.Join(targetDir, "game_init.cfg")
+	if err := os.WriteFile(cfg, []byte("bot_enable 0\nhostage_ai_enable 0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	plan := entity.InstallPlan{{Kind: entity.OpPatch, File: "game_init.cfg", Action: entity.PatchReplaceOrAdd, Key: "bot_enable", Value: "1"}}
+	bc := entity.BuildContext{TargetDir: targetDir}
+
+	if err := runPlan(t, plan, bc, ""); err != nil {
+		t.Fatalf("patch over existing file failed: %v", err)
+	}
+
+	data, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "bot_enable 1") {
+		t.Errorf("existing key must be replaced, got:\n%s", data)
+	}
+	if !strings.Contains(string(data), "hostage_ai_enable 0") {
+		t.Errorf("unrelated line must be preserved, got:\n%s", data)
+	}
+}
+
 func TestExecute_PatchReplaceOrAddIsIdempotent(t *testing.T) {
 	targetDir := t.TempDir()
 	cfg := filepath.Join(targetDir, "game_init.cfg")
@@ -118,52 +144,6 @@ func TestExecute_PatchReplaceOrAddIsIdempotent(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "hostage_ai_enable 0") {
 		t.Errorf("unrelated line must be preserved, got:\n%s", data)
-	}
-}
-
-func TestReplaceFile_OverwritesExistingDestination(t *testing.T) {
-	dir := t.TempDir()
-	src := filepath.Join(dir, "src.tmp")
-	dst := filepath.Join(dir, "dst.cfg")
-	if err := os.WriteFile(src, []byte("new"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(dst, []byte("old"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := replaceFile(src, dst); err != nil {
-		t.Fatalf("replaceFile over existing dst failed: %v", err)
-	}
-	data, err := os.ReadFile(dst)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(data) != "new" {
-		t.Errorf("dst content = %q, want %q", data, "new")
-	}
-	if _, err := os.Stat(src); !os.IsNotExist(err) {
-		t.Errorf("src must be gone after replace, stat err = %v", err)
-	}
-}
-
-func TestReplaceFile_NoExistingDestination(t *testing.T) {
-	dir := t.TempDir()
-	src := filepath.Join(dir, "src.tmp")
-	dst := filepath.Join(dir, "dst.cfg")
-	if err := os.WriteFile(src, []byte("new"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := replaceFile(src, dst); err != nil {
-		t.Fatalf("replaceFile to new dst failed: %v", err)
-	}
-	data, err := os.ReadFile(dst)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(data) != "new" {
-		t.Errorf("dst content = %q, want %q", data, "new")
 	}
 }
 

@@ -50,8 +50,10 @@ func New(ctx context.Context, getRelease *getrelease.Handler, components []entit
 	if versionRequirements == nil {
 		versionRequirements = make(map[string]string)
 	}
+	// Use the ASCII line spinner so the resolving indicator renders on
+	// Windows terminals, where the braille-dot glyphs showed as boxes.
 	sp := spinner.New(
-		spinner.WithSpinner(spinner.MiniDot),
+		spinner.WithSpinner(spinner.Line),
 		spinner.WithStyle(lipgloss.NewStyle().Foreground(shared.Accent)),
 	)
 	return Model{

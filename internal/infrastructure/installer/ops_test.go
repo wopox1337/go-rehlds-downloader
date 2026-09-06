@@ -89,6 +89,32 @@ func TestExecute_PatchAppendUniqueIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestExecute_PatchReplacesExistingConfigFile(t *testing.T) {
+	targetDir := t.TempDir()
+	cfg := filepath.Join(targetDir, "game_init.cfg")
+	if err := os.WriteFile(cfg, []byte("bot_enable 0\nhostage_ai_enable 0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	plan := entity.InstallPlan{{Kind: entity.OpPatch, File: "game_init.cfg", Action: entity.PatchReplaceOrAdd, Key: "bot_enable", Value: "1"}}
+	bc := entity.BuildContext{TargetDir: targetDir}
+
+	if err := runPlan(t, plan, bc, ""); err != nil {
+		t.Fatalf("patch over existing file failed: %v", err)
+	}
+
+	data, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "bot_enable 1") {
+		t.Errorf("existing key must be replaced, got:\n%s", data)
+	}
+	if !strings.Contains(string(data), "hostage_ai_enable 0") {
+		t.Errorf("unrelated line must be preserved, got:\n%s", data)
+	}
+}
+
 func TestExecute_PatchReplaceOrAddIsIdempotent(t *testing.T) {
 	targetDir := t.TempDir()
 	cfg := filepath.Join(targetDir, "game_init.cfg")

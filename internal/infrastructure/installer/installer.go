@@ -382,38 +382,51 @@ func isKeySeparator(b byte) bool {
 	return b == ' ' || b == '\t'
 }
 
+// readConfigLines reads an existing config file line by line. The file
+// handle is closed before the function returns: on Windows an open read
+// handle blocks later rename/remove of the same file ("sharing violation"),
+// so callers must release it before writing the file back.
+func readConfigLines(filePath string) ([]string, error) {
+	f, err := os.OpenFile(filePath, os.O_RDONLY|os.O_CREATE, 0o644)
+	if err != nil {
+		return nil, fmt.Errorf("open file %s: %w", filePath, err)
+	}
+	defer f.Close()
+
+	var lines []string
+	reader := bufio.NewReader(f)
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil && err != io.EOF {
+			return nil, fmt.Errorf("read file %s: %w", filePath, err)
+		}
+		if lineStr := strings.TrimRight(line, "\n"); lineStr != "" {
+			lines = append(lines, lineStr)
+		}
+		if err == io.EOF {
+			break
+		}
+	}
+	return lines, nil
+}
+
 func replaceOrAdd(filePath, key, value string) error {
 	// ensure dir exists
 	if err := os.MkdirAll(filepath.Dir(filePath), 0o755); err != nil {
 		return fmt.Errorf("create dir for %s: %w", filePath, err)
 	}
 
-	// read existing lines
-	var lines []string
-	found := false
-	if f, err := os.OpenFile(filePath, os.O_RDONLY|os.O_CREATE, 0o644); err == nil {
-		defer f.Close()
-		reader := bufio.NewReader(f)
-		for {
-			line, err := reader.ReadString('\n')
-			if err != nil && err != io.EOF {
-				return fmt.Errorf("read file %s: %w", filePath, err)
-			}
-			lineStr := strings.TrimRight(line, "\n")
-			if strings.HasPrefix(lineStr, key) && (len(lineStr) == len(key) || isKeySeparator(lineStr[len(key)])) {
-				lines = append(lines, fmt.Sprintf("%s %s", key, value))
-				found = true
-			} else if lineStr != "" {
-				lines = append(lines, lineStr)
-			}
-			if err == io.EOF {
-				break
-			}
-		}
-	} else {
-		return fmt.Errorf("open file %s: %w", filePath, err)
+	lines, err := readConfigLines(filePath)
+	if err != nil {
+		return err
 	}
-
+	found := false
+	for i, line := range lines {
+		if strings.HasPrefix(line, key) && (len(line) == len(key) || isKeySeparator(line[len(key)])) {
+			lines[i] = fmt.Sprintf("%s %s", key, value)
+			found = true
+		}
+	}
 	if !found {
 		lines = append(lines, fmt.Sprintf("%s %s", key, value))
 	}

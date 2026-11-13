@@ -857,6 +857,11 @@ go vet ./...  # static analysis
 
 Run `go build ./... && go vet ./... && go test ./...` after any change.
 
+Pull requests also pass a quality gate: the full suite runs with the race
+detector and shuffled test order, and total statement coverage must stay at or
+above 75%. Tests use local `httptest` servers and temporary directories for
+provider/download/install flows; they must not call the real GitHub API.
+
 ### Smoke test
 
 ```sh

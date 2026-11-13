@@ -49,6 +49,7 @@ func (f *failingReleaseRepo) GetReleaseByTag(ctx context.Context, component enti
 
 // fakeStorage implements port.FileStorage for tests.
 type fakeStorage struct {
+	mu        sync.Mutex
 	savedPath string
 	called    bool
 	sourceID  string
@@ -56,6 +57,8 @@ type fakeStorage struct {
 }
 
 func (f *fakeStorage) DownloadAsset(ctx context.Context, dir, componentID string, asset entity.Asset, sourceID string, reporter port.ProgressReporter) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.called = true
 	f.sourceID = sourceID
 	if f.err != nil {

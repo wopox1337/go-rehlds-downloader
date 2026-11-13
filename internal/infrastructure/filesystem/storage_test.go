@@ -2,6 +2,7 @@ package filesystem
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -137,6 +138,36 @@ func TestStorageReDownloadsEmptyFileWithUnknownSize(t *testing.T) {
 	}
 	if string(got) != testPayload {
 		t.Fatalf("empty local copy must be replaced by download, got %q", got)
+	}
+}
+
+func TestStorageRemovesPartFileAfterCancellation(t *testing.T) {
+	started := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1024")
+		w.WriteHeader(http.StatusOK)
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		close(started)
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		<-started
+		cancel()
+	}()
+
+	dir := t.TempDir()
+	_, err := NewStorage(0).DownloadAsset(ctx, dir, "test", testAsset(srv.URL), "test", nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("DownloadAsset error = %v, want context cancellation", err)
+	}
+	if matches, err := filepath.Glob(filepath.Join(dir, "*.part")); err != nil || len(matches) != 0 {
+		t.Errorf("part files = %v, glob error = %v", matches, err)
 	}
 }
 

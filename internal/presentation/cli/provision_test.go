@@ -1,10 +1,14 @@
 package cli
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,6 +61,42 @@ func newProvisionTestRoot(t *testing.T) *cobra.Command {
 	)
 }
 
+// newInstallFixtureRoot keeps the install path fully local: the catalog points
+// to an httptest archive, while the real app graph resolves, downloads and
+// installs it. It is intentionally not a mock of the application boundary.
+func newInstallFixtureRoot(t *testing.T, archiveURL string) *cobra.Command {
+	t.Helper()
+	dir := t.TempDir()
+	catalogPath := filepath.Join(dir, "fixture.yaml")
+	catalog := fmt.Sprintf(`
+catalog:
+  id: fixture
+games:
+  - id: cstrike
+    name: Counter-Strike 1.6
+components:
+  - id: demo
+    name: Demo component
+    games: [cstrike]
+    sources:
+      - kind: http
+        url: %q
+    install_plan:
+      - op: extract
+        from: payload.txt
+        to: cstrike/addons/demo/payload.txt
+`, archiveURL)
+	if err := os.WriteFile(catalogPath, []byte(catalog), 0o644); err != nil {
+		t.Fatalf("write fixture catalog: %v", err)
+	}
+	return NewRootCommand(func(*cobra.Command, []string) int { return 0 },
+		WithApplication(func(*cobra.Command) (*app.Application, error) {
+			return app.New(app.Options{Catalogs: []string{catalogPath}})
+		}),
+		WithManifests(config.NewManifestLoader()),
+	)
+}
+
 func writeProvisionManifest(t *testing.T, doc string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "server.yaml")
@@ -68,7 +108,11 @@ func writeProvisionManifest(t *testing.T, doc string) string {
 
 func runProvision(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
-	root := newProvisionTestRoot(t)
+	return runProvisionRoot(t, newProvisionTestRoot(t), args...)
+}
+
+func runProvisionRoot(t *testing.T, root *cobra.Command, args ...string) (int, string, string) {
+	t.Helper()
 	var out, errOut bytes.Buffer
 	root.SetOut(&out)
 	root.SetErr(&errOut)
@@ -84,6 +128,63 @@ func runProvision(t *testing.T, args ...string) (int, string, string) {
 		}
 	}
 	return code, out.String(), errOut.String()
+}
+
+func TestInstallCommandEndToEndWithLocalArchive(t *testing.T) {
+	archive := fixtureZip(t, map[string]string{"payload.txt": "installed by cli integration test\n"})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodHead:
+			w.Header().Set("Content-Length", fmt.Sprint(len(archive)))
+			w.WriteHeader(http.StatusOK)
+		case http.MethodGet:
+			w.Header().Set("Content-Type", "application/zip")
+			_, _ = w.Write(archive)
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	}))
+	defer srv.Close()
+
+	outputDir := t.TempDir()
+	root := newInstallFixtureRoot(t, srv.URL+"/fixture.zip")
+	code, out, errOut := runProvisionRoot(t, root, "install", "--component", "fixture:demo", "--output", outputDir)
+	if code != 0 {
+		t.Fatalf("install exit = %d, stdout=%q stderr=%q", code, out, errOut)
+	}
+	if !strings.Contains(out, "1 archive installed") {
+		t.Errorf("summary = %q", out)
+	}
+	installedPath := filepath.Join(outputDir, "dist", "cstrike", "addons", "demo", "payload.txt")
+	contents, err := os.ReadFile(installedPath)
+	if err != nil {
+		t.Fatalf("read installed file: %v", err)
+	}
+	if got, want := string(contents), "installed by cli integration test\n"; got != want {
+		t.Errorf("installed contents = %q, want %q", got, want)
+	}
+	if _, err := os.Stat(filepath.Join(outputDir, "fixture.zip")); !os.IsNotExist(err) {
+		t.Errorf("archive should be removed by default, stat error = %v", err)
+	}
+}
+
+func fixtureZip(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, contents := range files {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatalf("create zip entry %s: %v", name, err)
+		}
+		if _, err := w.Write([]byte(contents)); err != nil {
+			t.Fatalf("write zip entry %s: %v", name, err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("close zip: %v", err)
+	}
+	return buf.Bytes()
 }
 
 func TestResolveCommandWithManifest(t *testing.T) {

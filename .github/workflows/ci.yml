@@ -40,7 +40,7 @@ jobs:
         run: go vet ./...
 
   test:
-    name: Test
+    name: Test and quality gate
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -52,8 +52,23 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Run tests
-        run: make test
+      - name: Run tests with the race detector
+        run: go test -race -shuffle=on ./...
+
+      - name: Enforce test coverage floor
+        run: |
+          go test -coverprofile=coverage.out ./...
+          total="$(go tool cover -func=coverage.out | awk '/^total:/ {gsub("%", "", $3); print $3}')"
+          echo "Total statement coverage: ${total}%"
+          awk -v total="$total" 'BEGIN { exit !(total >= 75.0) }'
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report
+          path: coverage.out
+          if-no-files-found: error
+          retention-days: 7
 
   build:
     name: Build (${{ matrix.os }} / ${{ matrix.goos }} / ${{ matrix.goarch }})

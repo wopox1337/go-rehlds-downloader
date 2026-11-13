@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
@@ -13,6 +14,7 @@ import (
 
 // fakeRepo returns a canned release for any source.
 type fakeRepo struct {
+	mu      sync.Mutex
 	release entity.Release
 	err     error
 	// recorded stores the sources resolved, in call order, for assertion.
@@ -20,6 +22,8 @@ type fakeRepo struct {
 }
 
 func (f *fakeRepo) GetLatestRelease(_ context.Context, _ entity.Component, source entity.ComponentSource) (entity.Release, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.recorded = append(f.recorded, source)
 	if f.err != nil {
 		return entity.Release{}, f.err

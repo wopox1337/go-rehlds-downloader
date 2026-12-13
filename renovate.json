@@ -9,38 +9,39 @@
   ],
   "timezone": "Europe/Moscow",
   "schedule": [
-    "* 0-5 * * 1"
+    "* * 1 1,7 *"
   ],
+  "updateNotScheduled": false,
   "dependencyDashboard": {
     "enabled": true
   },
   "automerge": false,
-  "prConcurrentLimit": 5,
+  "prConcurrentLimit": 2,
   "prHourlyLimit": 2,
+  "separateMajorMinor": false,
+  "separateMinorPatch": false,
+  "separateMultipleMajor": false,
+  "separateMultipleMinor": false,
+  "groupSingleUpdates": true,
+  "lockFileMaintenance": {
+    "enabled": false
+  },
   "packageRules": [
     {
-      "description": "Group routine Go module updates",
+      "description": "Go dependencies and toolchain updates in a single batch",
       "matchManagers": [
         "gomod"
       ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
-      "groupName": "Go modules (minor and patch)"
+      "groupName": "Go dependencies",
+      "groupSlug": "go-dependencies"
     },
     {
-      "description": "Group routine GitHub Actions updates",
+      "description": "GitHub Actions dependencies in a single batch",
       "matchManagers": [
         "github-actions"
       ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "pinDigest",
-        "digest"
-      ],
-      "groupName": "GitHub Actions (minor, patch and digest)"
+      "groupName": "GitHub Actions",
+      "groupSlug": "github-actions"
     }
   ]
 }

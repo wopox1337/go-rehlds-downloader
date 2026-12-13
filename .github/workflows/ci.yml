@@ -5,15 +5,7 @@ on:
     branches:
       - main
       - master
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**"
-      - "LICENSE"
   pull_request:
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**"
-      - "LICENSE"
 
 permissions:
   contents: read

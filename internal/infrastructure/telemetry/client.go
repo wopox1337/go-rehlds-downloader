@@ -43,25 +43,26 @@ type Run struct {
 }
 
 type Reporter struct {
-	url       string
-	client    *http.Client
-	start     time.Time
-	run       Run
-	mu        sync.Mutex
-	enabled   bool
-	tracePath string
-	trace     []traceEvent
+	url            string
+	client         *http.Client
+	start          time.Time
+	run            Run
+	mu             sync.Mutex
+	enabled        bool
+	pendingDefault bool
+	releaseDefault bool
+	tracePath      string
+	trace          []traceEvent
 }
 
-// New enables remote analytics only with explicit opt-in and a plain HTTPS
-// collector URL. DO_NOT_TRACK=1 overrides remote opt-in. A local trace may
-// be requested independently. The downloader never has vendor credentials.
+// New honors the packaged release default and explicit environment overrides.
+// A local trace is independent. The downloader never has vendor credentials.
 func New(getenv func(string) string, version string) *Reporter {
 	return newReporter(getenv, version, false)
 }
 
-// NewInteractive starts disabled unless an environment opt-in already exists.
-// A valid collector can also be enabled from the welcome screen.
+// NewInteractive defers the release default until the user continues past
+// the welcome notice. A local trace or explicit opt-in behaves independently.
 func NewInteractive(getenv func(string) string, version string) *Reporter {
 	return newReporter(getenv, version, true)
 }
@@ -70,14 +71,20 @@ func NewInteractive(getenv func(string) string, version string) *Reporter {
 // It is a public URL, never a secret.
 var DefaultCollector string
 
+// ReleaseDefault is set to "1" by early-release packaging. It never trusts a
+// runtime endpoint override and does nothing without a packaged collector.
+var ReleaseDefault string
+
 func newReporter(getenv func(string) string, version string, interactive bool) *Reporter {
-	enabled := getenv("REHLDS_TELEMETRY") == "1"
+	setting := getenv("REHLDS_TELEMETRY")
+	enabled := setting == "1"
 	tracePath := getenv("REHLDS_TRACE_FILE")
 	raw := getenv("REHLDS_TELEMETRY_URL")
 	if raw == "" {
 		raw = DefaultCollector
 	}
-	if getenv("DO_NOT_TRACK") == "1" || (!enabled && !interactive) {
+	releaseDefault := setting == "" && ReleaseDefault == "1" && DefaultCollector != "" && raw == DefaultCollector
+	if setting == "0" || getenv("DO_NOT_TRACK") == "1" || (!enabled && !releaseDefault && !interactive) {
 		raw = ""
 	}
 	u, err := url.Parse(raw)
@@ -94,7 +101,9 @@ func newReporter(getenv func(string) string, version string, interactive bool) *
 	if !releaseVersion.MatchString(version) {
 		version = "dev"
 	}
-	return &Reporter{url: endpoint, enabled: enabled && endpoint != "", tracePath: tracePath, client: noRedirectClient(750 * time.Millisecond), start: time.Now(),
+	return &Reporter{url: endpoint, enabled: endpoint != "" && (enabled || releaseDefault && !interactive),
+		pendingDefault: endpoint != "" && releaseDefault && interactive,
+		releaseDefault: endpoint != "" && releaseDefault && !interactive, tracePath: tracePath, client: noRedirectClient(750 * time.Millisecond), start: time.Now(),
 		run: Run{Schema: 1, Version: version, OS: runtime.GOOS, Arch: runtime.GOARCH}}
 }
 

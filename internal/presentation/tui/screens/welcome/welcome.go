@@ -61,11 +61,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) View() string {
 	var b strings.Builder
 
-	b.WriteString(shared.TitleStyle.Render("Early builds: optional diagnostics"))
+	b.WriteString(shared.TitleStyle.Render("Early-build diagnostics"))
 	b.WriteString("\n")
-	b.WriteString("Share screen visits, built-in choices and error categories")
+	b.WriteString("Screen visits, built-in choices and error categories help")
 	b.WriteString("\n")
-	b.WriteString("to improve this tool. Sent to GA4 and Yandex Metrica.")
+	b.WriteString("improve this tool. Sent to GA4 and Yandex Metrica.")
 	b.WriteString("\n")
 	b.WriteString("No file paths, tokens, or logs are sent.")
 	b.WriteString("\n")
@@ -73,7 +73,7 @@ func (m Model) View() string {
 	case !m.analyticsAvailable:
 		b.WriteString("Diagnostics unavailable: no data will be sent.")
 	case m.analyticsEnabled:
-		b.WriteString("[t] Turn off diagnostics for this run (ON)")
+		b.WriteString("[t] Turn off diagnostics before continuing (ON)")
 	default:
 		b.WriteString("[t] Turn on diagnostics for this run (OFF)")
 	}

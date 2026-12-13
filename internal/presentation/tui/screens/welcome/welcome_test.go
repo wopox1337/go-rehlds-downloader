@@ -70,7 +70,7 @@ func TestDiagnosticsIsOptionalAtWelcome(t *testing.T) {
 		t.Fatal("unconfigured welcome emitted toggle")
 	}
 	available := disabled.WithAnalytics(true, false)
-	if !strings.Contains(available.View(), "Early builds: optional diagnostics") ||
+	if !strings.Contains(available.View(), "Early-build diagnostics") ||
 		!strings.Contains(available.View(), "for this run (OFF)") {
 		t.Fatal(available.View())
 	}

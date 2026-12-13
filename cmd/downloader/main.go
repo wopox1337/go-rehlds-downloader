@@ -45,6 +45,11 @@ func run() (code int) {
 		return runTUI(ctx, cancel, reporter)
 	}
 
+	notifyDefault := func(cmd *cobra.Command) {
+		if reporter.ReleaseDefaultEnabled() {
+			fmt.Fprintln(cmd.ErrOrStderr(), "Diagnostics are on for this early release (GA4 and Yandex Metrica). Set REHLDS_TELEMETRY=0 to turn them off.")
+		}
+	}
 	root := cli.NewRootCommand(func(cmd *cobra.Command, _ []string) int {
 		action = "download"
 		if list, _ := cmd.Flags().GetBool("list"); list {
@@ -53,6 +58,7 @@ func run() (code int) {
 		if export, _ := cmd.Flags().GetBool("export-components"); export {
 			action = "export_catalog"
 		}
+		notifyDefault(cmd)
 		return runCLI(ctx, cancel, cmd)
 	},
 		cli.WithManifests(config.NewManifestLoader()),
@@ -72,6 +78,9 @@ func run() (code int) {
 			action = "install"
 		case "go-rehlds-downloader manifest validate":
 			action = "manifest_validate"
+		}
+		if action != "" {
+			notifyDefault(cmd)
 		}
 	}
 	if err := root.Execute(); err != nil {

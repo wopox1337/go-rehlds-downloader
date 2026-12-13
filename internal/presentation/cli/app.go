@@ -70,7 +70,8 @@ Environment:
   LOG_LEVEL      log level: debug, info (default), warn, error
   CACHE_TTL      release cache freshness window (default: 1h)
   RATE_LIMIT     download rate limit in bytes/s (default: unlimited)
-  REHLDS_TELEMETRY=1 opts in to aggregate usage metrics (off by default)
+  REHLDS_TELEMETRY=0 disables diagnostics; 1 enables them
+  Early official builds with a collector enable diagnostics by default
   REHLDS_TELEMETRY_URL HTTPS collector endpoint; DO_NOT_TRACK=1 overrides opt-in`,
 		Example: `  go-rehlds-downloader --all
   go-rehlds-downloader --all --os linux

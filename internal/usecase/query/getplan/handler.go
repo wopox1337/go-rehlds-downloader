@@ -153,7 +153,9 @@ func (h *Handler) buildPlan(ctx context.Context, q Query, items []planComponent)
 // resolveArtifact resolves the release of one source and selects the concrete
 // asset to download, returning it as an Artifact. When version is non-empty,
 // the specific release tagged with that version is fetched instead of the latest.
-func (h *Handler) resolveArtifact(ctx context.Context, component entity.Component, src entity.ComponentSource, targetOS entity.OS, version string) (entity.Artifact, error) {
+func (h *Handler) resolveArtifact(ctx context.Context, component entity.Component, src entity.ComponentSource, targetOS entity.OS, version string) (result entity.Artifact, resultErr error) {
+	ctx, endSpan := port.BeginSpan(ctx, "op_release_source", true)
+	defer func() { endSpan(resultErr) }()
 	sourceID := entity.SourceKeyFor(component.ID, src)
 	slog.Info("resolving release for component source", "component", component.ID, "source", sourceID, "version", version)
 

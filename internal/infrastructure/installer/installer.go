@@ -23,7 +23,9 @@ import (
 // Execute runs every operation of the install plan in order against the target
 // tree described by ictx. Operations whose OS filter does not match the build
 // target OS are skipped. Extract operations read from ictx.ArchivePath.
-func Execute(ctx context.Context, plan entity.InstallPlan, ictx entity.InstallContext) error {
+func Execute(ctx context.Context, plan entity.InstallPlan, ictx entity.InstallContext) (resultErr error) {
+	ctx, endSpan := port.BeginSpan(ctx, "op_apply_plan", true)
+	defer func() { endSpan(resultErr) }()
 	if err := plan.Validate(); err != nil {
 		port.Observe(ctx, "install_plan_error", 0, 1, 1)
 		return err
@@ -37,7 +39,10 @@ func Execute(ctx context.Context, plan entity.InstallPlan, ictx entity.InstallCo
 			continue
 		}
 		started := time.Now()
-		if err := executeOp(ctx, op, ictx); err != nil {
+		opCtx, endOp := port.BeginSpan(ctx, "op_"+string(op.Kind), false)
+		opErr := executeOp(opCtx, op, ictx)
+		endOp(opErr)
+		if err := opErr; err != nil {
 			if ctx.Err() == nil {
 				phase := "install_fs_error"
 				switch op.Kind {

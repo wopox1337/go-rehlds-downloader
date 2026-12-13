@@ -22,6 +22,7 @@ other users without explaining the destination and getting their consent.
 | --- | --- |
 | `downloader_run` | Allowlisted operation and outcome, release version, host OS/architecture, coarse duration bucket |
 | `downloader_phase` | TUI milestones and release-preview result; archive resolution/transfer/install attempt and failure counts; fixed error groups such as missing archive, timeout, HTTP 4xx/5xx, disk, extraction and patching |
+| `downloader_operation` | Allowlisted sub-operation attempts, failures, and the slowest duration bucket in this run. Covers release cache/API, download staging and HTTP headers/body, and the actual install operations. |
 | `downloader_choice` | A fixed built-in menu option and its final snapshot state: offered without a confirmed selection, selected, or confirmed but not selected |
 
 There are no paths, repository or custom component names, manifest values, URLs supplied
@@ -41,7 +42,7 @@ request bounded to 750 ms, no retries, and no effect on exit codes.
    sessions out of web traffic reports.
    Obtain the [GA4 Measurement Protocol API secret](https://developers.google.com/analytics/devguides/collection/protocol/ga4/sending-events)
    and the [Metrica Measurement Protocol secret](https://yandex.com/dev/metrika/en/data-import/measurement-upload).
-   Configure JS goals with identifiers `downloader_run`, `downloader_phase` and `downloader_choice`
+   Configure JS goals with identifiers `downloader_run`, `downloader_phase` `downloader_operation` and `downloader_choice`
    in Metrica. The Metrica adapter creates a synthetic CLI session for each batch.
 2. Build the relay with `go build -trimpath -o bin/telemetry-relay ./cmd/telemetry-relay`.
    Inject the pairs `GA4_MEASUREMENT_ID` / `GA4_API_SECRET` and
@@ -89,7 +90,7 @@ and verifies the two reports, no live telemetry is configured.
 Set a new file path before starting either mode. This writes a
 [Chrome JSON trace](https://perfetto.dev/docs/getting-started/other-formats) at
 exit, with monotonic timings for stages, progress through the TUI, and failure
-markers and aggregate counts. Open it in [Perfetto UI](https://ui.perfetto.dev/)
+markers and aggregate counts. Parallel asset operations have separate trace lanes. The local trace shows nested cache/API calls, transfer headers/body and atomic promotion, and each installer operation (extract, patch, copy, move, create directory, delete). It never uploads full traces or high-cardinality data. Open it in [Perfetto UI](https://ui.perfetto.dev/)
 using **Open trace file**. No account or uploading from the downloader is
 required; the file is independent of analytics and contains no paths, credentials,
 or raw error text. Existing files are not overwritten. The trace is an
@@ -99,3 +100,43 @@ final report.
 ```sh
 DO_NOT_TRACK=1 REHLDS_TRACE_FILE=slow-run.json ./go-rehlds-downloader --component reapi
 ```
+
+## Private Prometheus metrics and alerts
+
+Set `TELEMETRY_METRICS_LISTEN=127.0.0.1:9091` on the relay and scrape
+`http://127.0.0.1:9091/metrics` from same-host Prometheus or Grafana Alloy.
+Do not proxy that route publicly. The public ingestion listener does not
+serve metrics. With the private listener enabled, the relay can also run
+in aggregate-only mode without GA4 or Metrica credentials; add the vendor
+credentials when ready. Counters start over on process restart; scrape them
+regularly and query with `rate` or `increase`.
+
+Ready-to-adapt Prometheus rules:
+
+```yaml
+groups:
+  - name: rehlds-downloader
+    rules:
+      - alert: DownloaderStageRegression
+        expr: |
+          (
+            sum by (stage) (increase(downloader_stage_failures_total{stage=~"tui_preview|resolve_artifacts|download_artifacts|install_artifacts|op_.*"}[30m]))
+            /
+            clamp_min(sum by (stage) (increase(downloader_stage_attempts_total{stage=~"tui_preview|resolve_artifacts|download_artifacts|install_artifacts|op_.*"}[30m])), 1)
+          ) > 0.10
+          and on (stage)
+          sum by (stage) (increase(downloader_stage_attempts_total{stage=~"tui_preview|resolve_artifacts|download_artifacts|install_artifacts|op_.*"}[30m])) >= 10
+        for: 5m
+        annotations:
+          summary: 'Elevated downloader failure rate at {{ $labels.stage }}'
+      - alert: DownloaderAnalyticsDeliveryFailed
+        expr: sum(increase(downloader_relay_requests_total{result="vendor_failure"}[15m])) >= 3
+        for: 5m
+        annotations:
+          summary: Downloader telemetry relay cannot forward to its provider
+```
+
+These rules only alert after loading them into Prometheus/Grafana and
+configuring a notification channel. The collector does not send notifications
+by itself. Do not treat telemetry as authoritative uptime/security data; the
+dataset excludes non-consenting users and runs that did not send a report.

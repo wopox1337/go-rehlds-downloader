@@ -30,6 +30,7 @@ func (r *Reporter) SetEnabled(on bool) {
 	if !on {
 		r.run.Phases = nil
 		r.run.Choices = nil
+		r.run.Operations = nil
 	}
 }
 
@@ -111,4 +112,79 @@ func writeTrace(path string, events []traceEvent) error {
 		return err
 	}
 	return file.Close()
+}
+
+// These are the only detailed operation names accepted by receiver and sender.
+func operation(s string) bool {
+	return oneOf(s, "op_release_source", "op_release_cache", "op_release_cache_hit", "op_release_cache_stale",
+		"op_github_latest", "op_github_pinned", "op_direct_probe", "op_asset_stage",
+		"op_transfer", "op_http_headers", "op_transfer_body", "op_asset_promote",
+		"op_apply_plan", "op_extract", "op_patch", "op_copy", "op_move", "op_create_dir", "op_delete")
+}
+
+func (r *Reporter) recordSpan(s port.Span) {
+	if !operation(s.Name) {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	failed := 0
+	if s.Failed {
+		failed = 1
+	}
+	if r.tracePath != "" && len(r.trace) < 2048 {
+		args := map[string]int{"failed": failed}
+		if s.Cancelled {
+			args["cancelled"] = 1
+		}
+		r.trace = append(r.trace, traceEvent{Name: s.Name, Category: "operation", Kind: "X",
+			Start: max(0, s.Started.Sub(r.start).Microseconds()), Duration: max(1, s.Elapsed.Microseconds()), PID: 1, TID: s.Lane, Args: args})
+	}
+	if !r.enabled || s.Cancelled {
+		return
+	}
+	// Keep detailed operations separate so they cannot crowd the journey and
+	// top-level stage counters out of the envelope.
+	for i := range r.run.Operations {
+		p := &r.run.Operations[i]
+		if p.Name == s.Name {
+			p.Total = clamp(p.Total + 1)
+			p.Failed = clamp(p.Failed + failed)
+			if bucketRank(timing(s.Elapsed)) > bucketRank(p.Timing) {
+				p.Timing = timing(s.Elapsed)
+			}
+			return
+		}
+	}
+	r.run.Operations = append(r.run.Operations, Phase{s.Name, timing(s.Elapsed), 1, failed})
+}
+
+func bucketRank(s string) int {
+	switch s {
+	case "lt_100ms":
+		return 1
+	case "lt_1s":
+		return 2
+	case "lt_10s":
+		return 3
+	case "lt_1m":
+		return 4
+	case "gte_1m":
+		return 5
+	}
+	return 0
+}
+
+func validOperations(ps []Phase) bool {
+	if len(ps) > 19 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, p := range ps {
+		if !operation(p.Name) || seen[p.Name] || !isTiming(p.Timing) || p.Total < 1 || p.Total > 100 || p.Failed < 0 || p.Failed > p.Total {
+			return false
+		}
+		seen[p.Name] = true
+	}
+	return true
 }

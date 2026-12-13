@@ -44,7 +44,9 @@ func (s *Storage) DownloadAsset(
 	asset entity.Asset,
 	sourceID string,
 	reporter port.ProgressReporter,
-) (string, error) {
+) (result string, resultErr error) {
+	ctx, endSpan := port.BeginSpan(ctx, "op_asset_stage", true)
+	defer func() { endSpan(resultErr) }()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		slog.Error("failed to create output directory", "dir", dir, "error", err)
 		port.Observe(ctx, "transfer_disk_error", 0, 1, 1)
@@ -79,7 +81,10 @@ func (s *Storage) DownloadAsset(
 		return "", err
 	}
 
-	if err := os.Rename(partPath, finalPath); err != nil {
+	_, endPromote := port.BeginSpan(ctx, "op_asset_promote", false)
+	promoteErr := os.Rename(partPath, finalPath)
+	endPromote(promoteErr)
+	if err := promoteErr; err != nil {
 		slog.Error("failed to finalize download", "component", componentID, "asset", asset.Name, "error", err)
 		_ = os.Remove(partPath)
 		port.Observe(ctx, "transfer_disk_error", 0, 1, 1)
@@ -96,7 +101,9 @@ func (s *Storage) downloadToFile(
 	destPath string,
 	sourceID string,
 	reporter port.ProgressReporter,
-) error {
+) (resultErr error) {
+	ctx, endSpan := port.BeginSpan(ctx, "op_transfer", false)
+	defer func() { endSpan(resultErr) }()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, asset.BrowserDownloadURL, nil)
 	if err != nil {
 		port.Observe(ctx, "transfer_url_error", 0, 1, 1)
@@ -106,7 +113,13 @@ func (s *Storage) downloadToFile(
 
 	slog.Debug("starting http download", "source", sourceID, "url", asset.BrowserDownloadURL)
 	startRequest := time.Now()
+	_, endHeaders := port.BeginSpan(ctx, "op_http_headers", false)
 	resp, err := s.httpClient.Do(req)
+	if err == nil && resp.StatusCode != http.StatusOK {
+		endHeaders(fmt.Errorf("non-success response"))
+	} else {
+		endHeaders(err)
+	}
 	if err != nil {
 		var networkErr net.Error
 		switch {
@@ -132,6 +145,8 @@ func (s *Storage) downloadToFile(
 		return fmt.Errorf("download %s: HTTP %s", asset.Name, resp.Status)
 	}
 
+	_, endBody := port.BeginSpan(ctx, "op_transfer_body", false)
+	defer func() { endBody(resultErr) }()
 	total := asset.Size
 	if resp.ContentLength > 0 {
 		total = resp.ContentLength

@@ -136,7 +136,7 @@ func TestRelayRejectsAndBoundsInput(t *testing.T) {
 		{"GET", "/v1/events", "", 405},
 		{"POST", "/v1/events", "{}", 400},
 		{"POST", "/v1/events", `{"schema":1,"private_path":"secret"}`, 400},
-		{"POST", "/v1/events", strings.Repeat(" ", 4097) + "{}", 400},
+		{"POST", "/v1/events", strings.Repeat(" ", 8193) + "{}", 400},
 	} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body)))

@@ -41,7 +41,14 @@ func (d *DirectClient) GetLatestRelease(ctx context.Context, component entity.Co
 	// perform a HEAD request to check availability and learn the asset size (best-effort)
 	var size int64
 	if req, err := http.NewRequestWithContext(ctx, http.MethodHead, urlStr, nil); err == nil {
-		if resp, err := d.httpClient.Do(req); err == nil && resp != nil {
+		_, endProbe := port.BeginSpan(ctx, "op_direct_probe", false)
+		resp, err := d.httpClient.Do(req)
+		if err == nil && resp != nil && resp.StatusCode >= 400 {
+			endProbe(fmt.Errorf("direct metadata unavailable"))
+		} else {
+			endProbe(err)
+		}
+		if err == nil && resp != nil {
 			size = resp.ContentLength
 			resp.Body.Close()
 			if resp.StatusCode >= 400 {

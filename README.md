@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 13045)
+Total output lines: 1157
+
 # Go ReHLDS Downloader
 
 [![CI](https://img.shields.io/github/actions/workflow/status/wopox1337/golang-rehlds-downloader/ci.yml?label=CI&logo=github)](https://github.com/wopox1337/go-rehlds-downloader/actions/workflows/ci.yml)
@@ -73,9 +76,24 @@ explicitly.
 - Optional rate limiting for testing (`--rate-limit 500k`)
 - Everything is logged to a `<binary-name>.log` file next to the binary
 
+### Archive integrity
+
+Before an archive is installed, the downloader checks GitHub's SHA-256
+digest when the upstream release exposes one. Direct HTTP sources can pin
+a trusted 64-character digest with `sha256:` in the source entry. The same
+check applies when reusing an existing archive. A mismatch fails that
+source; a failed refresh does not overwrite the previous archive.
+For sources without a checksum, the log says verification was unavailable.
+A size check is not a substitute for SHA-256.
+
+The installer confines operations to `dist/`, writes extracted files and
+configuration updates through temporary files, and rejects non-regular
+archive members selected for installation. A multi-file install can still
+be partially applied on failure; use a fresh output directory.
+
 ## Requirements
 
-- **Go 1.22+** (to build from source)
+- **Go 1.26.11+** (to build from source)
 - Internet access (GitHub API and download CDN)
 - A terminal with ANSI colors (for the TUI mode)
 
@@ -526,42 +544,7 @@ pure domain logic (no network or filesystem side effects) consuming the
 catalog, the `versions:` metadata, SemVer constraints and target
 compatibility.
 
-- **Request** — `entity.Resolve` takes a `ResolutionRequest`: an ordered list of
-  `VersionRequirement`s (component id + optional exact `Version` pin) and an
-  optional `Target` (game + platform). An empty request fails with
-  `ErrNoComponents`; a duplicate id fails with `ErrDuplicateComponentID`.
-- **Constraint merging** — requirements on the same component merge into a
-  single constraint (`>=1.0.0, <2.0.0`), deduplicated; contributions accumulate
-  monotonically across selections (mirroring the dependency graph's edge union),
-  so constraints are never silently dropped.
-- **Selection policy** — the highest-ranked non-yanked version satisfying the
-  merged constraint wins: SemVer precedence first, then declaration order;
-  unparseable version ids rank below parseable ones (latest declared wins
-  among equals). Components without a `versions:` block resolve to an implicit
-  latest version and are assumed to satisfy any constraint.
-- **Pins** — an exact `Version` requirement is never overridden; undeclared,
-  yanked and conflicting pins fail with `ErrVersionNotFound`,
-  `ErrVersionYanked` and `ErrUnsatisfiable`.
-- **Dependencies** — required dependencies must resolve (unknown, incompatible
-  or unsatisfiable → `ErrUnknownComponent`, `ErrIncompatibleTarget`,
-  `ErrUnsatisfiable`); optional dependencies are attempted and silently dropped
-  when their subtree cannot resolve.
-- **Cycles** — resolution itself converges on cyclic graphs; only computing the
-  install-friendly `Order` fails, with `ErrDependencyCycle` wrapping a cycle
-  path.
-- **Result** — `entity.Resolution` carries the per-component `ResolvedComponent`
-  (version id, resolved dependency list) and a deterministic `Order` where every
-  dependency precedes its dependents.
-
-The resolver is foundational: it is consumed by the plan builder (#112), the
-public application service (#113) and the CLI version selection (#114).
-
-### Profiles
-
-A catalog may declare **profiles** — reusable, named component stacks users can
-select instead of enumerating components by hand. A profile lists component
-requirements (`- rehlds`, `- regamedll@5.26.2.712` or mappings with
-`version:`/`constraint:`) and carries display metadata; it owns no sources or
+- **Request** — `entity.Resolve` takes a `ResolutionR…545 tokens truncated…sources or
 install steps.
 
 ```yaml

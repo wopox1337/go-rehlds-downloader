@@ -6,7 +6,7 @@ Guidance for AI agents working in this repository.
 
 A CLI/TUI utility that downloads the latest binary releases of the ReHLDS ecosystem components (ReHLDS, ReGameDLL, Metamod-R, ReAPI, ReSemiclip, ReUnion, ReChecker) from GitHub, plus optional extras such as the ReGameDLL bot assets (`regamedll_bots`, pinned direct files in the ReGameDLL_CS repo, downloaded via the direct client).
 
-The codebase follows **Clean Architecture** with **CQS** (command/query separation) and is written in Go 1.22. The TUI is built on **The Elm Architecture** (bubbletea MVU, similar to MVI).
+The codebase follows **Clean Architecture** with **CQS** (command/query separation) and is written in Go 1.26.11. The TUI is built on **The Elm Architecture** (bubbletea MVU, similar to MVI).
 
 ## Commands
 
@@ -103,7 +103,7 @@ Early official builds with the packaged HTTPS collector select diagnostics by de
 ## Gotchas
 
 - Build artifacts are git-ignored (`/bin/`, `/dist/`, old `/downloader`); never commit them.
-- Interrupted downloads leave `*.part` files, which are cleaned up on SIGINT/SIGTERM (`CleanupPartFiles` in `internal/infrastructure/filesystem/storage.go`).
+- Normal interruptions cancel the run and clean up its own temporary download files. Never recursively delete other `*.part` files in user-selected output.
 - Do not add `make release`/`make build-<os>` targets to the Makefile: release builds are intentionally handled by GoReleaser only.
 - `--log-level`, `--cache-ttl`, `--refresh`, `--rate-limit`, and `--catalog` are applied during startup: the cobra root command in `internal/presentation/cli/app.go` declares them (so `--help` stays truthful) and the composition root in `cmd/downloader/main.go` reads the parsed values before wiring logging and the application graph. `NewRootCommand(run, opts...)` takes options: `WithManifests(port.ManifestLoader)` injects the manifest loader (used by `manifest validate`) and `WithApplication(func(*cobra.Command) (*app.Application, error))` enables the provision subcommands (`resolve`/`plan`/`install`) — cobra does not run root `RunE` for subcommand dispatch, so each executing command repeats the startup flags locally via `addStartupFlags` and the provider reads them from the executed command (`wireApplication` in `main.go`). `--export-components` is also handled in the composition root and exits before application wiring; archives are removed by default after installation, while `--preserve-archives` is applied by `cli.Run` itself to keep them.
 - The CI workflow (`.github/workflows/ci.yml`) skips runs for docs-only changes (`**/*.md`, `docs/**`, `LICENSE` via `paths-ignore`); do not wait for CI to pass on such commits.

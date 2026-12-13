@@ -62,7 +62,7 @@ func TestClientGetLatestReleaseContract(t *testing.T) {
 		}
 		_ = json.NewEncoder(w).Encode(releaseResponse{
 			TagName: "v1.2.3",
-			Assets:  []assetResponse{{Name: "component.zip", Size: 42, BrowserDownloadURL: "https://downloads.example/component.zip"}},
+			Assets:  []assetResponse{{Name: "component.zip", Size: 42, Digest: "sha256:example", BrowserDownloadURL: "https://downloads.example/component.zip"}},
 		})
 	}))
 	defer srv.Close()
@@ -76,6 +76,9 @@ func TestClientGetLatestReleaseContract(t *testing.T) {
 		t.Fatalf("release = %+v", release)
 	}
 	asset := release.Assets[0]
+	if asset.Digest != "sha256:example" {
+		t.Fatalf("digest was not carried from GitHub: %q", asset.Digest)
+	}
 	if asset.Name != "component.zip" || asset.Size != 42 || asset.BrowserDownloadURL != "https://downloads.example/component.zip" {
 		t.Errorf("asset = %+v", asset)
 	}

@@ -15,6 +15,7 @@ type Release struct {
 type Asset struct {
 	Name               string
 	Size               int64
+	Digest             string // Expected digest, using the algorithm:hex format.
 	BrowserDownloadURL string
 }
 

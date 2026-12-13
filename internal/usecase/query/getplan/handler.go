@@ -178,6 +178,11 @@ func (h *Handler) resolveArtifact(ctx context.Context, component entity.Componen
 		return entity.Artifact{}, fmt.Errorf("%w: %s", entity.ErrNoBinaryAsset, release.TagName)
 	}
 
+	digest := asset.Digest
+	if src.SHA256 != "" {
+		// The catalog pin applies even if the cached release predates it.
+		digest = "sha256:" + src.SHA256
+	}
 	artifactOS := targetOS
 	if src.OS != "" {
 		artifactOS = src.OS
@@ -193,6 +198,7 @@ func (h *Handler) resolveArtifact(ctx context.Context, component entity.Componen
 		Name:    asset.Name,
 		URL:     asset.BrowserDownloadURL,
 		Size:    asset.Size,
+		Digest:  digest,
 		Version: release.TagName,
 		OS:      artifactOS,
 	}, nil

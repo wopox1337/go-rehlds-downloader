@@ -36,6 +36,7 @@ type ComponentSource struct {
 	OS           OS         `json:"os,omitempty" yaml:"os,omitempty"`
 	Variant      string     `json:"variant,omitempty" yaml:"variant,omitempty"`
 	AssetPattern string     `json:"asset_pattern,omitempty" yaml:"asset_pattern,omitempty"`
+	SHA256       string     `json:"sha256,omitempty" yaml:"sha256,omitempty"`
 }
 
 // Label returns a short human-readable identifier for the source (e.g. "linux"

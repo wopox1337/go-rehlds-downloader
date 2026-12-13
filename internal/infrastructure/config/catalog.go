@@ -1,7 +1,9 @@
 package config
 
 import (
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -61,6 +63,7 @@ type sourceEntry struct {
 	OS           string `json:"os,omitempty" yaml:"os,omitempty"`
 	Variant      string `json:"variant,omitempty" yaml:"variant,omitempty"`
 	AssetPattern string `json:"asset_pattern,omitempty" yaml:"asset_pattern,omitempty"`
+	SHA256       string `json:"sha256,omitempty" yaml:"sha256,omitempty"`
 }
 
 type componentEntry struct {
@@ -308,12 +311,19 @@ func parseCatalog(contents []byte, source string, kind entity.CatalogSourceKind)
 		if len(entry.Sources) > 0 {
 			sources := make([]entity.ComponentSource, 0, len(entry.Sources))
 			for _, s := range entry.Sources {
+				if s.SHA256 != "" {
+					decoded, err := hex.DecodeString(s.SHA256)
+					if s.Kind != "http" || err != nil || len(decoded) != sha256.Size {
+						return entity.Catalog{}, fmt.Errorf("%w: component %q: sha256 must be a 64-digit hexadecimal pin on an http source", entity.ErrInvalidCatalog, entry.ID)
+					}
+				}
 				sources = append(sources, entity.ComponentSource{
 					Kind:         entity.SourceKind(s.Kind),
 					URL:          s.URL,
 					OS:           entity.OS(s.OS),
 					Variant:      s.Variant,
 					AssetPattern: s.AssetPattern,
+					SHA256:       s.SHA256,
 				})
 			}
 			c.Sources = sources

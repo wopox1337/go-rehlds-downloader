@@ -15,6 +15,8 @@ type Artifact struct {
 	URL string
 	// Size is the asset size in bytes.
 	Size int64
+	// Digest is the expected upstream digest, if supplied.
+	Digest string
 	// Version is the resolved release tag, e.g. "3.8.1.0".
 	Version string
 	// OS is the OS the artifact targets: the source's own OS wins over the

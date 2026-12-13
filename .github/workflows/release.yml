@@ -8,6 +8,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Version tag to publish from main (e.g. v1.0.0); blank builds a snapshot"
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -35,23 +40,43 @@ jobs:
       - name: Run unit and integration tests
         run: go test -race -shuffle=on ./...
 
+      - name: Prepare local version tag for manual release
+        if: github.event_name == 'workflow_dispatch' && inputs.release_version != ''
+        env:
+          REQUESTED_TAG: ${{ inputs.release_version }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == "refs/heads/main" ]]
+          [[ "$REQUESTED_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          if git show-ref --verify --quiet "refs/tags/$REQUESTED_TAG"; then
+            echo "Tag already exists; refusing to create a different release" >&2
+            exit 1
+          fi
+          git tag "$REQUESTED_TAG" "$GITHUB_SHA"
+
       - name: Package without publishing
         uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
           version: v2.20.6
-          args: release --clean --skip=publish -f .github/.goreleaser.yaml ${{ github.ref_type != 'tag' && '--snapshot' || '' }}
+          args: release --clean --skip=publish -f .github/.goreleaser.yaml ${{ github.ref_type != 'tag' && inputs.release_version == '' && '--snapshot' || '' }}
         env:
           REHLDS_RELEASE_COLLECTOR_URL: ${{ vars.REHLDS_RELEASE_COLLECTOR_URL }}
           REHLDS_RELEASE_TELEMETRY_DEFAULT: ${{ vars.REHLDS_RELEASE_TELEMETRY_DEFAULT }}
 
       - name: Read and verify package metadata
         id: version
+        env:
+          REQUESTED_TAG: ${{ inputs.release_version }}
         run: |
           set -euo pipefail
           version=$(jq -er '.version | select(type == "string" and length > 0)' dist/metadata.json)
           if [[ "$GITHUB_REF_TYPE" == tag && "v$version" != "$GITHUB_REF_NAME" ]]; then
             echo "Package version does not match the tag" >&2
+            exit 1
+          fi
+          if [[ -n "$REQUESTED_TAG" && "v$version" != "$REQUESTED_TAG" ]]; then
+            echo "Package version does not match the requested tag" >&2
             exit 1
           fi
           echo "value=$version" >> "$GITHUB_OUTPUT"
@@ -146,25 +171,36 @@ jobs:
 
   publish:
     name: Publish verified archives
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_version != '')
     needs: [package, smoke]
     permissions:
       contents: write
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+
       - uses: actions/download-artifact@v7
         with:
           name: release-candidate
           path: release-candidate
 
-      - name: Publish the tested bytes for the existing tag
+      - name: Publish the tested bytes
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          REQUESTED_TAG: ${{ inputs.release_version }}
         run: |
           set -euo pipefail
           cd release-candidate
           sha256sum --strict -c checksums.txt
-          flags=()
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "$GITHUB_REF_NAME" "${flags[@]}" --             checksums.txt go-rehlds-downloader_v*.tar.gz go-rehlds-downloader_v*.zip
+          tag="${REQUESTED_TAG:-$GITHUB_REF_NAME}"
+          flags=(--verify-tag)
+          if [[ -n "$REQUESTED_TAG" ]]; then
+            existing_tag=$(git ls-remote --tags origin "refs/tags/$tag")
+            [[ -z "$existing_tag" ]] || { echo "Tag already exists; refusing to publish" >&2; exit 1; }
+            flags=(--target "$GITHUB_SHA")
+          fi
+          if [[ "$tag" == *-* ]]; then flags+=(--prerelease); fi
+          notes="$GITHUB_WORKSPACE/.github/release-notes/$tag.md"
+          if [[ -f "$notes" ]]; then flags+=(--notes-file "$notes"); else flags+=(--generate-notes); fi
+          gh release create "$tag" --title "Go ReHLDS Downloader $tag" "${flags[@]}" -- checksums.txt go-rehlds-downloader_v*.tar.gz go-rehlds-downloader_v*.zip

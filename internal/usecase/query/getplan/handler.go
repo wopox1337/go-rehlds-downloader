@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 	"log/slog"
+	"time"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getrelease"
@@ -75,11 +77,14 @@ func (h *Handler) handleComponents(ctx context.Context, q Query) (entity.Downloa
 // produce a download/install plan.
 func (h *Handler) handleRequirements(ctx context.Context, q Query) (entity.DownloadPlan, error) {
 	if h.resolver == nil {
+		port.Observe(ctx, "dependency_error", 0, 1, 1)
 		return entity.DownloadPlan{}, errors.New("dependency resolution is not available")
 	}
 	target := entity.Target{Game: q.TargetGame, Platform: q.TargetOS}
+	started := time.Now()
 	resolution, err := h.resolver.Resolve(entity.ResolutionRequest{Requirements: q.Requirements, Target: target})
 	if err != nil {
+		port.Observe(ctx, "dependency_error", time.Since(started), 1, 1)
 		slog.Error("dependency resolution failed", "requirements", len(q.Requirements), "error", err)
 		return entity.DownloadPlan{}, err
 	}
@@ -152,18 +157,22 @@ func (h *Handler) resolveArtifact(ctx context.Context, component entity.Componen
 	sourceID := entity.SourceKeyFor(component.ID, src)
 	slog.Info("resolving release for component source", "component", component.ID, "source", sourceID, "version", version)
 
+	started := time.Now()
 	release, err := h.getRelease.Handle(ctx, getrelease.Query{Component: component, Source: src, Version: version})
 	if err != nil {
+		port.Observe(ctx, "release_lookup_error", time.Since(started), 1, 1)
 		return entity.Artifact{}, fmt.Errorf("resolve release: %w", err)
 	}
 	slog.Debug("release resolved", "component", component.ID, "source", sourceID, "tag", release.TagName, "assets", len(release.Assets))
 
 	pattern, err := src.RenderAssetPattern(targetOS)
 	if err != nil {
+		port.Observe(ctx, "asset_pattern_error", 0, 1, 1)
 		return entity.Artifact{}, fmt.Errorf("render asset pattern: %w", err)
 	}
 	asset, ok := release.SelectAsset(pattern)
 	if !ok {
+		port.Observe(ctx, "asset_missing_error", 0, 1, 1)
 		return entity.Artifact{}, fmt.Errorf("%w: %s", entity.ErrNoBinaryAsset, release.TagName)
 	}
 

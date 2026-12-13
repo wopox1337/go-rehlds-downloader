@@ -127,6 +127,7 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 			if !cmd.PreserveArchives {
 				if err := os.Remove(ar.SavedPath); err != nil && !os.IsNotExist(err) {
 					installFailed++
+					port.Observe(ctx, "cleanup_error", 0, 1, 1)
 					slog.Error("failed to remove downloaded archive", "component", results[i].Component.ID, "source", sourceID, "path", ar.SavedPath, "error", err)
 					ar.Err = fmt.Errorf("delete downloaded archive %s: %w", ar.SavedPath, err)
 					results[i].Err = ar.Err

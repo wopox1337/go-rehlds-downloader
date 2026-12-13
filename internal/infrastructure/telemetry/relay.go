@@ -137,22 +137,33 @@ func events(run Run) []event {
 		params["stage"], params["duration_bucket"], params["item_count"], params["failed_count"] = p.Name, p.Timing, p.Total, p.Failed
 		out = append(out, event{"downloader_phase", params})
 	}
+	for _, choice := range run.Choices {
+		params := common()
+		params["component"], params["choice_state"] = choice.Component, choice.State
+		out = append(out, event{"downloader_choice", params})
+	}
 	return out
 }
 
 func googleProvider(client *http.Client, endpoint, id, secret string) provider {
 	return func(ctx context.Context, session string, run Run) bool {
 		rows := events(run)
+		sessionID := time.Now().Unix()
 		for _, row := range rows {
-			row.Params["session_id"] = time.Now().Unix()
+			row.Params["session_id"] = sessionID
 			row.Params["engagement_time_msec"] = 1
 		}
-		data, err := json.Marshal(map[string]any{"client_id": session, "consent": map[string]string{"ad_user_data": "DENIED", "ad_personalization": "DENIED"}, "events": rows})
-		if err != nil {
-			return false
-		}
 		query := url.Values{"measurement_id": {id}, "api_secret": {secret}}
-		return post(ctx, client, endpoint+"?"+query.Encode(), "application/json", bytes.NewReader(data))
+		ok := true
+		for len(rows) > 0 {
+			n := min(25, len(rows))
+			data, err := json.Marshal(map[string]any{"client_id": session, "consent": map[string]string{"ad_user_data": "DENIED", "ad_personalization": "DENIED"}, "events": rows[:n]})
+			if err != nil || !post(ctx, client, endpoint+"?"+query.Encode(), "application/json", bytes.NewReader(data)) {
+				ok = false
+			}
+			rows = rows[n:]
+		}
+		return ok
 	}
 }
 
@@ -172,15 +183,30 @@ func yandexProvider(client *http.Client, endpoint, id, secret string) provider {
 		if !post(ctx, client, endpoint, "application/x-www-form-urlencoded", strings.NewReader(view.Encode())) {
 			return false
 		}
+		// Once the synthetic session exists, bounded workers prevent many
+		// category/choice hits from exhausting the shared delivery deadline.
+		rows := events(run)
+		results := make(chan bool, len(rows))
+		var workers sync.WaitGroup
+		for i := 0; i < min(4, len(rows)); i++ {
+			workers.Add(1)
+			go func(offset int) {
+				defer workers.Done()
+				for j := offset; j < len(rows); j += 4 {
+					row := rows[j]
+					hit := newHit("event")
+					hit.Set("ea", row.Name)
+					params, _ := json.Marshal(row.Params)
+					hit.Set("params", string(params))
+					results <- post(ctx, client, endpoint, "application/x-www-form-urlencoded", strings.NewReader(hit.Encode()))
+				}
+			}(i)
+		}
+		workers.Wait()
+		close(results)
 		ok := true
-		for _, row := range events(run) {
-			hit := newHit("event")
-			hit.Set("ea", row.Name)
-			params, _ := json.Marshal(row.Params)
-			hit.Set("params", string(params))
-			if !post(ctx, client, endpoint, "application/x-www-form-urlencoded", strings.NewReader(hit.Encode())) {
-				ok = false
-			}
+		for delivered := range results {
+			ok = delivered && ok
 		}
 		return ok
 	}

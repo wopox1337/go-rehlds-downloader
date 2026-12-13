@@ -9,6 +9,9 @@ import (
 // OS selection screen.
 type ContinueMsg struct{}
 
+// AnalyticsToggleMsg asks the router to change consent for this run.
+type AnalyticsToggleMsg struct{}
+
 // OSConfirmedMsg carries the chosen target OS (empty = every OS) when the
 // user confirms the selection on the OS screen.
 type OSConfirmedMsg struct {

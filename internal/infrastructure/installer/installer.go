@@ -8,12 +8,14 @@ import (
 	"compress/gzip"
 	"context"
 	"fmt"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"text/template"
+	"time"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 )
@@ -23,6 +25,7 @@ import (
 // target OS are skipped. Extract operations read from ictx.ArchivePath.
 func Execute(ctx context.Context, plan entity.InstallPlan, ictx entity.InstallContext) error {
 	if err := plan.Validate(); err != nil {
+		port.Observe(ctx, "install_plan_error", 0, 1, 1)
 		return err
 	}
 	for _, op := range plan {
@@ -33,7 +36,18 @@ func Execute(ctx context.Context, plan entity.InstallPlan, ictx entity.InstallCo
 			slog.Debug("skipping install op due to OS mismatch", "op", op.Kind, "op_os", op.OS, "target", ictx.Build.TargetOS)
 			continue
 		}
+		started := time.Now()
 		if err := executeOp(ctx, op, ictx); err != nil {
+			if ctx.Err() == nil {
+				phase := "install_fs_error"
+				switch op.Kind {
+				case entity.OpExtract:
+					phase = "extract_error"
+				case entity.OpPatch:
+					phase = "patch_error"
+				}
+				port.Observe(ctx, phase, time.Since(started), 1, 1)
+			}
 			return fmt.Errorf("%s op: %w", op.Kind, err)
 		}
 	}

@@ -3,8 +3,10 @@ package confirm
 import (
 	"context"
 	"fmt"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/help"
 	"github.com/charmbracelet/bubbles/key"
@@ -178,6 +180,8 @@ type releasesResolvedMsg struct {
 // versions before the download.
 func (m Model) resolveReleases(rows []shared.SourceRow) tea.Cmd {
 	return func() tea.Msg {
+		started := time.Now()
+		failures := make([]bool, len(rows))
 		results := make([]entity.Release, len(rows))
 		g, ctx := errgroup.WithContext(m.ctx)
 		for i, r := range rows {
@@ -186,10 +190,18 @@ func (m Model) resolveReleases(rows []shared.SourceRow) tea.Cmd {
 				version := m.versionRequirements[r.Component.ID]
 				rel, err := m.getRelease.Handle(ctx, getrelease.Query{Component: r.Component, Source: r.Source, Version: version})
 				results[i] = rel
+				failures[i] = err != nil
 				return err
 			})
 		}
 		err := g.Wait()
+		failed := 0
+		for _, failure := range failures {
+			if failure {
+				failed++
+			}
+		}
+		port.Observe(m.ctx, "tui_preview", time.Since(started), len(rows), failed)
 
 		releases := make(map[string]entity.Release, len(rows))
 		for i, r := range rows {

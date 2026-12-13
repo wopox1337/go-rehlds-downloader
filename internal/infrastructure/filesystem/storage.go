@@ -2,9 +2,11 @@ package filesystem
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -45,6 +47,7 @@ func (s *Storage) DownloadAsset(
 ) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		slog.Error("failed to create output directory", "dir", dir, "error", err)
+		port.Observe(ctx, "transfer_disk_error", 0, 1, 1)
 		return "", fmt.Errorf("create directory %s: %w", dir, err)
 	}
 
@@ -79,6 +82,7 @@ func (s *Storage) DownloadAsset(
 	if err := os.Rename(partPath, finalPath); err != nil {
 		slog.Error("failed to finalize download", "component", componentID, "asset", asset.Name, "error", err)
 		_ = os.Remove(partPath)
+		port.Observe(ctx, "transfer_disk_error", 0, 1, 1)
 		return "", fmt.Errorf("finalize download %s: %w", asset.Name, err)
 	}
 
@@ -95,18 +99,36 @@ func (s *Storage) downloadToFile(
 ) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, asset.BrowserDownloadURL, nil)
 	if err != nil {
+		port.Observe(ctx, "transfer_url_error", 0, 1, 1)
 		return fmt.Errorf("create download request: %w", err)
 	}
 	req.Header.Set("User-Agent", "rehlds-downloader")
 
 	slog.Debug("starting http download", "source", sourceID, "url", asset.BrowserDownloadURL)
+	startRequest := time.Now()
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
+		var networkErr net.Error
+		switch {
+		case errors.Is(err, context.Canceled):
+		case errors.Is(err, context.DeadlineExceeded), errors.As(err, &networkErr) && networkErr.Timeout():
+			port.Observe(ctx, "transfer_timeout_error", time.Since(startRequest), 1, 1)
+		default:
+			port.Observe(ctx, "transfer_network_error", time.Since(startRequest), 1, 1)
+		}
 		return fmt.Errorf("download %s: %w", asset.Name, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
+		phase := "transfer_http_other_error"
+		switch resp.StatusCode / 100 {
+		case 4:
+			phase = "transfer_http_4xx_error"
+		case 5:
+			phase = "transfer_http_5xx_error"
+		}
+		port.Observe(ctx, phase, time.Since(startRequest), 1, 1)
 		return fmt.Errorf("download %s: HTTP %s", asset.Name, resp.Status)
 	}
 
@@ -117,6 +139,7 @@ func (s *Storage) downloadToFile(
 
 	file, err := os.Create(destPath)
 	if err != nil {
+		port.Observe(ctx, "transfer_disk_error", 0, 1, 1)
 		return fmt.Errorf("create file %s: %w", destPath, err)
 	}
 	defer file.Close()
@@ -139,6 +162,7 @@ func (s *Storage) downloadToFile(
 		n, readErr := resp.Body.Read(buf)
 		if n > 0 {
 			if _, writeErr := file.Write(buf[:n]); writeErr != nil {
+				port.Observe(ctx, "transfer_disk_error", 0, 1, 1)
 				return fmt.Errorf("write file %s: %w", destPath, writeErr)
 			}
 			downloaded += int64(n)
@@ -158,6 +182,9 @@ func (s *Storage) downloadToFile(
 		if readErr != nil {
 			if readErr == io.EOF {
 				break
+			}
+			if ctx.Err() == nil {
+				port.Observe(ctx, "transfer_read_error", time.Since(startRequest), 1, 1)
 			}
 			return fmt.Errorf("read response body: %w", readErr)
 		}

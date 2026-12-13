@@ -30,15 +30,16 @@ type Phase struct {
 }
 
 type Run struct {
-	Schema  int      `json:"schema"`
-	Action  string   `json:"action"`
-	Result  string   `json:"result"`
-	Version string   `json:"version"`
-	OS      string   `json:"os"`
-	Arch    string   `json:"arch"`
-	Timing  string   `json:"timing"`
-	Phases  []Phase  `json:"phases,omitempty"`
-	Choices []Choice `json:"choices,omitempty"`
+	Schema     int      `json:"schema"`
+	Action     string   `json:"action"`
+	Result     string   `json:"result"`
+	Version    string   `json:"version"`
+	OS         string   `json:"os"`
+	Arch       string   `json:"arch"`
+	Timing     string   `json:"timing"`
+	Phases     []Phase  `json:"phases,omitempty"`
+	Choices    []Choice `json:"choices,omitempty"`
+	Operations []Phase  `json:"operations,omitempty"`
 }
 
 type Reporter struct {
@@ -105,7 +106,7 @@ func (r *Reporter) Context(ctx context.Context) context.Context {
 	if r == nil {
 		return ctx
 	}
-	return port.WithChoices(port.WithDiagnostics(ctx, r.observe), r.observeChoices)
+	return port.WithSpans(port.WithChoices(port.WithDiagnostics(ctx, r.observe), r.observeChoices), r.recordSpan)
 }
 
 func (r *Reporter) observe(name string, elapsed time.Duration, total, failed int) {
@@ -236,7 +237,7 @@ func validPhase(s string) bool {
 }
 
 func (r Run) valid() bool {
-	if !validChoices(r.Choices) || r.Schema != 1 || !validAction(r.Action) || !isTiming(r.Timing) || len(r.Phases) > maxPhases {
+	if !validOperations(r.Operations) || !validChoices(r.Choices) || r.Schema != 1 || !validAction(r.Action) || !isTiming(r.Timing) || len(r.Phases) > maxPhases {
 		return false
 	}
 	if r.Version != "dev" && !releaseVersion.MatchString(r.Version) {

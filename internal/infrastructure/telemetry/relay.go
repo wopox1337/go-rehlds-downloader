@@ -30,13 +30,17 @@ type relay struct {
 	window    time.Time
 	admitted  int
 	slots     chan struct{}
+	metrics   *Metrics
 }
 
 // Relay receives aggregate run batches and forwards them using server-only secrets.
 // Configure each provider as a pair; never silently drop one half of a pair.
-func Relay(gaMeasurement, gaSecret, counter, yandexSecret string) (http.Handler, error) {
+func Relay(gaMeasurement, gaSecret, counter, yandexSecret string, metrics ...*Metrics) (http.Handler, error) {
 	client := noRedirectClient(3 * time.Second)
 	r := &relay{slots: make(chan struct{}, 8)}
+	if len(metrics) > 0 {
+		r.metrics = metrics[0]
+	}
 	if gaMeasurement != "" || gaSecret != "" {
 		if !gaID.MatchString(gaMeasurement) || gaSecret == "" {
 			return nil, errors.New("invalid or incomplete GA4 configuration")
@@ -49,7 +53,7 @@ func Relay(gaMeasurement, gaSecret, counter, yandexSecret string) (http.Handler,
 		}
 		r.providers = append(r.providers, yandexProvider(client, "https://mc.yandex.ru/collect", counter, yandexSecret))
 	}
-	if len(r.providers) == 0 {
+	if len(r.providers) == 0 && r.metrics == nil {
 		return nil, errors.New("configure at least one analytics provider")
 	}
 	mux := http.NewServeMux()
@@ -60,10 +64,11 @@ func Relay(gaMeasurement, gaSecret, counter, yandexSecret string) (http.Handler,
 
 func (r *relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	// The body is fixed and tiny; reject unknown keys and trailing data.
-	d := json.NewDecoder(http.MaxBytesReader(w, req.Body, 4096))
+	d := json.NewDecoder(http.MaxBytesReader(w, req.Body, 8192))
 	d.DisallowUnknownFields()
 	var run Run
 	if d.Decode(&run) != nil || d.Decode(new(any)) != io.EOF || !run.valid() {
+		r.metrics.request("invalid")
 		http.Error(w, "invalid telemetry batch", http.StatusBadRequest)
 		return
 	}
@@ -71,15 +76,24 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	case r.slots <- struct{}{}:
 		defer func() { <-r.slots }()
 	default:
+		r.metrics.request("limited")
 		http.Error(w, "collector busy", http.StatusTooManyRequests)
 		return
 	}
 	if !r.admit(time.Now()) {
+		r.metrics.request("limited")
 		http.Error(w, "collector busy", http.StatusTooManyRequests)
+		return
+	}
+	r.metrics.accept(run)
+	if len(r.providers) == 0 {
+		r.metrics.request("aggregate_only")
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	var raw [8]byte
 	if _, err := rand.Read(raw[:]); err != nil {
+		r.metrics.request("internal_failure")
 		http.Error(w, "collector unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -99,9 +113,11 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 	if !ok {
+		r.metrics.request("vendor_failure")
 		http.Error(w, "delivery failed", http.StatusBadGateway)
 		return
 	}
+	r.metrics.request("forwarded")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -136,6 +152,11 @@ func events(run Run) []event {
 		params := common()
 		params["stage"], params["duration_bucket"], params["item_count"], params["failed_count"] = p.Name, p.Timing, p.Total, p.Failed
 		out = append(out, event{"downloader_phase", params})
+	}
+	for _, op := range run.Operations {
+		params := common()
+		params["stage"], params["duration_bucket"], params["item_count"], params["failed_count"] = op.Name, op.Timing, op.Total, op.Failed
+		out = append(out, event{"downloader_operation", params})
 	}
 	for _, choice := range run.Choices {
 		params := common()

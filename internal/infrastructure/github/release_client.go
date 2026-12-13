@@ -52,7 +52,9 @@ type assetResponse struct {
 
 // GetLatestRelease fetches the latest non-draft release for a component
 // repository inferred from the source URL (e.g. https://github.com/owner/repo).
-func (c *Client) GetLatestRelease(ctx context.Context, component entity.Component, source entity.ComponentSource) (entity.Release, error) {
+func (c *Client) GetLatestRelease(ctx context.Context, component entity.Component, source entity.ComponentSource) (result entity.Release, resultErr error) {
+	ctx, endSpan := port.BeginSpan(ctx, "op_github_latest", false)
+	defer func() { endSpan(resultErr) }()
 	repo, ok := RepoFromURL(source.URL)
 	if !ok {
 		return entity.Release{}, fmt.Errorf("source %s is not a GitHub repository URL", source.URL)
@@ -106,7 +108,9 @@ func (c *Client) GetLatestRelease(ctx context.Context, component entity.Componen
 }
 
 // GetReleaseByTag fetches a specific release by its tag name.
-func (c *Client) GetReleaseByTag(ctx context.Context, component entity.Component, source entity.ComponentSource, tag string) (entity.Release, error) {
+func (c *Client) GetReleaseByTag(ctx context.Context, component entity.Component, source entity.ComponentSource, tag string) (result entity.Release, resultErr error) {
+	ctx, endSpan := port.BeginSpan(ctx, "op_github_pinned", false)
+	defer func() { endSpan(resultErr) }()
 	repo, ok := RepoFromURL(source.URL)
 	if !ok {
 		return entity.Release{}, fmt.Errorf("source %s is not a GitHub repository URL", source.URL)

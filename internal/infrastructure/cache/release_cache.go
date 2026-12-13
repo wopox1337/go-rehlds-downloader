@@ -78,7 +78,9 @@ func NewReleaseCacheAt(inner port.ReleaseRepository, path string, ttl time.Durat
 // GetLatestRelease returns a cached release when it is fresh, otherwise
 // resolves it from the wrapped repository and persists the result. On an API
 // error an expired entry is served as a best-effort fallback.
-func (c *ReleaseCache) GetLatestRelease(ctx context.Context, component entity.Component, source entity.ComponentSource) (entity.Release, error) {
+func (c *ReleaseCache) GetLatestRelease(ctx context.Context, component entity.Component, source entity.ComponentSource) (result entity.Release, resultErr error) {
+	ctx, endSpan := port.BeginSpan(ctx, "op_release_cache", false)
+	defer func() { endSpan(resultErr) }()
 	key := cacheKey(component, source)
 	c.mu.Lock()
 	c.loadOnceLocked()
@@ -86,6 +88,8 @@ func (c *ReleaseCache) GetLatestRelease(ctx context.Context, component entity.Co
 		if e, ok := c.entries[key]; ok && time.Since(e.FetchedAt) < c.ttl {
 			c.mu.Unlock()
 			slog.Debug("release cache hit", "component", component.ID, "tag", e.TagName)
+			_, hit := port.BeginSpan(ctx, "op_release_cache_hit", false)
+			hit(nil)
 			return e.toRelease(), nil
 		}
 	}
@@ -95,6 +99,8 @@ func (c *ReleaseCache) GetLatestRelease(ctx context.Context, component entity.Co
 	if err != nil {
 		if stale, ok := c.stale(key); ok {
 			slog.Warn("using stale cached release after api error", "component", component.ID, "error", err)
+			_, staleHit := port.BeginSpan(ctx, "op_release_cache_stale", false)
+			staleHit(nil)
 			return stale, nil
 		}
 		return entity.Release{}, err
@@ -113,13 +119,17 @@ func (c *ReleaseCache) GetLatestRelease(ctx context.Context, component entity.Co
 // GetReleaseByTag returns a cached release by tag when present, otherwise
 // resolves it from the wrapped repository and persists the result. Pinned
 // releases are cached without TTL expiry since the tag content is immutable.
-func (c *ReleaseCache) GetReleaseByTag(ctx context.Context, component entity.Component, source entity.ComponentSource, tag string) (entity.Release, error) {
+func (c *ReleaseCache) GetReleaseByTag(ctx context.Context, component entity.Component, source entity.ComponentSource, tag string) (result entity.Release, resultErr error) {
+	ctx, endSpan := port.BeginSpan(ctx, "op_release_cache", false)
+	defer func() { endSpan(resultErr) }()
 	key := cacheKey(component, source) + "@" + tag
 	c.mu.Lock()
 	c.loadOnceLocked()
 	if e, ok := c.entries[key]; ok {
 		c.mu.Unlock()
 		slog.Debug("release cache hit (by tag)", "component", component.ID, "tag", tag)
+		_, hit := port.BeginSpan(ctx, "op_release_cache_hit", false)
+		hit(nil)
 		return e.toRelease(), nil
 	}
 	c.mu.Unlock()

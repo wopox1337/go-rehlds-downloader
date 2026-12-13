@@ -3,6 +3,7 @@ package main
 
 import (
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"time"
@@ -11,9 +12,25 @@ import (
 )
 
 func main() {
-	h, err := telemetry.Relay(os.Getenv("GA4_MEASUREMENT_ID"), os.Getenv("GA4_API_SECRET"), os.Getenv("METRIKA_COUNTER_ID"), os.Getenv("METRIKA_MEASUREMENT_SECRET"))
+	monitorAddr := os.Getenv("TELEMETRY_METRICS_LISTEN")
+	var metrics *telemetry.Metrics
+	if monitorAddr != "" {
+		metrics = &telemetry.Metrics{}
+	}
+	h, err := telemetry.Relay(os.Getenv("GA4_MEASUREMENT_ID"), os.Getenv("GA4_API_SECRET"), os.Getenv("METRIKA_COUNTER_ID"), os.Getenv("METRIKA_MEASUREMENT_SECRET"), metrics)
 	if err != nil {
 		log.Fatal(err)
+	}
+	if monitorAddr != "" {
+		if !telemetry.ValidMetricsAddress(monitorAddr) {
+			log.Fatal("metrics listener must bind to a numeric loopback address")
+		}
+		ln, err := net.Listen("tcp", monitorAddr)
+		if err != nil {
+			log.Fatal(err)
+		}
+		monitor := &http.Server{Handler: metrics, ReadHeaderTimeout: 2 * time.Second, WriteTimeout: 3 * time.Second, IdleTimeout: 30 * time.Second}
+		go func() { log.Fatal(monitor.Serve(ln)) }()
 	}
 	addr := os.Getenv("TELEMETRY_LISTEN")
 	if addr == "" {

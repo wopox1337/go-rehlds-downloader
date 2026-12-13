@@ -96,6 +96,10 @@ The TUI is the biggest layer; follow these rules when touching it.
 - `cli.Version` is the build version (default `dev`), injected by GoReleaser via `-X ...internal/presentation/cli.Version={{ .Version }}` and surfaced through the `version` command and cobra's `-v`/`--version` flag.
 - `README.md` documents the user-facing behavior (modes, flags, env vars, config, architecture). When behavior changes, update the README and AGENTS.md together.
 
+## Usage analytics
+
+CLI and TUI telemetry is explicitly opt-in. Keep vendor credentials in the separate telemetry relay, never in the downloader binary. Use only bounded operational fields; never pass user input, raw errors, paths, or secrets. Embedded library use does not create a reporter. See [TELEMETRY.md](TELEMETRY.md).
+
 ## Gotchas
 
 - Build artifacts are git-ignored (`/bin/`, `/dist/`, old `/downloader`); never commit them.

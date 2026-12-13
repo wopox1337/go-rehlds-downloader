@@ -19,6 +19,7 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/config"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/filesystem"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/logging"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/telemetry"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/cli"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui"
 )
@@ -27,17 +28,26 @@ func main() {
 	os.Exit(run())
 }
 
-func run() int {
+func run() (code int) {
 	args := os.Args[1:]
+	reporter := telemetry.New(os.Getenv, cli.Version)
+	ctx, cancel := signal.NotifyContext(reporter.Context(context.Background()), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	action := ""
+	defer func() { reporter.Finish(action, code, ctx.Err() != nil) }()
 	if len(args) == 0 {
-		return runTUI()
+		action = "tui"
+		return runTUI(ctx, cancel)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	// CLI mode: any argument or flag → cobra parses and executes it.
 	root := cli.NewRootCommand(func(cmd *cobra.Command, _ []string) int {
+		action = "download"
+		if list, _ := cmd.Flags().GetBool("list"); list {
+			action = "list"
+		}
+		if export, _ := cmd.Flags().GetBool("export-components"); export {
+			action = "export_catalog"
+		}
 		return runCLI(ctx, cancel, cmd)
 	},
 		cli.WithManifests(config.NewManifestLoader()),
@@ -46,13 +56,24 @@ func run() int {
 		}),
 	)
 	root.SetArgs(args)
-
+	// PersistentPreRun is not called for help, version flags or parse errors.
+	root.PersistentPreRun = func(cmd *cobra.Command, _ []string) {
+		switch cmd.CommandPath() {
+		case "go-rehlds-downloader resolve":
+			action = "resolve"
+		case "go-rehlds-downloader plan":
+			action = "plan"
+		case "go-rehlds-downloader install":
+			action = "install"
+		case "go-rehlds-downloader manifest validate":
+			action = "manifest_validate"
+		}
+	}
 	if err := root.Execute(); err != nil {
 		var exitErr *cli.ExitError
 		if errors.As(err, &exitErr) {
 			return exitErr.Code
 		}
-		// Flag/usage errors were already reported by cobra to stderr.
 		return 2
 	}
 	return 0
@@ -60,7 +81,7 @@ func run() int {
 
 // runTUI starts the interactive interface. It is only reached when the binary
 // is launched without arguments.
-func runTUI() int {
+func runTUI(ctx context.Context, cancel context.CancelFunc) int {
 	if _, err := logging.Setup(resolveLogLevel(""), logging.DefaultPath()); err != nil {
 		fmt.Fprintf(os.Stderr, "failed to init logger: %v\n", err)
 		return 1
@@ -76,9 +97,6 @@ func runTUI() int {
 		fmt.Fprintf(os.Stderr, "failed to initialize: %v\n", err)
 		return 1
 	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 
 	setupGracefulShutdown(cancel, application.DefaultOutPath())
 

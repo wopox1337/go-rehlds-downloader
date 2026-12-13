@@ -409,3 +409,26 @@ func TestHandle_RequirementsTargetIncompatibilityAbortsPlan(t *testing.T) {
 		t.Fatal("expected an error for a requirement incompatible with the target")
 	}
 }
+
+func TestHandleCarriesExpectedAssetDigest(t *testing.T) {
+	const pinned = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	repo := &fakeRepo{release: entity.Release{
+		TagName: "v1.0.0",
+		Assets:  []entity.Asset{{Name: "fixture.zip", Digest: "sha256:upstream"}},
+	}}
+	h := newHandler(repo)
+	for _, tc := range []struct{ pin, expected string }{
+		{"", "sha256:upstream"},
+		{pinned, "sha256:" + pinned},
+	} {
+		component := entity.Component{ID: "test", Name: "Test", Sources: []entity.ComponentSource{{SHA256: tc.pin}}}
+		plan, err := h.Handle(context.Background(), Query{Components: []entity.Component{component}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assets := plan.Components[0].Artifacts
+		if len(assets) != 1 || assets[0].Digest != tc.expected {
+			t.Fatalf("artifacts = %#v; want digest %q", assets, tc.expected)
+		}
+	}
+}

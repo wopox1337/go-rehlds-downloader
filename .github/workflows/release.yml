@@ -1,39 +1,170 @@
 name: Release
 
 on:
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   push:
-    tags:
-      - "v*"
+    tags: ['v*']
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  release:
-    name: Build and publish release binaries
+  package:
+    name: Package release candidate
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.value }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: Set up Go
-        uses: actions/setup-go@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
 
-      - name: Run tests
-        run: make test
+      - name: Run unit and integration tests
+        run: go test -race -shuffle=on ./...
 
-      - name: Run GoReleaser
+      - name: Package without publishing
         uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
-          version: latest
-          args: release --clean -f .github/.goreleaser.yaml
+          version: v2.20.6
+          args: release --clean --skip=publish -f .github/.goreleaser.yaml ${{ github.ref_type != 'tag' && '--snapshot' || '' }}
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REHLDS_RELEASE_COLLECTOR_URL: ${{ vars.REHLDS_RELEASE_COLLECTOR_URL }}
           REHLDS_RELEASE_TELEMETRY_DEFAULT: ${{ vars.REHLDS_RELEASE_TELEMETRY_DEFAULT }}
+
+      - name: Read and verify package metadata
+        id: version
+        run: |
+          set -euo pipefail
+          version=$(jq -er '.version | select(type == "string" and length > 0)' dist/metadata.json)
+          if [[ "$GITHUB_REF_TYPE" == tag && "v$version" != "$GITHUB_REF_NAME" ]]; then
+            echo "Package version does not match the tag" >&2
+            exit 1
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+          cd dist
+          test "$(wc -l < checksums.txt)" -eq 5
+          sha256sum --strict -c checksums.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-candidate
+          if-no-files-found: error
+          path: |
+            dist/go-rehlds-downloader_v*.tar.gz
+            dist/go-rehlds-downloader_v*.zip
+            dist/checksums.txt
+
+  smoke:
+    name: Packaged smoke (${{ matrix.target }})
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: linux_amd64
+            extension: tar.gz
+            binary: go-rehlds-downloader
+          - runner: windows-latest
+            target: windows_amd64
+            extension: zip
+            binary: go-rehlds-downloader.exe
+          - runner: windows-latest
+            target: windows_386
+            extension: zip
+            binary: go-rehlds-downloader.exe
+          - runner: macos-15-intel
+            target: darwin_amd64
+            extension: tar.gz
+            binary: go-rehlds-downloader
+          - runner: macos-15
+            target: darwin_arm64
+            extension: tar.gz
+            binary: go-rehlds-downloader
+    runs-on: ${{ matrix.runner }}
+    env:
+      REHLDS_TEST_VERSION: ${{ needs.package.outputs.version }}
+      REHLDS_ARCHIVE: go-rehlds-downloader_v${{ needs.package.outputs.version }}_${{ matrix.target }}.${{ matrix.extension }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-candidate
+          path: release-candidate
+
+      - name: Verify the archive selected for this runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-candidate
+          awk -v file="$REHLDS_ARCHIVE" '$2 == file { print; count++ } END { if (count != 1) exit 1 }' checksums.txt > native.checksum
+          if command -v sha256sum >/dev/null; then
+            sha256sum -c native.checksum
+          else
+            shasum -a 256 -c native.checksum
+          fi
+
+      - name: Extract Windows package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Expand-Archive -LiteralPath "release-candidate/$env:REHLDS_ARCHIVE" -DestinationPath release-smoke
+
+      - name: Extract Unix package
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir release-smoke
+          tar -xzf "release-candidate/$REHLDS_ARCHIVE" -C release-smoke
+
+      - name: Exercise the packaged executable
+        shell: bash
+        env:
+          REHLDS_TEST_BINARY: ${{ github.workspace }}/release-smoke/${{ matrix.binary }}
+        run: |
+          test -s release-smoke/LICENSE
+          test -s release-smoke/README.md
+          go test -count=1 -v ./internal/releasetest
+
+  publish:
+    name: Publish verified archives
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [package, smoke]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-candidate
+          path: release-candidate
+
+      - name: Publish the tested bytes for the existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd release-candidate
+          sha256sum --strict -c checksums.txt
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "$GITHUB_REF_NAME" "${flags[@]}" --             checksums.txt go-rehlds-downloader_v*.tar.gz go-rehlds-downloader_v*.zip

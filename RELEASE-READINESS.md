@@ -44,3 +44,19 @@ Related work: [release tracker #36](https://github.com/wopox1337/go-rehlds-downl
 Smoke-test the optional analytics relay only if deploying it; it need not block a
 release with telemetry disabled. Package-manager distribution can follow after
 the first verified binary archives.
+
+## Release candidate validation
+
+The Release workflow packages without publishing and tests the exact archive
+for Linux amd64, Windows amd64 and 386, and Intel/Apple Silicon macOS. Run on
+a pull request or dispatch it on a branch for a snapshot: only a pushed
+`v*` tag can publish, and only after every packaged smoke test passes. The
+smoke test checks the version, a direct-catalog install and reinstall,
+checksum failure, and an unavailable download. It never uses an external
+download service or starts a game server.
+
+Keep the upstream live smoke test separate. An archive without an upstream
+or catalog-provided checksum is reported as unverified, and a multi-file
+install is not a transaction. Use a fresh output directory for release
+checks and do not describe fixture tests as coverage of every upstream
+archive or a live server.

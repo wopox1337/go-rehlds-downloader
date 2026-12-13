@@ -186,6 +186,7 @@ func (h *Handler) downloadArtifact(ctx context.Context, component entity.Compone
 	asset := entity.Asset{
 		Name:               ar.Artifact.Name,
 		Size:               ar.Artifact.Size,
+		Digest:             ar.Artifact.Digest,
 		BrowserDownloadURL: ar.Artifact.URL,
 	}
 	savedPath, err := h.storage.DownloadAsset(ctx, effectiveOutputDir(cmd), component.ID, asset, sourceID, reporter)

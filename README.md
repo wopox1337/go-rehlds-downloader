@@ -73,9 +73,24 @@ explicitly.
 - Optional rate limiting for testing (`--rate-limit 500k`)
 - Everything is logged to a `<binary-name>.log` file next to the binary
 
+### Archive integrity
+
+Before an archive is installed, the downloader checks GitHub's SHA-256
+digest when the upstream release exposes one. Direct HTTP sources can pin
+a trusted 64-character digest with `sha256:` in the source entry. The same
+check applies when reusing an existing archive. A mismatch fails that
+source; a failed refresh does not overwrite the previous archive.
+For sources without a checksum, the log says verification was unavailable.
+A size check is not a substitute for SHA-256.
+
+The installer confines operations to `dist/`, writes extracted files and
+configuration updates through temporary files, and rejects non-regular
+archive members selected for installation. A multi-file install can still
+be partially applied on failure; use a fresh output directory.
+
 ## Requirements
 
-- **Go 1.22+** (to build from source)
+- **Go 1.26.11+** (to build from source)
 - Internet access (GitHub API and download CDN)
 - A terminal with ANSI colors (for the TUI mode)
 

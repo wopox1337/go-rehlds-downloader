@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"os/signal"
 	"strconv"
@@ -18,7 +19,6 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/cache"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/config"
-	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/filesystem"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/logging"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/telemetry"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/cli"
@@ -42,7 +42,7 @@ func run() (code int) {
 	defer func() { reporter.Finish(action, code, ctx.Err() != nil) }()
 	if len(args) == 0 {
 		action = "tui"
-		return runTUI(ctx, cancel, reporter)
+		return runTUI(ctx, reporter)
 	}
 
 	notifyDefault := func(cmd *cobra.Command) {
@@ -59,11 +59,11 @@ func run() (code int) {
 			action = "export_catalog"
 		}
 		notifyDefault(cmd)
-		return runCLI(ctx, cancel, cmd)
+		return runCLI(ctx, cmd)
 	},
 		cli.WithManifests(config.NewManifestLoader()),
 		cli.WithApplication(func(cmd *cobra.Command) (*app.Application, error) {
-			return wireApplication(ctx, cancel, cmd)
+			return wireApplication(ctx, cmd)
 		}),
 	)
 	root.SetArgs(args)
@@ -95,7 +95,7 @@ func run() (code int) {
 
 // runTUI starts the interactive interface. It is only reached when the binary
 // is launched without arguments.
-func runTUI(ctx context.Context, cancel context.CancelFunc, reporter *telemetry.Reporter) int {
+func runTUI(ctx context.Context, reporter *telemetry.Reporter) int {
 	if _, err := logging.Setup(resolveLogLevel(""), logging.DefaultPath()); err != nil {
 		fmt.Fprintf(os.Stderr, "failed to init logger: %v\n", err)
 		return 1
@@ -113,8 +113,6 @@ func runTUI(ctx context.Context, cancel context.CancelFunc, reporter *telemetry.
 		return 1
 	}
 
-	setupGracefulShutdown(cancel, application.DefaultOutPath())
-
 	if err := tui.Run(ctx, application, reporter); err != nil {
 		slog.Error("tui error", "error", err)
 		fmt.Fprintf(os.Stderr, "tui error: %v\n", err)
@@ -126,7 +124,7 @@ func runTUI(ctx context.Context, cancel context.CancelFunc, reporter *telemetry.
 
 // runCLI wires logging and the application graph for a root CLI run, then
 // hands the parsed command to the CLI presentation layer.
-func runCLI(ctx context.Context, cancel context.CancelFunc, cmd *cobra.Command) int {
+func runCLI(ctx context.Context, cmd *cobra.Command) int {
 	logLevel, _ := cmd.Flags().GetString("log-level")
 	exportComponents, _ := cmd.Flags().GetBool("export-components")
 
@@ -147,7 +145,7 @@ func runCLI(ctx context.Context, cancel context.CancelFunc, cmd *cobra.Command) 
 		return 0
 	}
 
-	application, err := wireApplication(ctx, cancel, cmd)
+	application, err := wireApplication(ctx, cmd)
 	if err != nil {
 		slog.Error("failed to initialize application", "error", err)
 		fmt.Fprintf(os.Stderr, "failed to initialize: %v\n", err)
@@ -161,7 +159,7 @@ func runCLI(ctx context.Context, cancel context.CancelFunc, cmd *cobra.Command) 
 // startup flags. It is shared by the root download flow and by provision
 // subcommands (resolve/plan/install), which cobra dispatches to directly —
 // the root RunE callback never runs for them.
-func wireApplication(ctx context.Context, cancel context.CancelFunc, cmd *cobra.Command) (*app.Application, error) {
+func wireApplication(ctx context.Context, cmd *cobra.Command) (*app.Application, error) {
 	logLevel, _ := cmd.Flags().GetString("log-level")
 	cacheTTL, _ := cmd.Flags().GetDuration("cache-ttl")
 	refresh, _ := cmd.Flags().GetBool("refresh")
@@ -184,7 +182,6 @@ func wireApplication(ctx context.Context, cancel context.CancelFunc, cmd *cobra.
 		port.Observe(ctx, "startup_error", 0, 1, 1)
 		return nil, err
 	}
-	setupGracefulShutdown(cancel, application.DefaultOutPath())
 	return application, nil
 }
 
@@ -256,16 +253,8 @@ func parseRateLimit(raw string) (int64, error) {
 	if n < 0 {
 		return 0, fmt.Errorf("rate must be >= 0")
 	}
+	if n > math.MaxInt64/mult {
+		return 0, fmt.Errorf("rate is too large")
+	}
 	return n * mult, nil
-}
-
-func setupGracefulShutdown(cancel context.CancelFunc, outputDir string) {
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-
-	go func() {
-		<-sigCh
-		cancel()
-		_ = filesystem.CleanupPartFiles(outputDir)
-	}()
 }

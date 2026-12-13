@@ -3,21 +3,24 @@ package installer
 import (
 	"archive/tar"
 	"archive/zip"
-	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
+	"errors"
 	"fmt"
-	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"text/template"
 	"time"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 )
 
 // Execute runs every operation of the install plan in order against the target
@@ -30,6 +33,14 @@ func Execute(ctx context.Context, plan entity.InstallPlan, ictx entity.InstallCo
 		port.Observe(ctx, "install_plan_error", 0, 1, 1)
 		return err
 	}
+	if err := ctx.Err(); err != nil || len(plan) == 0 {
+		return err
+	}
+	root, err := openInstallRoot(ictx.Build.TargetDir)
+	if err != nil {
+		return fmt.Errorf("open install root: %w", err)
+	}
+	defer root.Close()
 	for _, op := range plan {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -40,7 +51,7 @@ func Execute(ctx context.Context, plan entity.InstallPlan, ictx entity.InstallCo
 		}
 		started := time.Now()
 		opCtx, endOp := port.BeginSpan(ctx, "op_"+string(op.Kind), false)
-		opErr := executeOp(opCtx, op, ictx)
+		opErr := executeOp(opCtx, root, op, ictx)
 		endOp(opErr)
 		if err := opErr; err != nil {
 			if ctx.Err() == nil {
@@ -59,26 +70,118 @@ func Execute(ctx context.Context, plan entity.InstallPlan, ictx entity.InstallCo
 	return nil
 }
 
-func executeOp(ctx context.Context, op entity.InstallOp, ictx entity.InstallContext) error {
+// targetName converts a catalog or archive-relative path to the host syntax.
+// Reject ambiguous cross-platform separators and parent components before any
+// normalization so joins cannot silently change the intended destination.
+func targetName(name string, allowRoot bool) (string, error) {
+	if name == "" || strings.ContainsAny(name, `\:`) {
+		return "", fmt.Errorf("invalid install path %q", name)
+	}
+	for part := range strings.SplitSeq(name, "/") {
+		if part == ".." {
+			return "", fmt.Errorf("invalid install path %q", name)
+		}
+	}
+	local := filepath.FromSlash(name)
+	if !filepath.IsLocal(local) || !allowRoot && filepath.Clean(local) == "." {
+		return "", fmt.Errorf("invalid install path %q", name)
+	}
+	return filepath.Clean(local), nil
+}
+
+func openInstallRoot(target string) (*os.Root, error) {
+	if target == "" {
+		return nil, fmt.Errorf("install root is empty")
+	}
+	target, err := filepath.Abs(target)
+	if err != nil {
+		return nil, err
+	}
+	parent, name := filepath.Dir(target), filepath.Base(target)
+	if parent == target {
+		return nil, fmt.Errorf("cannot install into a filesystem root")
+	}
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(parent)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	fi, err := root.Lstat(name)
+	if os.IsNotExist(err) {
+		if err := root.Mkdir(name, 0o755); err != nil && !os.IsExist(err) {
+			return nil, err
+		}
+		fi, err = root.Lstat(name)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !fi.IsDir() {
+		return nil, fmt.Errorf("install root must be a directory, not a link or file")
+	}
+	return root.OpenRoot(name)
+}
+
+func executeOp(ctx context.Context, root *os.Root, op entity.InstallOp, ictx entity.InstallContext) error {
+	renderPath := func(raw string, allowRoot bool) (string, error) {
+		rendered, err := renderTemplate(raw, ictx.Build)
+		if err != nil {
+			return "", err
+		}
+		return targetName(rendered, allowRoot)
+	}
 	switch op.Kind {
 	case entity.OpExtract:
-		return executeExtract(ctx, op, ictx)
-	case entity.OpCreateDir:
-		return executeCreateDir(op, ictx)
-	case entity.OpCopy:
-		return executeCopy(op, ictx, false)
-	case entity.OpMove:
-		return executeCopy(op, ictx, true)
-	case entity.OpDelete:
-		return executeDelete(op, ictx)
+		if ictx.ArchivePath == "" {
+			return fmt.Errorf("extract requires the archive of the source being installed")
+		}
+		from, err := renderTemplate(op.From, ictx.Build)
+		if err != nil {
+			return err
+		}
+		toDir := strings.HasSuffix(op.To, "/")
+		to, err := renderPath(op.To, toDir)
+		if err != nil {
+			return err
+		}
+		return extractArchive(ctx, root, ictx.ArchivePath, from, to, toDir)
+	case entity.OpCreateDir, entity.OpDelete:
+		name, err := renderPath(op.Path, op.Kind == entity.OpCreateDir)
+		if err != nil {
+			return err
+		}
+		if op.Kind == entity.OpCreateDir {
+			return root.MkdirAll(name, 0o755)
+		}
+		return root.RemoveAll(name)
+	case entity.OpCopy, entity.OpMove:
+		src, err := renderPath(op.From, false)
+		if err != nil {
+			return err
+		}
+		intoDir := strings.HasSuffix(op.To, "/")
+		dst, err := renderPath(op.To, intoDir)
+		if err != nil {
+			return err
+		}
+		if intoDir {
+			dst = filepath.Join(dst, filepath.Base(src))
+		}
+		return copyOrMove(ctx, root, src, dst, op.Kind == entity.OpMove)
 	case entity.OpPatch:
-		return executePatch(op, ictx)
+		name, err := renderPath(op.File, false)
+		if err != nil {
+			return err
+		}
+		return patchFile(ctx, root, name, op)
 	default:
 		return fmt.Errorf("unsupported install op %q", op.Kind)
 	}
 }
 
-// renderTemplate renders a Go template expression against the build context.
 func renderTemplate(expr string, bc entity.BuildContext) (string, error) {
 	tmpl, err := template.New("path").Parse(expr)
 	if err != nil {
@@ -91,431 +194,253 @@ func renderTemplate(expr string, bc entity.BuildContext) (string, error) {
 	return buf.String(), nil
 }
 
-// executeCreateDir creates a directory under the target tree.
-func executeCreateDir(op entity.InstallOp, ictx entity.InstallContext) error {
-	path, err := renderTemplate(op.Path, ictx.Build)
-	if err != nil {
-		return err
-	}
-	dir := filepath.Join(ictx.Build.TargetDir, filepath.FromSlash(path))
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("create dir %s: %w", dir, err)
-	}
-	slog.Info("created directory", "path", dir)
-	return nil
-}
-
-// executeCopy copies (or, when move is set, moves) a file or directory within
-// the target tree.
-func executeCopy(op entity.InstallOp, ictx entity.InstallContext, move bool) error {
-	from, err := renderTemplate(op.From, ictx.Build)
-	if err != nil {
-		return err
-	}
-	to, err := renderTemplate(op.To, ictx.Build)
-	if err != nil {
-		return err
-	}
-	src := filepath.Join(ictx.Build.TargetDir, filepath.FromSlash(from))
-	dst := filepath.Join(ictx.Build.TargetDir, filepath.FromSlash(to))
-	if strings.HasSuffix(op.To, "/") || strings.HasSuffix(op.To, "\\") {
-		dst = filepath.Join(dst, filepath.Base(src))
-	}
-
-	if move {
-		if err := movePath(src, dst); err != nil {
-			return err
-		}
-		slog.Info("moved", "from", src, "to", dst)
-		return nil
-	}
-	if err := copyPath(src, dst); err != nil {
-		return err
-	}
-	slog.Info("copied", "from", src, "to", dst)
-	return nil
-}
-
-// executeDelete removes a file or directory from the target tree.
-func executeDelete(op entity.InstallOp, ictx entity.InstallContext) error {
-	path, err := renderTemplate(op.Path, ictx.Build)
-	if err != nil {
-		return err
-	}
-	target := filepath.Join(ictx.Build.TargetDir, filepath.FromSlash(path))
-	if err := os.RemoveAll(target); err != nil {
-		return fmt.Errorf("delete %s: %w", target, err)
-	}
-	slog.Info("deleted", "path", target)
-	return nil
-}
-
-// executeExtract extracts files matching the op's from glob out of the archive
-// being installed into the op's to destination under the target tree.
-func executeExtract(ctx context.Context, op entity.InstallOp, ictx entity.InstallContext) error {
-	if ictx.ArchivePath == "" {
-		return fmt.Errorf("extract requires the archive of the source being installed")
-	}
-	fromPattern, err := renderTemplate(op.From, ictx.Build)
-	if err != nil {
-		return err
-	}
-	toPath, err := renderTemplate(op.To, ictx.Build)
-	if err != nil {
-		return err
-	}
-	target := filepath.Join(ictx.Build.TargetDir, filepath.FromSlash(toPath))
-	isToDir := strings.HasSuffix(op.To, "/") || strings.HasSuffix(op.To, "\\")
-	return extractArchive(ctx, ictx.ArchivePath, fromPattern, target, isToDir)
-}
-
-// extractArchive copies matching entries of a .zip/.tar/.tar.gz archive into
-// the target destination, preserving the from-glob relative structure when the
-// destination is a directory.
-func extractArchive(ctx context.Context, archivePath, fromPattern, toPath string, isToDir bool) error {
-	lower := strings.ToLower(archivePath)
-	isZip := strings.HasSuffix(lower, ".zip")
-	isTarGz := strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz")
-	isTar := strings.HasSuffix(lower, ".tar") && !isTarGz
-
-	if !isZip && !isTarGz && !isTar {
-		return fmt.Errorf("unsupported archive format: %s", archivePath)
-	}
-
-	if err := os.MkdirAll(filepath.Dir(toPath), 0o755); err != nil {
-		return fmt.Errorf("create target dir %s: %w", filepath.Dir(toPath), err)
-	}
-
-	if isZip {
-		return extractZip(ctx, archivePath, fromPattern, toPath, isToDir)
-	}
-	return extractTar(ctx, archivePath, fromPattern, toPath, isToDir, isTarGz)
-}
-
-func extractZip(ctx context.Context, archivePath, fromPattern, toPath string, isToDir bool) error {
-	r, err := zip.OpenReader(archivePath)
-	if err != nil {
-		return fmt.Errorf("open zip %s: %w", archivePath, err)
-	}
-	defer r.Close()
-
-	for _, f := range r.File {
+func extractArchive(ctx context.Context, root *os.Root, archive, pattern, to string, toDir bool) error {
+	matched := 0
+	writeEntry := func(name string, mode fs.FileMode, open func() (io.ReadCloser, error)) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		// skip directories, since we only want file content extraction
-		if f.FileInfo().IsDir() {
-			continue
+		if mode.IsDir() {
+			return nil
 		}
-		name := filepath.ToSlash(f.Name)
-		if !matchesArchiveEntry(name, fromPattern) {
-			continue
+		if _, err := targetName(name, false); err != nil {
+			return fmt.Errorf("archive entry: %w", err)
 		}
-
-		rc, err := f.Open()
+		if !matchesArchiveEntry(name, pattern) {
+			return nil
+		}
+		if !mode.IsRegular() {
+			return fmt.Errorf("archive entry %q is not a regular file", name)
+		}
+		matched++
+		if !toDir && matched > 1 {
+			return fmt.Errorf("archive pattern %q selected multiple files for one destination", pattern)
+		}
+		dest := to
+		if toDir {
+			relative, err := targetName(extractRelativeName(name, pattern), false)
+			if err != nil {
+				return err
+			}
+			dest = filepath.Join(to, relative)
+		}
+		reader, err := open()
 		if err != nil {
-			return fmt.Errorf("open zip file %s: %w", f.Name, err)
-		}
-
-		destination := archiveDestination(name, fromPattern, toPath, isToDir)
-		if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
-			rc.Close()
-			return fmt.Errorf("create destination dir %s: %w", filepath.Dir(destination), err)
-		}
-
-		out, err := os.Create(destination)
-		if err != nil {
-			rc.Close()
-			return fmt.Errorf("create destination %s: %w", destination, err)
-		}
-		if _, err := io.Copy(out, rc); err != nil {
-			out.Close()
-			rc.Close()
-			return fmt.Errorf("copy to %s: %w", destination, err)
-		}
-		out.Close()
-		rc.Close()
-		slog.Info("extracted file from archive", "file", name, "to", destination)
-	}
-	return nil
-}
-
-func extractTar(ctx context.Context, archivePath, fromPattern, toPath string, isToDir, isTarGz bool) error {
-	var fileReader io.Reader
-	f, err := os.Open(archivePath)
-	if err != nil {
-		return fmt.Errorf("open archive %s: %w", archivePath, err)
-	}
-	defer f.Close()
-
-	if isTarGz {
-		gz, err := gzip.NewReader(f)
-		if err != nil {
-			return fmt.Errorf("open gzip %s: %w", archivePath, err)
-		}
-		defer gz.Close()
-		fileReader = gz
-	} else {
-		fileReader = f
-	}
-
-	tr := tar.NewReader(fileReader)
-	for {
-		if err := ctx.Err(); err != nil {
 			return err
 		}
-		hdr, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
+		defer reader.Close()
+		return replaceFile(ctx, root, dest, mode.Perm()&0o755, reader)
+	}
+
+	lower := strings.ToLower(archive)
+	switch {
+	case strings.HasSuffix(lower, ".zip"):
+		reader, err := zip.OpenReader(archive)
 		if err != nil {
-			return fmt.Errorf("read tar %s: %w", archivePath, err)
+			return err
 		}
-
-		if hdr.FileInfo().IsDir() {
-			continue
+		defer reader.Close()
+		for _, file := range reader.File {
+			if err := writeEntry(file.Name, file.Mode(), file.Open); err != nil {
+				return err
+			}
 		}
-		name := filepath.ToSlash(hdr.Name)
-		if !matchesArchiveEntry(name, fromPattern) {
-			continue
-		}
-
-		destination := archiveDestination(name, fromPattern, toPath, isToDir)
-		if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
-			return fmt.Errorf("create destination dir %s: %w", filepath.Dir(destination), err)
-		}
-
-		out, err := os.Create(destination)
+	case strings.HasSuffix(lower, ".tar"), strings.HasSuffix(lower, ".tar.gz"), strings.HasSuffix(lower, ".tgz"):
+		file, err := os.Open(archive)
 		if err != nil {
-			return fmt.Errorf("create destination %s: %w", destination, err)
+			return err
 		}
-		if _, err := io.Copy(out, tr); err != nil {
-			out.Close()
-			return fmt.Errorf("copy to %s: %w", destination, err)
+		defer file.Close()
+		var stream io.Reader = file
+		if !strings.HasSuffix(lower, ".tar") {
+			gz, err := gzip.NewReader(file)
+			if err != nil {
+				return err
+			}
+			defer gz.Close()
+			stream = gz
 		}
-		out.Close()
-		slog.Info("extracted file from archive", "file", name, "to", destination)
+		reader := tar.NewReader(stream)
+		for {
+			h, err := reader.Next()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				return err
+			}
+			if err := writeEntry(h.Name, h.FileInfo().Mode(), func() (io.ReadCloser, error) {
+				return io.NopCloser(reader), nil
+			}); err != nil {
+				return err
+			}
+		}
+		// Reading to EOF also verifies a gzip stream's trailer.
+		if _, err := io.Copy(io.Discard, contextReader{ctx, stream}); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("unsupported archive format: %s", archive)
 	}
-	return nil
+	return ctx.Err()
 }
 
-// matchesArchiveEntry reports whether an archive entry matches the from glob,
-// falling back to a substring match on the glob prefix so patterns like
-// "addons/amxmodx/*" match nested entries such as "addons/amxmodx/configs/modules.ini".
-func matchesArchiveEntry(name, fromPattern string) bool {
-	matched, err := filepath.Match(fromPattern, name)
-	if err == nil && matched {
-		return true
-	}
-	return strings.Contains(name, strings.TrimRight(fromPattern, "*"))
+// Match exact paths or globs using slash semantics on every host. A terminal
+// wildcard after a directory prefix also matches deeper descendants.
+func matchesArchiveEntry(name, pattern string) bool {
+	matched, err := path.Match(pattern, name)
+	return err == nil && (matched || strings.HasSuffix(pattern, "/*") &&
+		strings.HasPrefix(name, strings.TrimSuffix(pattern, "*")))
 }
 
-// archiveDestination resolves where a matched archive entry lands: inside the
-// toPath directory preserving the relative structure, or exactly at toPath for
-// a single-file destination.
-func archiveDestination(name, fromPattern, toPath string, isToDir bool) string {
-	if !isToDir {
-		return toPath
-	}
-	relName := extractRelativeName(name, fromPattern)
-	if relName == "" {
-		relName = filepath.Base(name)
-	}
-	return filepath.Join(toPath, filepath.FromSlash(relName))
-}
-
-func extractRelativeName(name, fromPattern string) string {
-	if strings.Contains(fromPattern, "*") {
-		prefix := strings.SplitN(fromPattern, "*", 2)[0]
-		if strings.HasPrefix(name, prefix) {
-			return strings.TrimPrefix(name, prefix)
+func extractRelativeName(name, pattern string) string {
+	if prefix, _, ok := strings.Cut(pattern, "*"); ok && strings.HasPrefix(name, prefix) {
+		if relative := strings.TrimPrefix(name, prefix); relative != "" {
+			return relative
 		}
 	}
-	return filepath.Base(name)
+	return path.Base(name)
 }
 
-// executePatch applies one patch operation to a config file under the target
-// tree.
-func executePatch(op entity.InstallOp, ictx entity.InstallContext) error {
-	file, err := renderTemplate(op.File, ictx.Build)
+type contextReader struct {
+	ctx context.Context
+	io.Reader
+}
+
+func (r contextReader) Read(b []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.Reader.Read(b)
+}
+
+// replaceFile never truncates the previous destination. Rename the fully
+// written temporary file inside the same rooted directory instead.
+func replaceFile(ctx context.Context, root *os.Root, name string, mode fs.FileMode, contents io.Reader) error {
+	parent := filepath.Dir(name)
+	if err := root.MkdirAll(parent, 0o755); err != nil {
+		return err
+	}
+	temporary := filepath.Join(parent, ".install-"+rand.Text())
+	if mode == 0 {
+		mode = 0o644
+	}
+	out, err := root.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}
-	filePath := filepath.Join(ictx.Build.TargetDir, filepath.FromSlash(file))
+	defer root.Remove(temporary)
+	_, writeErr := io.Copy(out, contextReader{ctx, contents})
+	closeErr := out.Close()
+	if err := errors.Join(writeErr, closeErr, ctx.Err()); err != nil {
+		return err
+	}
+	return root.Rename(temporary, name)
+}
 
+func patchFile(ctx context.Context, root *os.Root, name string, op entity.InstallOp) error {
+	mode := fs.FileMode(0o644)
+	var contents []byte
+	info, err := root.Lstat(name)
+	if err == nil {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("patch target %q is not a regular file", name)
+		}
+		mode = info.Mode().Perm()
+		contents, err = root.ReadFile(name)
+		if err != nil {
+			return err
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	lines := strings.Split(string(contents), "\n")
 	switch op.Action {
 	case entity.PatchAppendUnique:
-		return appendUnique(filePath, op.Value)
+		existing := make(map[string]bool, len(lines))
+		for _, line := range lines {
+			existing[strings.TrimSuffix(line, "\r")] = true
+		}
+		var addition strings.Builder
+		for _, line := range strings.Split(op.Value, "\n") {
+			if line == "" || existing[line] {
+				continue
+			}
+			existing[line] = true
+			addition.WriteString(line + "\n")
+		}
+		if addition.Len() == 0 {
+			return nil
+		}
+		separator := ""
+		if len(contents) > 0 && !bytes.HasSuffix(contents, []byte("\n")) {
+			separator = "\n"
+		}
+		return replaceFile(ctx, root, name, mode, io.MultiReader(bytes.NewReader(contents), strings.NewReader(separator+addition.String())))
 	case entity.PatchReplaceOrAdd:
-		return replaceOrAdd(filePath, op.Key, op.Value)
+		found := false
+		for i, line := range lines {
+			line = strings.TrimSuffix(line, "\r")
+			if strings.HasPrefix(line, op.Key) && (len(line) == len(op.Key) || line[len(op.Key)] == ' ' || line[len(op.Key)] == '\t') {
+				lines[i] = op.Key + " " + op.Value
+				found = true
+			}
+		}
+		result := strings.Join(lines, "\n")
+		if !found {
+			if result != "" && !strings.HasSuffix(result, "\n") {
+				result += "\n"
+			}
+			result += op.Key + " " + op.Value + "\n"
+		}
+		return replaceFile(ctx, root, name, mode, strings.NewReader(result))
 	default:
 		return fmt.Errorf("unknown patch action %q", op.Action)
 	}
 }
 
-func appendUnique(filePath, value string) error {
-	// ensure dir exists
-	if err := os.MkdirAll(filepath.Dir(filePath), 0o755); err != nil {
-		return fmt.Errorf("create dir for %s: %w", filePath, err)
+func copyOrMove(ctx context.Context, root *os.Root, src, dst string, move bool) error {
+	rel, err := filepath.Rel(src, dst)
+	if err != nil || rel == "." || filepath.IsLocal(rel) {
+		return fmt.Errorf("cannot copy or move %q into itself", src)
 	}
-
-	existing := map[string]bool{}
-	if f, err := os.Open(filePath); err == nil {
-		defer f.Close()
-		s := bufio.NewScanner(f)
-		for s.Scan() {
-			existing[s.Text()] = true
+	copyEntry := func(name, dest string, info fs.FileInfo) error {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-	}
-
-	lines := strings.Split(value, "\n")
-	toAppend := []string{}
-	for _, line := range lines {
-		if line == "" {
-			continue
+		if info.IsDir() {
+			return root.MkdirAll(dest, 0o755)
 		}
-		if !existing[line] {
-			toAppend = append(toAppend, line)
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("copy source %q is not a regular file", name)
 		}
-	}
-	if len(toAppend) == 0 {
-		return nil
-	}
-
-	f, err := os.OpenFile(filePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	if err != nil {
-		return fmt.Errorf("open file %s: %w", filePath, err)
-	}
-	defer f.Close()
-	for _, line := range toAppend {
-		if _, err := f.WriteString(line + "\n"); err != nil {
-			return fmt.Errorf("write file %s: %w", filePath, err)
+		file, err := root.Open(name)
+		if err != nil {
+			return err
 		}
+		defer file.Close()
+		return replaceFile(ctx, root, dest, info.Mode().Perm(), file)
 	}
-	return nil
-}
-
-// isKeySeparator reports whether the byte after a matched key is a valid
-// separator, so "gamedll" does not clobber a "gamedll_linux" line.
-func isKeySeparator(b byte) bool {
-	return b == ' ' || b == '\t'
-}
-
-// readConfigLines reads an existing config file line by line. The file
-// handle is closed before the function returns: on Windows an open read
-// handle blocks later rename/remove of the same file ("sharing violation"),
-// so callers must release it before writing the file back.
-func readConfigLines(filePath string) ([]string, error) {
-	f, err := os.OpenFile(filePath, os.O_RDONLY|os.O_CREATE, 0o644)
-	if err != nil {
-		return nil, fmt.Errorf("open file %s: %w", filePath, err)
-	}
-	defer f.Close()
-
-	var lines []string
-	reader := bufio.NewReader(f)
-	for {
-		line, err := reader.ReadString('\n')
-		if err != nil && err != io.EOF {
-			return nil, fmt.Errorf("read file %s: %w", filePath, err)
+	srcSlash := filepath.ToSlash(src)
+	err = fs.WalkDir(root.FS(), srcSlash, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
 		}
-		if lineStr := strings.TrimRight(line, "\n"); lineStr != "" {
-			lines = append(lines, lineStr)
+		info, err := entry.Info()
+		if err != nil {
+			return err
 		}
-		if err == io.EOF {
-			break
+		relative, err := filepath.Rel(src, filepath.FromSlash(name))
+		if err != nil {
+			return err
 		}
-	}
-	return lines, nil
-}
-
-func replaceOrAdd(filePath, key, value string) error {
-	// ensure dir exists
-	if err := os.MkdirAll(filepath.Dir(filePath), 0o755); err != nil {
-		return fmt.Errorf("create dir for %s: %w", filePath, err)
-	}
-
-	lines, err := readConfigLines(filePath)
-	if err != nil {
+		return copyEntry(filepath.FromSlash(name), filepath.Join(dst, relative), info)
+	})
+	if err != nil || !move {
 		return err
 	}
-	found := false
-	for i, line := range lines {
-		if strings.HasPrefix(line, key) && (len(line) == len(key) || isKeySeparator(line[len(key)])) {
-			lines[i] = fmt.Sprintf("%s %s", key, value)
-			found = true
-		}
-	}
-	if !found {
-		lines = append(lines, fmt.Sprintf("%s %s", key, value))
-	}
-
-	// write back
-	tmp := filePath + ".tmp"
-	if err := os.WriteFile(tmp, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
-		return fmt.Errorf("write temp file %s: %w", tmp, err)
-	}
-	if err := os.Rename(tmp, filePath); err != nil {
-		return fmt.Errorf("replace file %s: %w", filePath, err)
-	}
-	return nil
-}
-
-// copyPath copies a file or a whole directory tree from src to dst.
-func copyPath(src, dst string) error {
-	info, err := os.Stat(src)
-	if err != nil {
-		return fmt.Errorf("stat %s: %w", src, err)
-	}
-	if info.IsDir() {
-		return filepath.Walk(src, func(path string, fi os.FileInfo, err error) error {
-			if err != nil {
-				return err
-			}
-			rel, err := filepath.Rel(src, path)
-			if err != nil {
-				return err
-			}
-			target := filepath.Join(dst, rel)
-			if fi.IsDir() {
-				return os.MkdirAll(target, 0o755)
-			}
-			return copyFile(path, target)
-		})
-	}
-	return copyFile(src, dst)
-}
-
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return fmt.Errorf("open %s: %w", src, err)
-	}
-	defer in.Close()
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return fmt.Errorf("create dir %s: %w", filepath.Dir(dst), err)
-	}
-	out, err := os.Create(dst)
-	if err != nil {
-		return fmt.Errorf("create %s: %w", dst, err)
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return fmt.Errorf("copy to %s: %w", dst, err)
-	}
-	return out.Close()
-}
-
-// movePath moves src to dst, falling back to copy+remove across filesystems.
-func movePath(src, dst string) error {
-	if err := os.Rename(src, dst); err == nil {
-		return nil
-	}
-	if err := copyPath(src, dst); err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := os.RemoveAll(src); err != nil {
-		return fmt.Errorf("remove %s after move: %w", src, err)
-	}
-	return nil
+	return root.RemoveAll(src)
 }

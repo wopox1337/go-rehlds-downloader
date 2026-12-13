@@ -2,6 +2,8 @@ package filesystem
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -47,6 +49,16 @@ func (s *Storage) DownloadAsset(
 ) (result string, resultErr error) {
 	ctx, endSpan := port.BeginSpan(ctx, "op_asset_stage", true)
 	defer func() { endSpan(resultErr) }()
+	if !filepath.IsLocal(asset.Name) || asset.Name == "." || strings.ContainsAny(asset.Name, `/\:`) {
+		return "", fmt.Errorf("invalid archive filename %q", asset.Name)
+	}
+	expected, err := parseDigest(asset.Digest)
+	if err != nil {
+		return "", fmt.Errorf("asset %s: %w", asset.Name, err)
+	}
+	if expected == "" {
+		slog.Warn("SHA-256 verification unavailable", "component", componentID, "asset", asset.Name)
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		slog.Error("failed to create output directory", "dir", dir, "error", err)
 		port.Observe(ctx, "transfer_disk_error", 0, 1, 1)
@@ -54,9 +66,8 @@ func (s *Storage) DownloadAsset(
 	}
 
 	finalPath := filepath.Join(dir, asset.Name)
-	partPath := finalPath + partSuffix
 
-	skipped, err := s.skipDownloadIfAlreadyPresent(finalPath, asset)
+	skipped, err := s.skipDownloadIfAlreadyPresent(ctx, finalPath, asset, expected)
 	if err != nil {
 		slog.Error("failed to inspect existing asset", "component", componentID, "asset", asset.Name, "error", err)
 		return "", err
@@ -75,12 +86,25 @@ func (s *Storage) DownloadAsset(
 		"size", asset.Size,
 		"to", finalPath,
 	)
-	if err := s.downloadToFile(ctx, asset, partPath, sourceID, reporter); err != nil {
+	part, err := os.CreateTemp(dir, ".download-*"+partSuffix)
+	if err != nil {
+		return "", fmt.Errorf("create download staging file: %w", err)
+	}
+	partPath := part.Name()
+	defer os.Remove(partPath)
+	if err := s.downloadToFile(ctx, asset, part, expected, sourceID, reporter); err != nil {
+		_ = part.Close()
 		slog.Error("asset download failed", "component", componentID, "asset", asset.Name, "error", err)
 		_ = os.Remove(partPath)
 		return "", err
 	}
 
+	if err := part.Close(); err != nil {
+		return "", fmt.Errorf("close staged download: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	_, endPromote := port.BeginSpan(ctx, "op_asset_promote", false)
 	promoteErr := os.Rename(partPath, finalPath)
 	endPromote(promoteErr)
@@ -98,7 +122,8 @@ func (s *Storage) DownloadAsset(
 func (s *Storage) downloadToFile(
 	ctx context.Context,
 	asset entity.Asset,
-	destPath string,
+	file *os.File,
+	expected string,
 	sourceID string,
 	reporter port.ProgressReporter,
 ) (resultErr error) {
@@ -152,12 +177,11 @@ func (s *Storage) downloadToFile(
 		total = resp.ContentLength
 	}
 
-	file, err := os.Create(destPath)
-	if err != nil {
-		port.Observe(ctx, "transfer_disk_error", 0, 1, 1)
-		return fmt.Errorf("create file %s: %w", destPath, err)
+	digest := sha256.New()
+	var target io.Writer = file
+	if expected != "" {
+		target = io.MultiWriter(file, digest)
 	}
-	defer file.Close()
 
 	var downloaded int64
 	buf := make([]byte, 32*1024)
@@ -176,9 +200,9 @@ func (s *Storage) downloadToFile(
 
 		n, readErr := resp.Body.Read(buf)
 		if n > 0 {
-			if _, writeErr := file.Write(buf[:n]); writeErr != nil {
+			if _, writeErr := target.Write(buf[:n]); writeErr != nil {
 				port.Observe(ctx, "transfer_disk_error", 0, 1, 1)
-				return fmt.Errorf("write file %s: %w", destPath, writeErr)
+				return fmt.Errorf("write file %s: %w", file.Name(), writeErr)
 			}
 			downloaded += int64(n)
 
@@ -205,6 +229,12 @@ func (s *Storage) downloadToFile(
 		}
 	}
 
+	if downloaded == 0 || asset.Size > 0 && downloaded != asset.Size {
+		return fmt.Errorf("asset %s: unexpected download size %d (expected %d)", asset.Name, downloaded, asset.Size)
+	}
+	if expected != "" && hex.EncodeToString(digest.Sum(nil)) != expected {
+		return fmt.Errorf("asset %s: SHA-256 mismatch", asset.Name)
+	}
 	if reporter != nil {
 		reporter(sourceID, downloaded, total, "")
 	}
@@ -227,41 +257,55 @@ func (s *Storage) waitForRate(ctx context.Context, downloaded int64, start time.
 	return nil
 }
 
-func (s *Storage) skipDownloadIfAlreadyPresent(finalPath string, asset entity.Asset) (bool, error) {
-	info, err := os.Stat(finalPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return false, nil
-		}
-		return false, fmt.Errorf("stat existing asset %s: %w", finalPath, err)
+func parseDigest(value string) (string, error) {
+	if value == "" {
+		return "", nil
 	}
-	if asset.Size <= 0 {
-		// Unknown expected size (e.g. direct HTTP sources): any non-empty
-		// local copy counts as cached since there is nothing to compare.
-		return info.Size() > 0, nil
+	encoded, ok := strings.CutPrefix(value, "sha256:")
+	decoded, err := hex.DecodeString(encoded)
+	if !ok || err != nil || len(decoded) != sha256.Size {
+		return "", fmt.Errorf("invalid or unsupported expected SHA-256 digest")
 	}
-	if info.Size() == asset.Size {
-		return true, nil
-	}
-	if err := os.Remove(finalPath); err != nil {
-		return false, fmt.Errorf("remove stale asset %s: %w", finalPath, err)
-	}
-	return false, nil
+	return strings.ToLower(encoded), nil
 }
 
-// CleanupPartFiles removes incomplete .part downloads under outputDir.
-func CleanupPartFiles(outputDir string) error {
-	return filepath.WalkDir(outputDir, func(path string, d os.DirEntry, err error) error {
+func (s *Storage) skipDownloadIfAlreadyPresent(ctx context.Context, finalPath string, asset entity.Asset, expected string) (bool, error) {
+	info, err := os.Lstat(finalPath)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("stat existing asset %s: %w", finalPath, err)
+	}
+	if !info.Mode().IsRegular() {
+		return false, fmt.Errorf("existing asset %s is not a regular file", finalPath)
+	}
+	if info.Size() == 0 || asset.Size > 0 && info.Size() != asset.Size {
+		return false, nil
+	}
+	if expected == "" {
+		return true, nil
+	}
+	file, err := os.Open(finalPath)
+	if err != nil {
+		return false, fmt.Errorf("read cached asset: %w", err)
+	}
+	defer file.Close()
+	digest := sha256.New()
+	buf := make([]byte, 32*1024)
+	for {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		n, err := file.Read(buf)
+		_, _ = digest.Write(buf[:n])
+		if err == io.EOF {
+			return hex.EncodeToString(digest.Sum(nil)) == expected, nil
+		}
 		if err != nil {
-			slog.Warn("error walking output dir during cleanup", "path", path, "error", err)
-			return err
+			return false, fmt.Errorf("hash cached asset: %w", err)
 		}
-		if !d.IsDir() && strings.HasSuffix(d.Name(), partSuffix) {
-			slog.Info("removing incomplete download", "path", path)
-			return os.Remove(path)
-		}
-		return nil
-	})
+	}
 }
 
 var _ port.FileStorage = (*Storage)(nil)

@@ -47,6 +47,7 @@ type releaseResponse struct {
 type assetResponse struct {
 	Name               string `json:"name"`
 	Size               int64  `json:"size"`
+	Digest             string `json:"digest"`
 	BrowserDownloadURL string `json:"browser_download_url"`
 }
 
@@ -95,6 +96,7 @@ func (c *Client) GetLatestRelease(ctx context.Context, component entity.Componen
 		release.Assets = append(release.Assets, entity.Asset{
 			Name:               a.Name,
 			Size:               a.Size,
+			Digest:             a.Digest,
 			BrowserDownloadURL: a.BrowserDownloadURL,
 		})
 	}
@@ -151,6 +153,7 @@ func (c *Client) GetReleaseByTag(ctx context.Context, component entity.Component
 		release.Assets = append(release.Assets, entity.Asset{
 			Name:               a.Name,
 			Size:               a.Size,
+			Digest:             a.Digest,
 			BrowserDownloadURL: a.BrowserDownloadURL,
 		})
 	}

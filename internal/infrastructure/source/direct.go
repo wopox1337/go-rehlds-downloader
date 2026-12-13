@@ -49,7 +49,9 @@ func (d *DirectClient) GetLatestRelease(ctx context.Context, component entity.Co
 			endProbe(err)
 		}
 		if err == nil && resp != nil {
-			size = resp.ContentLength
+			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+				size = resp.ContentLength
+			}
 			resp.Body.Close()
 			if resp.StatusCode >= 400 {
 				slog.Warn("direct source returned non-2xx status", "component", component.ID, "status", resp.Status)

@@ -35,3 +35,5 @@ jobs:
           args: release --clean -f .github/.goreleaser.yaml
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REHLDS_RELEASE_COLLECTOR_URL: ${{ vars.REHLDS_RELEASE_COLLECTOR_URL }}
+          REHLDS_RELEASE_TELEMETRY_DEFAULT: ${{ vars.REHLDS_RELEASE_TELEMETRY_DEFAULT }}

@@ -9,6 +9,8 @@ builds:
     ldflags:
       - -s -w
       - -X github.com/wopox1337/golang-rehlds-downloader/internal/presentation/cli.Version={{ .Version }}
+      - '-X github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/telemetry.DefaultCollector={{ with index .Env "REHLDS_RELEASE_COLLECTOR_URL" }}{{ . }}{{ end }}'
+      - '-X github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/telemetry.ReleaseDefault={{ if ne (index .Env "REHLDS_RELEASE_TELEMETRY_DEFAULT") "0" }}1{{ else }}0{{ end }}'
     goos:
       - linux
       - windows

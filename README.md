@@ -848,7 +848,7 @@ user cache dir; the file is truncated on each run.
 
 ## Optional analytics
 
-On the first TUI screen, press `t` to share diagnostics for that run or Enter to continue without changing your choice. Remote analytics is off by default. For local troubleshooting, set `REHLDS_TRACE_FILE=slow-run.json` and open the resulting file in Perfetto. See [the data contract and relay setup](TELEMETRY.md).
+Early official builds with a configured collector start with diagnostics selected. Press `t` on the first TUI screen to turn them off before continuing, or set `REHLDS_TELEMETRY=0` for either mode. Source builds do not send by default. For local troubleshooting, set `REHLDS_TRACE_FILE=slow-run.json` and open the resulting file in Perfetto. See [the data contract and relay setup](TELEMETRY.md).
 
 ## Development
 

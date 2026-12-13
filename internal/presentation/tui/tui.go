@@ -46,6 +46,7 @@ const (
 // is the composition point: screens receive only the pieces they need.
 type analyticsControl interface {
 	Available() bool
+	PendingDefault() bool
 	Enabled() bool
 	SetEnabled(bool)
 }
@@ -137,13 +138,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case shared.AnalyticsToggleMsg:
 		if m.cur == screenWelcome && m.deps.analytics != nil && m.deps.analytics.Available() {
-			m.deps.analytics.SetEnabled(!m.deps.analytics.Enabled())
+			a := m.deps.analytics
+			a.SetEnabled(!a.Enabled() && !a.PendingDefault())
 			port.Observe(m.deps.ctx, "tui_welcome", 0, 0, 0)
 			return m.switchTo(screenWelcome, m.welcome()), nil
 		}
 		return m, nil
 
 	case shared.ContinueMsg:
+		if m.cur == screenWelcome && m.deps.analytics != nil && m.deps.analytics.PendingDefault() {
+			m.deps.analytics.SetEnabled(true)
+			port.Observe(m.deps.ctx, "tui_welcome", 0, 0, 0)
+		}
 		return m.switchTo(screenOS, ostarget.New()), nil
 
 	case shared.OSConfirmedMsg:
@@ -398,7 +404,7 @@ func clampTerminalSize(width, height int) (int, int, bool) {
 
 func (m model) welcome() welcome.Model {
 	a := m.deps.analytics
-	return welcome.New().WithAnalytics(a != nil && a.Available(), a != nil && a.Enabled())
+	return welcome.New().WithAnalytics(a != nil && a.Available(), a != nil && (a.Enabled() || a.PendingDefault()))
 }
 
 func (m model) observeChoices(components []entity.Component, selected map[int]bool) {

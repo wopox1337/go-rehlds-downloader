@@ -26,6 +26,7 @@ func (r *Reporter) SetEnabled(on bool) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.pendingDefault = false
 	r.enabled = on
 	if !on {
 		r.run.Phases = nil
@@ -187,4 +188,20 @@ func validOperations(ps []Phase) bool {
 		seen[p.Name] = true
 	}
 	return true
+}
+
+// PendingDefault indicates that the welcome screen should show ON before
+// any remote events are recorded or sent for a defaulted TUI run.
+func (r *Reporter) PendingDefault() bool {
+	if !r.Available() {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.pendingDefault
+}
+
+// ReleaseDefaultEnabled is used by the CLI to disclose default collection on stderr.
+func (r *Reporter) ReleaseDefaultEnabled() bool {
+	return r != nil && r.releaseDefault && r.Enabled()
 }

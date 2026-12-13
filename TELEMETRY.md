@@ -1,10 +1,17 @@
 # Optional CLI and TUI analytics
 
-The downloader works without analytics and makes **no telemetry requests by default**.
-In the TUI, press `t` on the welcome screen to enable diagnostics for this run,
-then continue with Enter. Pressing Enter does not opt in. If the screen says
-unavailable, there is no configured/allowed collector. Return to the welcome
-screen and press `t` again to discard buffered reports and disable it.
+The downloader works without analytics. Early official builds **with a
+packaged HTTPS collector** preselect diagnostics on the welcome screen. No
+default telemetry is recorded or sent until you continue in the TUI; press
+`t` before Enter to turn it off. Return to the welcome screen and press `t`
+to discard buffered remote reports. CLI builds that send by release default
+print a notice to stderr on tracked commands. Help, version, completion and
+unrecognized commands send nothing.
+
+Set `REHLDS_TELEMETRY=0` or `DO_NOT_TRACK=1` to disable remote diagnostics
+across runs in either mode. Source builds and a custom runtime collector URL
+never send by default. If the screen says diagnostics are unavailable, no
+collector is configured or a process-level opt-out is set.
 
 In scriptable mode, for a single invocation with consent set both variables (PowerShell users can use
 `$env:REHLDS_TELEMETRY = '1'` and `$env:REHLDS_TELEMETRY_URL = 'https://…/v1/events'`):
@@ -14,9 +21,8 @@ REHLDS_TELEMETRY=1 REHLDS_TELEMETRY_URL=https://collector.example.org/v1/events 
   ./go-rehlds-downloader --list
 ```
 
-Set `DO_NOT_TRACK=1` or remove `REHLDS_TELEMETRY` to turn it off. This doesn't
-change GitHub/catalog requests the downloader needs to do its job. Do not opt in
-other users without explaining the destination and getting their consent.
+Use an explicit `REHLDS_TELEMETRY=0` to turn it off even in an early official release. This doesn't
+change GitHub/catalog requests the downloader needs to do its job. Disclose the destination and honor the selected release and user settings.
 
 | Event | Information |
 | --- | --- |
@@ -62,7 +68,7 @@ request bounded to 750 ms, no retries, and no effect on exit codes.
    failed_count can be custom metrics. Report successful installs from the
    install phase and failure counts, not merely the TUI process exit code.
 
-Once the real collector is deployed, packagers may set the public URL at build time with `-ldflags="-X github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/telemetry.DefaultCollector=https://collector.example.org/v1/events"`. This does not opt anyone in. No production URL is currently bundled. Until an operator deploys and configures a relay
+The release workflow takes the public HTTPS address from the repository variable `REHLDS_RELEASE_COLLECTOR_URL` (its path should be `/v1/events`). Set `REHLDS_RELEASE_TELEMETRY_DEFAULT=0` to ship later builds with diagnostics off by default. No provider secrets belong in GitHub build variables or binaries. No production URL is currently configured here. Until an operator deploys and configures a relay
 and verifies the two reports, no live telemetry is configured.
 
 ## Reports worth building first

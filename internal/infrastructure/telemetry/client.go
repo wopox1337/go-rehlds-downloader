@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"runtime"
 	"strings"
@@ -16,7 +18,7 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 )
 
-const maxPhases = 20
+const maxPhases = 30
 
 var releaseVersion = regexp.MustCompile(`^v?[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}(?:-(?:alpha|beta|rc)(?:\.[0-9]{1,5})?)?$`)
 
@@ -28,38 +30,70 @@ type Phase struct {
 }
 
 type Run struct {
-	Schema  int     `json:"schema"`
-	Action  string  `json:"action"`
-	Result  string  `json:"result"`
-	Version string  `json:"version"`
-	OS      string  `json:"os"`
-	Arch    string  `json:"arch"`
-	Timing  string  `json:"timing"`
-	Phases  []Phase `json:"phases,omitempty"`
+	Schema  int      `json:"schema"`
+	Action  string   `json:"action"`
+	Result  string   `json:"result"`
+	Version string   `json:"version"`
+	OS      string   `json:"os"`
+	Arch    string   `json:"arch"`
+	Timing  string   `json:"timing"`
+	Phases  []Phase  `json:"phases,omitempty"`
+	Choices []Choice `json:"choices,omitempty"`
 }
 
 type Reporter struct {
-	url    string
-	client *http.Client
-	start  time.Time
-	run    Run
-	mu     sync.Mutex
+	url       string
+	client    *http.Client
+	start     time.Time
+	run       Run
+	mu        sync.Mutex
+	enabled   bool
+	tracePath string
+	trace     []traceEvent
 }
 
-// New returns nil unless explicitly enabled and given a plain HTTPS collector
-// URL. DO_NOT_TRACK=1 overrides opt-in. The binary never has vendor credentials.
+// New enables remote analytics only with explicit opt-in and a plain HTTPS
+// collector URL. DO_NOT_TRACK=1 overrides remote opt-in. A local trace may
+// be requested independently. The downloader never has vendor credentials.
 func New(getenv func(string) string, version string) *Reporter {
-	if getenv("REHLDS_TELEMETRY") != "1" || getenv("DO_NOT_TRACK") == "1" {
+	return newReporter(getenv, version, false)
+}
+
+// NewInteractive starts disabled unless an environment opt-in already exists.
+// A valid collector can also be enabled from the welcome screen.
+func NewInteractive(getenv func(string) string, version string) *Reporter {
+	return newReporter(getenv, version, true)
+}
+
+// DefaultCollector may be set by release packaging after a collector is live.
+// It is a public URL, never a secret.
+var DefaultCollector string
+
+func newReporter(getenv func(string) string, version string, interactive bool) *Reporter {
+	enabled := getenv("REHLDS_TELEMETRY") == "1"
+	tracePath := getenv("REHLDS_TRACE_FILE")
+	raw := getenv("REHLDS_TELEMETRY_URL")
+	if raw == "" {
+		raw = DefaultCollector
+	}
+	if getenv("DO_NOT_TRACK") == "1" || (!enabled && !interactive) {
+		raw = ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		u = nil
+	}
+	if u == nil && tracePath == "" {
 		return nil
 	}
-	u, err := url.Parse(getenv("REHLDS_TELEMETRY_URL"))
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return nil
+	endpoint := ""
+	if u != nil {
+		endpoint = u.String()
 	}
 	if !releaseVersion.MatchString(version) {
 		version = "dev"
 	}
-	return &Reporter{url: u.String(), client: noRedirectClient(750 * time.Millisecond), start: time.Now(),
+	return &Reporter{url: endpoint, enabled: enabled && endpoint != "", tracePath: tracePath, client: noRedirectClient(750 * time.Millisecond), start: time.Now(),
 		run: Run{Schema: 1, Version: version, OS: runtime.GOOS, Arch: runtime.GOARCH}}
 }
 
@@ -71,7 +105,7 @@ func (r *Reporter) Context(ctx context.Context) context.Context {
 	if r == nil {
 		return ctx
 	}
-	return port.WithDiagnostics(ctx, r.observe)
+	return port.WithChoices(port.WithDiagnostics(ctx, r.observe), r.observeChoices)
 }
 
 func (r *Reporter) observe(name string, elapsed time.Duration, total, failed int) {
@@ -80,7 +114,29 @@ func (r *Reporter) observe(name string, elapsed time.Duration, total, failed int
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if strings.HasPrefix(name, "tui_") && name != "tui_done" {
+	if r.tracePath != "" && len(r.trace) < 2048 {
+		end := time.Since(r.start)
+		if traceLane(name) == 2 {
+			elapsed = 0
+		}
+		r.trace = append(r.trace, traceEvent{Name: name, Category: "downloader", Kind: "X",
+			Start: max(0, (end - elapsed).Microseconds()), Duration: max(1, elapsed.Microseconds()), PID: 1, TID: traceLane(name),
+			Args: map[string]int{"total": clamp(total), "failed": clamp(failed)}})
+	}
+	if !r.enabled {
+		return
+	}
+	if strings.HasSuffix(name, "_error") || name == "tui_preview" {
+		for i := range r.run.Phases {
+			if r.run.Phases[i].Name == name {
+				p := &r.run.Phases[i]
+				p.Total = clamp(p.Total + total)
+				p.Failed = clamp(p.Failed + failed)
+				return
+			}
+		}
+	}
+	if strings.HasPrefix(name, "tui_") && name != "tui_done" && name != "tui_preview" {
 		for _, p := range r.run.Phases {
 			if p.Name == name {
 				return
@@ -113,8 +169,22 @@ func (r *Reporter) Finish(action string, code int, cancelled bool) {
 	default:
 		r.run.Result = "failed"
 	}
-	data, err := json.Marshal(r.run)
+	var data []byte
+	var err error
+	if r.enabled {
+		data, err = json.Marshal(r.run)
+	}
+	trace, tracePath := append([]traceEvent(nil), r.trace...), r.tracePath
 	r.mu.Unlock()
+	if tracePath != "" {
+		trace = append(trace, traceEvent{Name: action, Category: "run", Kind: "X", Duration: max(1, time.Since(r.start).Microseconds()), PID: 1, TID: 0, Args: map[string]int{"exit_code": code}})
+		if traceErr := writeTrace(tracePath, trace); traceErr != nil {
+			fmt.Fprintf(os.Stderr, "could not save local trace: %v\n", traceErr)
+		}
+	}
+	if data == nil {
+		return
+	}
 	if err != nil {
 		return
 	}
@@ -154,14 +224,19 @@ func validAction(s string) bool {
 }
 func validPhase(s string) bool {
 	switch s {
-	case "resolve_artifacts", "download_artifacts", "install_artifacts", "tui_os", "tui_select", "tui_version", "tui_confirm", "tui_download", "tui_done":
+	case "resolve_artifacts", "download_artifacts", "install_artifacts", "tui_welcome", "tui_os", "tui_select", "tui_version", "tui_confirm", "tui_download", "tui_done", "tui_preview", "tui_narrow_terminal",
+		"dependency_error", "release_lookup_error", "asset_pattern_error", "asset_missing_error",
+		"transfer_http_4xx_error", "transfer_http_5xx_error", "transfer_http_other_error",
+		"transfer_network_error", "transfer_timeout_error", "transfer_read_error", "transfer_disk_error",
+		"transfer_url_error", "extract_error", "patch_error", "install_fs_error", "install_plan_error",
+		"cleanup_error", "startup_error":
 		return true
 	}
 	return false
 }
 
 func (r Run) valid() bool {
-	if r.Schema != 1 || !validAction(r.Action) || !isTiming(r.Timing) || len(r.Phases) > maxPhases {
+	if !validChoices(r.Choices) || r.Schema != 1 || !validAction(r.Action) || !isTiming(r.Timing) || len(r.Phases) > maxPhases {
 		return false
 	}
 	if r.Version != "dev" && !releaseVersion.MatchString(r.Version) {

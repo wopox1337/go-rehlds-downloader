@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/app"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/cache"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/config"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/filesystem"
@@ -29,15 +30,19 @@ func main() {
 }
 
 func run() (code int) {
+	code = 1 // a panic must not be reported as a successful run
 	args := os.Args[1:]
 	reporter := telemetry.New(os.Getenv, cli.Version)
+	if len(args) == 0 {
+		reporter = telemetry.NewInteractive(os.Getenv, cli.Version)
+	}
 	ctx, cancel := signal.NotifyContext(reporter.Context(context.Background()), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	action := ""
 	defer func() { reporter.Finish(action, code, ctx.Err() != nil) }()
 	if len(args) == 0 {
 		action = "tui"
-		return runTUI(ctx, cancel)
+		return runTUI(ctx, cancel, reporter)
 	}
 
 	root := cli.NewRootCommand(func(cmd *cobra.Command, _ []string) int {
@@ -81,7 +86,7 @@ func run() (code int) {
 
 // runTUI starts the interactive interface. It is only reached when the binary
 // is launched without arguments.
-func runTUI(ctx context.Context, cancel context.CancelFunc) int {
+func runTUI(ctx context.Context, cancel context.CancelFunc, reporter *telemetry.Reporter) int {
 	if _, err := logging.Setup(resolveLogLevel(""), logging.DefaultPath()); err != nil {
 		fmt.Fprintf(os.Stderr, "failed to init logger: %v\n", err)
 		return 1
@@ -94,13 +99,14 @@ func runTUI(ctx context.Context, cancel context.CancelFunc) int {
 	})
 	if err != nil {
 		slog.Error("failed to initialize application", "error", err)
+		port.Observe(ctx, "startup_error", 0, 1, 1)
 		fmt.Fprintf(os.Stderr, "failed to initialize: %v\n", err)
 		return 1
 	}
 
 	setupGracefulShutdown(cancel, application.DefaultOutPath())
 
-	if err := tui.Run(ctx, application); err != nil {
+	if err := tui.Run(ctx, application, reporter); err != nil {
 		slog.Error("tui error", "error", err)
 		fmt.Fprintf(os.Stderr, "tui error: %v\n", err)
 		return 1
@@ -154,6 +160,7 @@ func wireApplication(ctx context.Context, cancel context.CancelFunc, cmd *cobra.
 	catalogs, _ := cmd.Flags().GetStringArray("catalog")
 
 	if _, err := logging.Setup(resolveLogLevel(logLevel), logging.DefaultPath()); err != nil {
+		port.Observe(ctx, "startup_error", 0, 1, 1)
 		return nil, fmt.Errorf("init logger: %w", err)
 	}
 	slog.Info("downloader started", "mode", "cli")
@@ -165,6 +172,7 @@ func wireApplication(ctx context.Context, cancel context.CancelFunc, cmd *cobra.
 		Catalogs:             catalogs,
 	})
 	if err != nil {
+		port.Observe(ctx, "startup_error", 0, 1, 1)
 		return nil, err
 	}
 	setupGracefulShutdown(cancel, application.DefaultOutPath())

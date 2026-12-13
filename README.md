@@ -848,7 +848,7 @@ user cache dir; the file is truncated on each run.
 
 ## Optional analytics
 
-CLI and TUI analytics are off by default. See [the data contract and relay setup](TELEMETRY.md) for what opt-in shares with GA4 and Yandex Metrica.
+On the first TUI screen, press `t` to share diagnostics for that run or Enter to continue without changing your choice. Remote analytics is off by default. For local troubleshooting, set `REHLDS_TRACE_FILE=slow-run.json` and open the resulting file in Perfetto. See [the data contract and relay setup](TELEMETRY.md).
 
 ## Development
 

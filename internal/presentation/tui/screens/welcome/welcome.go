@@ -12,8 +12,10 @@ import (
 // Model is the welcome screen: a static intro that hands off to the component
 // selection screen on Enter.
 type Model struct {
-	help     help.Model
-	showHelp bool
+	help               help.Model
+	showHelp           bool
+	analyticsAvailable bool
+	analyticsEnabled   bool
 
 	viewport shared.Rect
 	content  shared.Rect
@@ -21,6 +23,11 @@ type Model struct {
 
 func New() Model {
 	return Model{help: help.New()}
+}
+
+func (m Model) WithAnalytics(available, enabled bool) Model {
+	m.analyticsAvailable, m.analyticsEnabled = available, enabled
+	return m
 }
 
 func (m Model) Init() tea.Cmd { return nil }
@@ -38,6 +45,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.help.Width = m.content.Width
 	case tea.KeyMsg:
 		switch {
+		case m.analyticsAvailable && msg.String() == "t":
+			return m, func() tea.Msg { return shared.AnalyticsToggleMsg{} }
 		case key.Matches(msg, shared.Keys.Quit):
 			return m, shared.Quit()
 		case key.Matches(msg, shared.Keys.Help):
@@ -52,6 +61,23 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) View() string {
 	var b strings.Builder
 
+	b.WriteString(shared.TitleStyle.Render("Early builds: optional diagnostics"))
+	b.WriteString("\n")
+	b.WriteString("Share screen visits, built-in choices and error categories")
+	b.WriteString("\n")
+	b.WriteString("to improve this tool. Sent to GA4 and Yandex Metrica.")
+	b.WriteString("\n")
+	b.WriteString("No file paths, tokens, or logs are sent.")
+	b.WriteString("\n")
+	switch {
+	case !m.analyticsAvailable:
+		b.WriteString("Diagnostics unavailable: no data will be sent.")
+	case m.analyticsEnabled:
+		b.WriteString("[t] Turn off diagnostics for this run (ON)")
+	default:
+		b.WriteString("[t] Turn on diagnostics for this run (OFF)")
+	}
+	b.WriteString("\n\n")
 	b.WriteString(shared.TitleStyle.Render("  What this tool does"))
 	b.WriteString("\n")
 	b.WriteString(shared.MutedStyle.Render("Download the latest ReHLDS ecosystem binaries from GitHub releases."))
@@ -59,14 +85,6 @@ func (m Model) View() string {
 	b.WriteString(shared.MutedStyle.Render("Choose components, confirm exact versions, then start the download."))
 	b.WriteString("\n")
 	b.WriteString("\n")
-	b.WriteString(shared.TitleStyle.Render("  How to use it"))
-	b.WriteString("\n")
-	b.WriteString(shared.MutedStyle.Render("- Use ↑/↓ or k/j to move."))
-	b.WriteString("\n")
-	b.WriteString(shared.MutedStyle.Render("- Press space to select a component."))
-	b.WriteString("\n")
-	b.WriteString(shared.MutedStyle.Render("- Press Enter to continue."))
-	b.WriteString("\n\n")
 	b.WriteString(shared.AccentBoxStyle.Render("Press Enter to get started or q to quit"))
 	b.WriteString("\n\n")
 	b.WriteString(m.helpView())

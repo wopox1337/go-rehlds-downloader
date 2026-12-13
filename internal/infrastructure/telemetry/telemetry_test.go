@@ -98,16 +98,29 @@ func TestOptInRunAndForwarding(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("no GA hit")
 	}
-	for _, want := range []string{"pageview:", "event:downloader_run", "event:downloader_phase", "event:downloader_phase"} {
+	want := map[string]int{"event:downloader_run": 1, "event:downloader_phase": 2}
+	select {
+	case got := <-ym:
+		if got != "pageview:" {
+			t.Fatalf("session must start first, got %q", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no Metrica pageview")
+	}
+	for i := 0; i < 3; i++ {
 		select {
 		case got := <-ym:
-			if got != want {
-				t.Errorf("Metrica: got %q; want %q", got, want)
-			}
+			want[got]--
 		case <-time.After(time.Second):
 			t.Fatal("no Metrica hit")
 		}
 	}
+	for name, left := range want {
+		if left != 0 {
+			t.Errorf("unexpected count for %s: %d", name, left)
+		}
+	}
+
 }
 
 func TestRelayRejectsAndBoundsInput(t *testing.T) {

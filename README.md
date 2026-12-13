@@ -1,9 +1,8 @@
 # Go ReHLDS Downloader
 
-[![Visitors](https://visitor-badge.laobi.icu/badge?page_id=wopox1337.golang-rehlds-downloader)](https://github.com/wopox1337/golang-rehlds-downloader)
-[![CI](https://img.shields.io/github/actions/workflow/status/wopox1337/golang-rehlds-downloader/ci.yml?label=CI&logo=github)](https://github.com/wopox1337/golang-rehlds-downloader/actions/workflows/ci.yml)
-[![Go version](https://img.shields.io/github/go-mod/go-version/wopox1337/golang-rehlds-downloader)](https://go.dev/)
-[![Release](https://img.shields.io/github/v/release/wopox1337/golang-rehlds-downloader)](https://github.com/wopox1337/golang-rehlds-downloader/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/wopox1337/golang-rehlds-downloader/ci.yml?label=CI&logo=github)](https://github.com/wopox1337/go-rehlds-downloader/actions/workflows/ci.yml)
+[![Go version](https://img.shields.io/github/go-mod/go-version/wopox1337/go-rehlds-downloader)](https://go.dev/)
+[![Release](https://img.shields.io/github/v/release/wopox1337/go-rehlds-downloader)](https://github.com/wopox1337/go-rehlds-downloader/releases)
 [![Made with Go](https://img.shields.io/badge/made%20with-Go-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 
 A terminal tool that downloads the latest **ReHLDS** ecosystem components for
@@ -847,6 +846,10 @@ user cache dir; the file is truncated on each run.
 - `warn` — warnings only (e.g. missing `GITHUB_TOKEN`)
 - `error` — errors only
 
+## Optional analytics
+
+CLI and TUI analytics are off by default. See [the data contract and relay setup](TELEMETRY.md) for what opt-in shares with GA4 and Yandex Metrica.
+
 ## Development
 
 ```sh
@@ -886,6 +889,8 @@ Cursor terminal: select 1–2 components with `SPACE`, press `ENTER` (confirm),
 `ENTER` again to start.
 
 ## Cross-compilation and releases
+
+See the [first release checklist](RELEASE-READINESS.md) before tagging a release.
 
 Static binaries with `CGO_ENABLED=0` (config: `.github/.goreleaser.yaml`).
 One command builds all release binaries into `dist/`:

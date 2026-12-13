@@ -69,7 +69,9 @@ Environment:
   GITHUB_TOKEN   optional GitHub API token (higher rate limits)
   LOG_LEVEL      log level: debug, info (default), warn, error
   CACHE_TTL      release cache freshness window (default: 1h)
-  RATE_LIMIT     download rate limit in bytes/s (default: unlimited)`,
+  RATE_LIMIT     download rate limit in bytes/s (default: unlimited)
+  REHLDS_TELEMETRY=1 opts in to aggregate usage metrics (off by default)
+  REHLDS_TELEMETRY_URL HTTPS collector endpoint; DO_NOT_TRACK=1 overrides opt-in`,
 		Example: `  go-rehlds-downloader --all
   go-rehlds-downloader --all --os linux
   go-rehlds-downloader --all --game cstrike --os linux

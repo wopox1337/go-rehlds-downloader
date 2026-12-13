@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
@@ -41,13 +42,30 @@ func NewHandler(getPlan *getplan.Handler, storage port.FileStorage, installer po
 // runs non-idempotent. Failures are tracked per archive so a partial run still
 // yields useful per-component status.
 func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
+	phaseStarted := time.Now()
 	plan, err := h.getPlan.Handle(ctx, getplan.Query{Components: cmd.Components, Requirements: cmd.Requirements, TargetOS: cmd.TargetOS, TargetGame: cmd.TargetGame})
 	if err != nil {
+		port.Observe(ctx, "resolve_artifacts", time.Since(phaseStarted), 1, 1)
 		slog.Warn("download plan build failed", "error", err)
 		return nil, err
 	}
 
 	results := planToResults(plan)
+	planned, unresolved := 0, 0
+	for _, r := range results {
+		if len(r.Archives) == 0 && r.Err != nil {
+			planned++
+			unresolved++
+		}
+		for _, archive := range r.Archives {
+			planned++
+			if archive.Err != nil {
+				unresolved++
+			}
+		}
+	}
+	port.Observe(ctx, "resolve_artifacts", time.Since(phaseStarted), planned, unresolved)
+	phaseStarted = time.Now()
 
 	// Phase 1: download every artifact concurrently. The errgroup cancels the
 	// derived context when Wait returns, so the install phase below must keep
@@ -76,6 +94,18 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 		return results, err
 	}
 
+	downloaded := 0
+	for _, r := range results {
+		for _, archive := range r.Archives {
+			if archive.Err == nil {
+				downloaded++
+			}
+		}
+	}
+	port.Observe(ctx, "download_artifacts", time.Since(phaseStarted), planned-unresolved, planned-unresolved-downloaded)
+	phaseStarted = time.Now()
+	installAttempted, installFailed := 0, 0
+
 	// Phase 2: install each downloaded archive serially, in the order the
 	// components were passed. Downloads only write to per-source archive
 	// files, but installs mutate the shared dist/ tree, so running this phase
@@ -86,14 +116,17 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 			if ar.Err != nil {
 				continue
 			}
+			installAttempted++
 			sourceID := entity.SourceKeyFor(results[i].Component.ID, ar.Source)
 			if err := h.postInstall(ctx, results[i].Component, ar, sourceID, cmd); err != nil {
+				installFailed++
 				ar.Err = err
 				results[i].Err = err
 				continue
 			}
 			if !cmd.PreserveArchives {
 				if err := os.Remove(ar.SavedPath); err != nil && !os.IsNotExist(err) {
+					installFailed++
 					slog.Error("failed to remove downloaded archive", "component", results[i].Component.ID, "source", sourceID, "path", ar.SavedPath, "error", err)
 					ar.Err = fmt.Errorf("delete downloaded archive %s: %w", ar.SavedPath, err)
 					results[i].Err = ar.Err
@@ -102,6 +135,7 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 		}
 	}
 
+	port.Observe(ctx, "install_artifacts", time.Since(phaseStarted), installAttempted, installFailed)
 	slog.Info("download run finished", "completed", len(results))
 	return results, nil
 }

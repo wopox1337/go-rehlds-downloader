@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/app"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/confirm"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/done"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/download"
@@ -184,6 +185,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			slog.Info("download run finished", "results", len(msg.Results))
 		}
+		failed := 0
+		for _, result := range msg.Results {
+			if result.Err != nil {
+				failed++
+			}
+		}
+		total := len(msg.Results)
+		if msg.Err != nil && failed == 0 {
+			total++
+			failed++
+		}
+		port.Observe(m.deps.ctx, "tui_done", msg.Duration, total, failed)
 		return m.switchTo(screenDone, done.New(msg.Results, msg.Err, msg.Components, msg.Duration)), nil
 
 	case shared.QuitMsg:
@@ -210,6 +223,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // it lays out its widgets immediately instead of waiting for the next
 // WindowSizeMsg.
 func (m model) switchTo(id screenID, s tea.Model) model {
+	if m.cur != id {
+		switch id {
+		case screenOS:
+			port.Observe(m.deps.ctx, "tui_os", 0, 0, 0)
+		case screenSelect:
+			port.Observe(m.deps.ctx, "tui_select", 0, 0, 0)
+		case screenVersion:
+			port.Observe(m.deps.ctx, "tui_version", 0, 0, 0)
+		case screenConfirm:
+			port.Observe(m.deps.ctx, "tui_confirm", 0, 0, 0)
+		case screenDownload:
+			port.Observe(m.deps.ctx, "tui_download", 0, 0, 0)
+		}
+	}
 	m.cur = id
 	m.screen = s
 	if m.layout.Body.Width > 0 && m.layout.Body.Height > 0 {

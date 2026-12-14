@@ -166,6 +166,23 @@ jobs:
           test -s release-smoke/README.md
           go test -count=1 -v ./internal/releasetest
 
+      - name: Install official GitHub AMX Mod X archives
+        if: matrix.target == 'linux_amd64'
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for target in linux win32; do
+            release-smoke/go-rehlds-downloader --refresh --component amxmodx --game cstrike --os "$target" --output "${RUNNER_TEMP}/amxx-$target"
+          done
+          linux="${RUNNER_TEMP}/amxx-linux/dist/cstrike/addons/amxmodx"
+          windows="${RUNNER_TEMP}/amxx-win32/dist/cstrike/addons/amxmodx"
+          test -s "$linux/dlls/amxmodx_mm_i386.so"
+          test -s "$linux/modules/cstrike_amxx_i386.so"
+          test -s "$windows/dlls/amxmodx_mm.dll"
+          test -s "$windows/modules/cstrike_amxx.dll"
+
   publish:
     name: Publish verified archives
     if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_version != '')

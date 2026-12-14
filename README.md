@@ -41,12 +41,12 @@ By default the tool knows about these 9 components (the list lives in
 | ReSemiclip      | rehlds/ReSemiclip   |
 | ReUnion         | rehlds/ReUnion      |
 | ReChecker       | rehlds/ReChecker    |
-| AMX Mod X       | amxmodx.org (direct downloads) |
+| AMX Mod X       | [AlliedModders/amxmodx](https://github.com/alliedmodders/amxmodx/releases) |
 
 GitHub components pick only the **binary** asset of a release via their
 `asset_pattern` glob (`*-bin-*.zip`-style), so debug builds (`.7z`) and
 signatures (`.asc`) never match; direct-download components fetch exactly the
-archive their URL points to (`.zip` or `.tar.gz`, e.g. AMX Mod X).
+archive their URL points to (`.zip` or `.tar.gz`). The built-in AMX Mod X source selects the latest complete 1.10 build from official GitHub releases. Its base and Counter-Strike archives always come from the same tag.
 
 Components may expose **multiple sources** (per OS and/or gamemod). AMX Mod X,
 for example, is a single component whose `sources:` list carries `base` and

@@ -17,7 +17,11 @@ import (
 	"time"
 )
 
-const scopeURL = "https://github.com/wopox1337/go-rehlds-downloader"
+const (
+	scopeURL       = "https://github.com/wopox1337/go-rehlds-downloader"
+	googleEndpoint = "https://www.google-analytics.com/mp/collect"
+	yandexEndpoint = "https://mc.yandex.ru/collect/"
+)
 
 var gaID = regexp.MustCompile(`^G-[A-Z0-9]+$`)
 var yandexID = regexp.MustCompile(`^[1-9][0-9]{0,15}$`)
@@ -45,13 +49,13 @@ func Relay(gaMeasurement, gaSecret, counter, yandexSecret string, metrics ...*Me
 		if !gaID.MatchString(gaMeasurement) || gaSecret == "" {
 			return nil, errors.New("invalid or incomplete GA4 configuration")
 		}
-		r.providers = append(r.providers, googleProvider(client, "https://www.google-analytics.com/mp/collect", gaMeasurement, gaSecret))
+		r.providers = append(r.providers, googleProvider(client, googleEndpoint, gaMeasurement, gaSecret))
 	}
 	if counter != "" || yandexSecret != "" {
 		if !yandexID.MatchString(counter) || yandexSecret == "" {
 			return nil, errors.New("invalid or incomplete Yandex Metrica configuration")
 		}
-		r.providers = append(r.providers, yandexProvider(client, "https://mc.yandex.ru/collect", counter, yandexSecret))
+		r.providers = append(r.providers, yandexProvider(client, yandexEndpoint, counter, yandexSecret))
 	}
 	if len(r.providers) == 0 && r.metrics == nil {
 		return nil, errors.New("configure at least one analytics provider")
@@ -91,34 +95,42 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	var raw [8]byte
-	if _, err := rand.Read(raw[:]); err != nil {
+	id, err := newRunID()
+	if err != nil {
 		r.metrics.request("internal_failure")
 		http.Error(w, "collector unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	// A new random numeric ID per batch, not a persistent installation ID.
-	id := strconv.FormatUint(binary.BigEndian.Uint64(raw[:])%8000000000000000000+1000000000000000000, 10)
 	// Do not abort upstream delivery when the best-effort CLI deadline expires.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(req.Context()), 8*time.Second)
 	defer cancel()
-	outcomes := make(chan bool, len(r.providers))
-	for _, p := range r.providers {
-		go func(p provider) { outcomes <- p(ctx, id, run) }(p)
-	}
-	ok := true
-	for range r.providers {
-		if !<-outcomes {
-			ok = false
-		}
-	}
-	if !ok {
+	if !sendToProviders(ctx, id, run, r.providers) {
 		r.metrics.request("vendor_failure")
 		http.Error(w, "delivery failed", http.StatusBadGateway)
 		return
 	}
 	r.metrics.request("forwarded")
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func newRunID() (string, error) {
+	var raw [8]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return strconv.FormatUint(binary.BigEndian.Uint64(raw[:])%8000000000000000000+1000000000000000000, 10), nil
+}
+
+func sendToProviders(ctx context.Context, id string, run Run, providers []provider) bool {
+	outcomes := make(chan bool, len(providers))
+	for _, deliver := range providers {
+		go func() { outcomes <- deliver(ctx, id, run) }()
+	}
+	ok := true
+	for range providers {
+		ok = <-outcomes && ok
+	}
+	return ok
 }
 
 func (r *relay) admit(now time.Time) bool {
@@ -178,7 +190,7 @@ func googleProvider(client *http.Client, endpoint, id, secret string) provider {
 		ok := true
 		for len(rows) > 0 {
 			n := min(25, len(rows))
-			data, err := json.Marshal(map[string]any{"client_id": session, "consent": map[string]string{"ad_user_data": "DENIED", "ad_personalization": "DENIED"}, "events": rows[:n]})
+			data, err := json.Marshal(map[string]any{"client_id": session + "." + strconv.FormatInt(sessionID, 10), "consent": map[string]string{"ad_user_data": "DENIED", "ad_personalization": "DENIED"}, "events": rows[:n]})
 			if err != nil || !post(ctx, client, endpoint+"?"+query.Encode(), "application/json", bytes.NewReader(data)) {
 				ok = false
 			}
@@ -190,46 +202,25 @@ func googleProvider(client *http.Client, endpoint, id, secret string) provider {
 
 func yandexProvider(client *http.Client, endpoint, id, secret string) provider {
 	return func(ctx context.Context, session string, run Run) bool {
-		// Start a synthetic Measurement Protocol session; this is not a view
-		// of the actual GitHub page or a web visitor.
+		query := url.Values{"tid": {id}, "ms": {secret}}
+		timestamp := strconv.FormatInt(time.Now().Unix(), 10)
 		newHit := func(kind string) url.Values {
-			return url.Values{
-				"tid": {id}, "ms": {secret}, "cid": {session}, "t": {kind}, "dl": {scopeURL},
-				"et": {strconv.FormatInt(time.Now().Unix(), 10)},
-			}
+			return url.Values{"cid": {session}, "t": {kind}, "dl": {scopeURL}, "et": {timestamp}}
 		}
 		view := newHit("pageview")
-		view.Set("dr", scopeURL)
 		view.Set("dt", "Downloader CLI telemetry")
-		if !post(ctx, client, endpoint, "application/x-www-form-urlencoded", strings.NewReader(view.Encode())) {
-			return false
+		lines := []string{view.Encode()}
+		for _, row := range events(run) {
+			hit := newHit("event")
+			hit.Set("ea", row.Name)
+			params, err := json.Marshal(row.Params)
+			if err != nil {
+				return false
+			}
+			hit.Set("params", string(params))
+			lines = append(lines, hit.Encode())
 		}
-		// Once the synthetic session exists, bounded workers prevent many
-		// category/choice hits from exhausting the shared delivery deadline.
-		rows := events(run)
-		results := make(chan bool, len(rows))
-		var workers sync.WaitGroup
-		for i := 0; i < min(4, len(rows)); i++ {
-			workers.Add(1)
-			go func(offset int) {
-				defer workers.Done()
-				for j := offset; j < len(rows); j += 4 {
-					row := rows[j]
-					hit := newHit("event")
-					hit.Set("ea", row.Name)
-					params, _ := json.Marshal(row.Params)
-					hit.Set("params", string(params))
-					results <- post(ctx, client, endpoint, "application/x-www-form-urlencoded", strings.NewReader(hit.Encode()))
-				}
-			}(i)
-		}
-		workers.Wait()
-		close(results)
-		ok := true
-		for delivered := range results {
-			ok = delivered && ok
-		}
-		return ok
+		return post(ctx, client, endpoint+"?"+query.Encode(), "application/x-www-form-urlencoded", strings.NewReader(strings.Join(lines, "\n")))
 	}
 }
 

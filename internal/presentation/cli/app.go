@@ -71,7 +71,7 @@ Environment:
   CACHE_TTL      release cache freshness window (default: 1h)
   RATE_LIMIT     download rate limit in bytes/s (default: unlimited)
   REHLDS_TELEMETRY=0 disables diagnostics; 1 enables them
-  Early official builds with a collector enable diagnostics by default
+  Official releases send diagnostics to GA4 and Yandex Metrica by default
   REHLDS_TELEMETRY_URL HTTPS collector endpoint; DO_NOT_TRACK=1 overrides opt-in`,
 		Example: `  go-rehlds-downloader --all
   go-rehlds-downloader --all --os linux

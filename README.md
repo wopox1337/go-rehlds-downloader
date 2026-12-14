@@ -863,7 +863,7 @@ user cache dir; the file is truncated on each run.
 
 ## Optional analytics
 
-Early official builds with a configured collector start with diagnostics selected. Press `t` on the first TUI screen to turn them off before continuing, or set `REHLDS_TELEMETRY=0` for either mode. Source builds do not send by default. For local troubleshooting, set `REHLDS_TRACE_FILE=slow-run.json` and open the resulting file in Perfetto. See [the data contract and relay setup](TELEMETRY.md).
+Official releases start with diagnostics selected and send metrics directly to GA4 and Yandex Metrica. Press `t` on the first TUI screen to turn them off before continuing, or set `REHLDS_TELEMETRY=0` for either mode. Source builds do not send by default. For local troubleshooting, set `REHLDS_TRACE_FILE=slow-run.json` and open the resulting file in Perfetto. See [the data contract and release setup](TELEMETRY.md).
 
 ## Development
 

@@ -1,0 +1,149 @@
+name: Verify v1.0.0 replacement
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/verify-v1-0-0.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package release candidate
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: c3b6bf4d7cdfd7590352dab00db9a230928a0d3a
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run unit and integration tests
+        run: go test -race -shuffle=on ./...
+
+      - name: Set the replacement version in this checkout only
+        run: |
+          git tag --force v1.0.0 HEAD
+          git tag --delete v1.0.1
+
+      - name: Package without publishing
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: v2.20.6
+          args: release --clean --skip=publish -f .github/.goreleaser.yaml
+
+      - name: Read and verify package metadata
+        id: version
+        env:
+          REQUESTED_TAG: v1.0.0
+        run: |
+          set -euo pipefail
+          version=$(jq -er '.version | select(type == "string" and length > 0)' dist/metadata.json)
+          if [[ "$GITHUB_REF_TYPE" == tag && "v$version" != "$GITHUB_REF_NAME" ]]; then
+            echo "Package version does not match the tag" >&2
+            exit 1
+          fi
+          if [[ -n "$REQUESTED_TAG" && "v$version" != "$REQUESTED_TAG" ]]; then
+            echo "Package version does not match the requested tag" >&2
+            exit 1
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+          cd dist
+          test "$(wc -l < checksums.txt)" -eq 5
+          sha256sum --strict -c checksums.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-candidate
+          if-no-files-found: error
+          path: |
+            dist/go-rehlds-downloader_v*.tar.gz
+            dist/go-rehlds-downloader_v*.zip
+            dist/checksums.txt
+
+  smoke:
+    name: Packaged smoke (${{ matrix.target }})
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: linux_amd64
+            extension: tar.gz
+            binary: go-rehlds-downloader
+          - runner: windows-latest
+            target: windows_amd64
+            extension: zip
+            binary: go-rehlds-downloader.exe
+          - runner: windows-latest
+            target: windows_386
+            extension: zip
+            binary: go-rehlds-downloader.exe
+          - runner: macos-15-intel
+            target: darwin_amd64
+            extension: tar.gz
+            binary: go-rehlds-downloader
+          - runner: macos-15
+            target: darwin_arm64
+            extension: tar.gz
+            binary: go-rehlds-downloader
+    runs-on: ${{ matrix.runner }}
+    env:
+      REHLDS_TEST_VERSION: ${{ needs.package.outputs.version }}
+      REHLDS_ARCHIVE: go-rehlds-downloader_v${{ needs.package.outputs.version }}_${{ matrix.target }}.${{ matrix.extension }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: c3b6bf4d7cdfd7590352dab00db9a230928a0d3a
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-candidate
+          path: release-candidate
+
+      - name: Verify the archive selected for this runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-candidate
+          awk -v file="$REHLDS_ARCHIVE" '$2 == file { print; count++ } END { if (count != 1) exit 1 }' checksums.txt > native.checksum
+          if command -v sha256sum >/dev/null; then
+            sha256sum -c native.checksum
+          else
+            shasum -a 256 -c native.checksum
+          fi
+
+      - name: Extract Windows package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Expand-Archive -LiteralPath "release-candidate/$env:REHLDS_ARCHIVE" -DestinationPath release-smoke
+
+      - name: Extract Unix package
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir release-smoke
+          tar -xzf "release-candidate/$REHLDS_ARCHIVE" -C release-smoke
+
+      - name: Exercise the packaged executable
+        shell: bash
+        env:
+          REHLDS_TEST_BINARY: ${{ github.workspace }}/release-smoke/${{ matrix.binary }}
+        run: |
+          test -s release-smoke/LICENSE
+          test -s release-smoke/README.md
+          go test -count=1 -v ./internal/releasetest

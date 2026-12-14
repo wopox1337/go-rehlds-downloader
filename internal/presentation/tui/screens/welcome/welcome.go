@@ -12,10 +12,8 @@ import (
 // Model is the welcome screen: a static intro that hands off to the component
 // selection screen on Enter.
 type Model struct {
-	help               help.Model
-	showHelp           bool
-	analyticsAvailable bool
-	analyticsEnabled   bool
+	help     help.Model
+	showHelp bool
 
 	viewport shared.Rect
 	content  shared.Rect
@@ -23,11 +21,6 @@ type Model struct {
 
 func New() Model {
 	return Model{help: help.New()}
-}
-
-func (m Model) WithAnalytics(available, enabled bool) Model {
-	m.analyticsAvailable, m.analyticsEnabled = available, enabled
-	return m
 }
 
 func (m Model) Init() tea.Cmd { return nil }
@@ -45,8 +38,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.help.Width = m.content.Width
 	case tea.KeyMsg:
 		switch {
-		case m.analyticsAvailable && msg.String() == "t":
-			return m, func() tea.Msg { return shared.AnalyticsToggleMsg{} }
 		case key.Matches(msg, shared.Keys.Quit):
 			return m, shared.Quit()
 		case key.Matches(msg, shared.Keys.Help):
@@ -61,23 +52,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) View() string {
 	var b strings.Builder
 
-	b.WriteString(shared.TitleStyle.Render("Early-build diagnostics"))
-	b.WriteString("\n")
-	b.WriteString("Screen visits, built-in choices and error categories help")
-	b.WriteString("\n")
-	b.WriteString("improve this tool. Sent to GA4 and Yandex Metrica.")
-	b.WriteString("\n")
-	b.WriteString("Reports exclude your paths, credentials and logs.")
-	b.WriteString("\n")
-	switch {
-	case !m.analyticsAvailable:
-		b.WriteString("Diagnostics unavailable: no data will be sent.")
-	case m.analyticsEnabled:
-		b.WriteString("[t] Turn off diagnostics before continuing (ON)")
-	default:
-		b.WriteString("[t] Turn on diagnostics for this run (OFF)")
-	}
-	b.WriteString("\n\n")
 	b.WriteString(shared.TitleStyle.Render("  What this tool does"))
 	b.WriteString("\n")
 	b.WriteString(shared.MutedStyle.Render("Download the latest ReHLDS ecosystem binaries from GitHub releases."))

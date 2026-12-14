@@ -92,7 +92,6 @@ components:
 		defer cancel()
 		cmd := exec.CommandContext(ctx, binary, args...)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "DO_NOT_TRACK=1", "REHLDS_TELEMETRY=0")
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}

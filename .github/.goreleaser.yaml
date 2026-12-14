@@ -9,12 +9,6 @@ builds:
     ldflags:
       - -s -w
       - -X github.com/wopox1337/golang-rehlds-downloader/internal/presentation/cli.Version={{ .Version }}
-      - '-X github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/telemetry.DefaultCollector={{ with index .Env "REHLDS_RELEASE_COLLECTOR_URL" }}{{ . }}{{ end }}'
-      - '-X github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/telemetry.ReleaseDefault={{ if ne (index .Env "REHLDS_RELEASE_TELEMETRY_DEFAULT") "0" }}1{{ else }}0{{ end }}'
-      - '-X github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/telemetry.ReleaseGA4MeasurementID={{ with index .Env "GA4_MEASUREMENT_ID" }}{{ . }}{{ end }}'
-      - '-X github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/telemetry.ReleaseGA4APISecret={{ with index .Env "GA4_API_SECRET" }}{{ . }}{{ end }}'
-      - '-X github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/telemetry.ReleaseMetricaCounterID={{ with index .Env "METRIKA_COUNTER_ID" }}{{ . }}{{ end }}'
-      - '-X github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/telemetry.ReleaseMetricaSecret={{ with index .Env "METRIKA_MEASUREMENT_SECRET" }}{{ . }}{{ end }}'
     goos:
       - linux
       - windows

@@ -32,24 +32,16 @@ func main() {
 func run() (code int) {
 	code = 1 // a panic must not be reported as a successful run
 	args := os.Args[1:]
-	reporter := telemetry.New(os.Getenv, cli.Version)
-	if len(args) == 0 {
-		reporter = telemetry.NewInteractive(os.Getenv, cli.Version)
-	}
+	reporter := telemetry.New(os.Getenv)
 	ctx, cancel := signal.NotifyContext(reporter.Context(context.Background()), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	action := ""
 	defer func() { reporter.Finish(action, code, ctx.Err() != nil) }()
 	if len(args) == 0 {
 		action = "tui"
-		return runTUI(ctx, reporter)
+		return runTUI(ctx)
 	}
 
-	notifyDefault := func(cmd *cobra.Command) {
-		if reporter.ReleaseDefaultEnabled() {
-			fmt.Fprintln(cmd.ErrOrStderr(), "Diagnostics are on for this early release (GA4 and Yandex Metrica). Set REHLDS_TELEMETRY=0 to turn them off.")
-		}
-	}
 	root := cli.NewRootCommand(func(cmd *cobra.Command, _ []string) int {
 		action = "download"
 		if list, _ := cmd.Flags().GetBool("list"); list {
@@ -58,7 +50,6 @@ func run() (code int) {
 		if export, _ := cmd.Flags().GetBool("export-components"); export {
 			action = "export_catalog"
 		}
-		notifyDefault(cmd)
 		return runCLI(ctx, cmd)
 	},
 		cli.WithManifests(config.NewManifestLoader()),
@@ -79,9 +70,6 @@ func run() (code int) {
 		case "go-rehlds-downloader manifest validate":
 			action = "manifest_validate"
 		}
-		if action != "" {
-			notifyDefault(cmd)
-		}
 	}
 	if err := root.Execute(); err != nil {
 		var exitErr *cli.ExitError
@@ -95,7 +83,7 @@ func run() (code int) {
 
 // runTUI starts the interactive interface. It is only reached when the binary
 // is launched without arguments.
-func runTUI(ctx context.Context, reporter *telemetry.Reporter) int {
+func runTUI(ctx context.Context) int {
 	if _, err := logging.Setup(resolveLogLevel(""), logging.DefaultPath()); err != nil {
 		fmt.Fprintf(os.Stderr, "failed to init logger: %v\n", err)
 		return 1
@@ -113,7 +101,7 @@ func runTUI(ctx context.Context, reporter *telemetry.Reporter) int {
 		return 1
 	}
 
-	if err := tui.Run(ctx, application, reporter); err != nil {
+	if err := tui.Run(ctx, application); err != nil {
 		slog.Error("tui error", "error", err)
 		fmt.Fprintf(os.Stderr, "tui error: %v\n", err)
 		return 1

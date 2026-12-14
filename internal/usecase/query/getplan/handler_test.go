@@ -432,3 +432,35 @@ func TestHandleCarriesExpectedAssetDigest(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildSeriesSharesOneReleaseAcrossAllMatchingSources(t *testing.T) {
+	const remote = "https://github.com/alliedmodders/amxmodx"
+	component := entity.Component{ID: "amxmodx", Name: "AMX Mod X"}
+	repo := &fakeRepo{release: entity.Release{TagName: "1.10.0.5491"}}
+	for _, target := range []entity.OS{entity.OSLinux, entity.OSWin32} {
+		for _, variant := range []string{"base", "cstrike"} {
+			name := string(target) + "-" + variant
+			component.Sources = append(component.Sources, entity.ComponentSource{URL: remote, Kind: "github", OS: target, Variant: variant, BuildSeries: "1.10.0", AssetPattern: name})
+			repo.release.Assets = append(repo.release.Assets, entity.Asset{Name: name, Size: 1, BrowserDownloadURL: remote + "/" + name})
+		}
+	}
+	for _, tc := range []struct {
+		target entity.OS
+		count  int
+	}{{entity.OSLinux, 2}, {entity.OSWin32, 2}, {"", 4}} {
+		repo.recorded = nil
+		plan, err := newHandler(repo).Handle(context.Background(), Query{Components: []entity.Component{component}, TargetOS: tc.target})
+		if err != nil || len(plan.Components) != 1 {
+			t.Fatalf("plan=%+v error=%v", plan, err)
+		}
+		p := plan.Components[0]
+		if len(repo.recorded) != 1 || len(p.Artifacts) != tc.count || len(p.Failures) != 0 {
+			t.Fatalf("target %q: calls=%d artifacts=%d errors=%+v", tc.target, len(repo.recorded), len(p.Artifacts), p.Failures)
+		}
+		for _, a := range p.Artifacts {
+			if a.Version != repo.release.TagName {
+				t.Fatal("multiple release tags in one plan")
+			}
+		}
+	}
+}

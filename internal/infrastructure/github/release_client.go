@@ -41,6 +41,7 @@ func NewClient(token string) *Client {
 
 type releaseResponse struct {
 	TagName string          `json:"tag_name"`
+	Draft   bool            `json:"draft"`
 	Assets  []assetResponse `json:"assets"`
 }
 
@@ -59,6 +60,9 @@ func (c *Client) GetLatestRelease(ctx context.Context, component entity.Componen
 	repo, ok := RepoFromURL(source.URL)
 	if !ok {
 		return entity.Release{}, fmt.Errorf("source %s is not a GitHub repository URL", source.URL)
+	}
+	if source.BuildSeries != "" {
+		return c.getBuildSeriesRelease(ctx, repo, component, source)
 	}
 	url := fmt.Sprintf("%s/repos/%s/releases/latest", c.baseURL, repo)
 	slog.Debug("fetching latest release", "component", component.ID, "repo", repo)

@@ -152,6 +152,15 @@ func (c *ReleaseCache) GetReleaseByTag(ctx context.Context, component entity.Com
 // cacheKey derives a stable cache key for a component+source pair so
 // multi-source components (e.g. linux vs win32 builds) do not collide.
 func cacheKey(component entity.Component, source entity.ComponentSource) string {
+	if source.BuildSeries != "" {
+		key := component.QualifiedID() + "|" + source.URL + "|build-series|" + source.BuildSeries
+		for _, other := range component.Sources {
+			if other.URL == source.URL && other.BuildSeries == source.BuildSeries {
+				key += "|" + other.AssetPattern
+			}
+		}
+		return key
+	}
 	if source.URL != "" {
 		return component.ID + "|" + source.URL
 	}

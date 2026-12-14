@@ -130,8 +130,9 @@ func (h *Handler) buildPlan(ctx context.Context, q Query, items []planComponent)
 				return nil
 			}
 
+			lookup := h.runReleaseLookup()
 			for _, src := range sources {
-				artifact, err := h.resolveArtifact(gctx, cp.Component, src, q.TargetOS, items[idx].version)
+				artifact, err := h.resolveArtifact(gctx, cp.Component, src, q.TargetOS, items[idx].version, lookup)
 				if err != nil {
 					slog.Error("artifact resolution failed", "component", cp.Component.ID, "source", entity.SourceKeyFor(cp.Component.ID, src), "error", err)
 					cp.Failures = append(cp.Failures, entity.SourceFailure{Source: src, Err: err})
@@ -153,14 +154,14 @@ func (h *Handler) buildPlan(ctx context.Context, q Query, items []planComponent)
 // resolveArtifact resolves the release of one source and selects the concrete
 // asset to download, returning it as an Artifact. When version is non-empty,
 // the specific release tagged with that version is fetched instead of the latest.
-func (h *Handler) resolveArtifact(ctx context.Context, component entity.Component, src entity.ComponentSource, targetOS entity.OS, version string) (result entity.Artifact, resultErr error) {
+func (h *Handler) resolveArtifact(ctx context.Context, component entity.Component, src entity.ComponentSource, targetOS entity.OS, version string, lookup releaseLookup) (result entity.Artifact, resultErr error) {
 	ctx, endSpan := port.BeginSpan(ctx, "op_release_source", true)
 	defer func() { endSpan(resultErr) }()
 	sourceID := entity.SourceKeyFor(component.ID, src)
 	slog.Info("resolving release for component source", "component", component.ID, "source", sourceID, "version", version)
 
 	started := time.Now()
-	release, err := h.getRelease.Handle(ctx, getrelease.Query{Component: component, Source: src, Version: version})
+	release, err := lookup(ctx, getrelease.Query{Component: component, Source: src, Version: version})
 	if err != nil {
 		port.Observe(ctx, "release_lookup_error", time.Since(started), 1, 1)
 		return entity.Artifact{}, fmt.Errorf("resolve release: %w", err)
@@ -202,6 +203,31 @@ func (h *Handler) resolveArtifact(ctx context.Context, component entity.Componen
 		Version: release.TagName,
 		OS:      artifactOS,
 	}, nil
+}
+
+type releaseLookup func(context.Context, getrelease.Query) (entity.Release, error)
+
+// runReleaseLookup keeps sources from the same GitHub build series on one
+// release, even if a new build is published or the cache expires mid-plan.
+func (h *Handler) runReleaseLookup() releaseLookup {
+	type key struct{ url, series, version string }
+	type outcome struct {
+		release entity.Release
+		err     error
+	}
+	snapshots := make(map[key]outcome)
+	return func(ctx context.Context, q getrelease.Query) (entity.Release, error) {
+		if q.Source.BuildSeries == "" {
+			return h.getRelease.Handle(ctx, q)
+		}
+		k := key{q.Source.URL, q.Source.BuildSeries, q.Version}
+		if result, ok := snapshots[k]; ok {
+			return result.release, result.err
+		}
+		release, err := h.getRelease.Handle(ctx, q)
+		snapshots[k] = outcome{release, err}
+		return release, err
+	}
 }
 
 // displayOS renders a target OS for logs and errors; an empty value (the

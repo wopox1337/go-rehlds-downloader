@@ -63,6 +63,7 @@ type sourceEntry struct {
 	OS           string `json:"os,omitempty" yaml:"os,omitempty"`
 	Variant      string `json:"variant,omitempty" yaml:"variant,omitempty"`
 	AssetPattern string `json:"asset_pattern,omitempty" yaml:"asset_pattern,omitempty"`
+	BuildSeries  string `json:"build_series,omitempty" yaml:"build_series,omitempty"`
 	SHA256       string `json:"sha256,omitempty" yaml:"sha256,omitempty"`
 }
 
@@ -311,6 +312,9 @@ func parseCatalog(contents []byte, source string, kind entity.CatalogSourceKind)
 		if len(entry.Sources) > 0 {
 			sources := make([]entity.ComponentSource, 0, len(entry.Sources))
 			for _, s := range entry.Sources {
+				if s.BuildSeries != "" && (s.Kind != "github" || strings.Count(s.AssetPattern, "*") != 1) {
+					return entity.Catalog{}, fmt.Errorf("%w: component %q: build_series requires a GitHub source and one build wildcard in asset_pattern", entity.ErrInvalidCatalog, entry.ID)
+				}
 				if s.SHA256 != "" {
 					decoded, err := hex.DecodeString(s.SHA256)
 					if s.Kind != "http" || err != nil || len(decoded) != sha256.Size {
@@ -323,6 +327,7 @@ func parseCatalog(contents []byte, source string, kind entity.CatalogSourceKind)
 					OS:           entity.OS(s.OS),
 					Variant:      s.Variant,
 					AssetPattern: s.AssetPattern,
+					BuildSeries:  s.BuildSeries,
 					SHA256:       s.SHA256,
 				})
 			}

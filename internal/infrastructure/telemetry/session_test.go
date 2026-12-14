@@ -3,8 +3,6 @@ package telemetry
 import (
 	"context"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,91 +11,53 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 )
 
-func TestInteractiveChoiceRevocationAndLocalTrace(t *testing.T) {
-	batches := make(chan Run, 3)
-	h := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var run Run
-		if err := json.NewDecoder(r.Body).Decode(&run); err != nil {
-			t.Error(err)
-		}
-		batches <- run
-		w.WriteHeader(204)
-	}))
-	defer h.Close()
-	path := filepath.Join(t.TempDir(), "trace.json")
-	env := map[string]string{"REHLDS_TELEMETRY_URL": h.URL, "REHLDS_TRACE_FILE": path}
-	get := func(k string) string { return env[k] }
-	r := NewInteractive(get, "1.0.0-beta.1")
-	r.client = h.Client()
-	ctx := r.Context(context.Background())
-	if !r.Available() || r.Enabled() {
-		t.Fatal("consent must be off by default")
+func TestLocalTraceOptIn(t *testing.T) {
+	t.Setenv("REHLDS_TRACE_FILE", "")
+	t.Setenv("REHLDS_TELEMETRY", "1")
+	t.Setenv("REHLDS_TELEMETRY_URL", "https://example.invalid")
+	ctx := context.Background()
+	r := New(os.Getenv)
+	if r != nil || r.Context(ctx) != ctx {
+		t.Fatal("reporter must stay off without a local trace path")
 	}
-	port.Observe(ctx, "tui_confirm", 0, 1, 1)
-	r.SetEnabled(true)
-	port.Observe(ctx, "tui_os", 0, 0, 0)
-	r.SetEnabled(false)
-	r.Finish("tui", 0, false)
-	if len(batches) != 0 {
-		t.Fatal("sent despite revocation")
-	}
-	b, _ := os.ReadFile(path)
-	var file struct {
-		Events []traceEvent `json:"traceEvents"`
-	}
-	if err := json.Unmarshal(b, &file); err != nil || len(file.Events) != 3 {
-		t.Fatalf("trace: %s (%v)", b, err)
-	}
-	r.SetEnabled(true)
-	port.Observe(ctx, "extract_error", time.Millisecond, 1, 1)
-	port.Observe(ctx, "extract_error", time.Millisecond, 1, 1)
-	port.ObserveChoices(ctx, []port.Choice{{ID: "rehlds", State: "selected"}, {ID: "amxmodx", State: "not_selected"}, {ID: "private:custom", State: "selected"}, {ID: "rehlds", State: "not_selected"}})
-	r.Finish("tui", 0, false)
-	select {
-	case got := <-batches:
-		if !got.valid() || len(got.Choices) != 2 || len(got.Phases) != 1 || got.Phases[0].Failed != 2 {
-			t.Fatalf("%+v", got)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("batch not delivered")
-	}
-	after, _ := os.ReadFile(path)
-	if string(after) != string(b) {
-		t.Fatal("overwrote an existing local trace")
-	}
-	env["DO_NOT_TRACK"] = "1"
-	if disabled := NewInteractive(get, "dev"); disabled.Available() || disabled.Enabled() {
-		t.Fatal("DNT override ignored")
-	}
+	r.Finish("download", 0, false)
 }
 
-func TestGA4ChunksChoicesAndRejectsUnknownIDs(t *testing.T) {
-	run := Run{Schema: 1, Action: "tui", Result: "ok", Version: "dev", OS: "linux", Arch: "amd64", Timing: "lt_100ms", Choices: []Choice{{"reapi", "offered"}}}
-	for i := 0; i < maxPhases; i++ {
-		run.Phases = append(run.Phases, Phase{"tui_os", "lt_100ms", 0, 0})
+func TestLocalTraceContainsOnlyKnownStages(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "trace.json")
+	t.Setenv("REHLDS_TRACE_FILE", path)
+	r := New(os.Getenv)
+	ctx := r.Context(context.Background())
+	ctx, finish := port.BeginSpan(ctx, "op_transfer", true)
+	_, finishChild := port.BeginSpan(ctx, "op_transfer_body", false)
+	finishChild(nil)
+	finish(nil)
+	port.Observe(ctx, "resolve_artifacts", time.Millisecond, 1, 0)
+	port.Observe(ctx, "private/data", time.Millisecond, 1, 0)
+	r.Finish("download", 3, true)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	got := make(chan int, 4)
-	h := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var p struct{ Events []event }
-		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
-			t.Error(err)
+	var trace struct {
+		Events []traceEvent `json:"traceEvents"`
+	}
+	if err := json.Unmarshal(data, &trace); err != nil {
+		t.Fatal(err)
+	}
+	if len(trace.Events) != 4 {
+		t.Fatalf("got %d events, want 4", len(trace.Events))
+	}
+	for i, name := range []string{"op_transfer_body", "op_transfer", "resolve_artifacts", "download"} {
+		if trace.Events[i].Name != name {
+			t.Fatalf("event %d = %q, want %q", i, trace.Events[i].Name, name)
 		}
-		got <- len(p.Events)
-		w.WriteHeader(204)
-	}))
-	defer h.Close()
-	if !googleProvider(h.Client(), h.URL, "G-TEST", "secret")(context.Background(), "123", run) {
-		t.Fatal("relay failed")
 	}
-	if len(got) != 2 || <-got != 25 || <-got != 7 {
-		t.Fatal("GA4 batches not limited to 25")
+	if trace.Events[0].TID != trace.Events[1].TID || trace.Events[3].Args["exit_code"] != 3 ||
+		trace.Events[3].Args["cancelled"] != 1 {
+		t.Fatalf("unexpected trace: %+v", trace)
 	}
-	run.Choices = []Choice{{"custom:private", "selected"}}
-	if run.valid() {
-		t.Fatal("accepted private component ID")
-	}
-	run.Choices = []Choice{{"reapi", "selected"}, {"reapi", "offered"}}
-	if run.valid() {
-		t.Fatal("accepted duplicate component ID")
+	if err := writeTrace(path, nil); !os.IsExist(err) {
+		t.Fatalf("existing file was not protected: %v", err)
 	}
 }

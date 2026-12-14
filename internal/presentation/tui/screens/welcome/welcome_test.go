@@ -62,24 +62,3 @@ func TestViewportSetsHelpWidth(t *testing.T) {
 		t.Errorf("viewport.Width = %d, want 100", updated.viewport.Width)
 	}
 }
-
-func TestDiagnosticsIsOptionalAtWelcome(t *testing.T) {
-	key := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("t")}
-	disabled := New()
-	if _, cmd := disabled.Update(key); cmd != nil {
-		t.Fatal("unconfigured welcome emitted toggle")
-	}
-	available := disabled.WithAnalytics(true, false)
-	if !strings.Contains(available.View(), "Early-build diagnostics") ||
-		!strings.Contains(available.View(), "for this run (OFF)") {
-		t.Fatal(available.View())
-	}
-	if _, cmd := available.Update(key); cmd == nil {
-		t.Fatal("toggle missing")
-	} else if _, ok := cmd().(shared.AnalyticsToggleMsg); !ok {
-		t.Fatal("wrong message")
-	}
-	if !strings.Contains(available.WithAnalytics(true, true).View(), "Turn off diagnostics") {
-		t.Fatal("not reversible")
-	}
-}

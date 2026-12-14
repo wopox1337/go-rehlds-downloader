@@ -70,9 +70,7 @@ Environment:
   LOG_LEVEL      log level: debug, info (default), warn, error
   CACHE_TTL      release cache freshness window (default: 1h)
   RATE_LIMIT     download rate limit in bytes/s (default: unlimited)
-  REHLDS_TELEMETRY=0 disables diagnostics; 1 enables them
-  Official releases send diagnostics to GA4 and Yandex Metrica by default
-  REHLDS_TELEMETRY_URL HTTPS collector endpoint; DO_NOT_TRACK=1 overrides opt-in`,
+  REHLDS_TRACE_FILE  optional local Perfetto JSON trace path`,
 		Example: `  go-rehlds-downloader --all
   go-rehlds-downloader --all --os linux
   go-rehlds-downloader --all --game cstrike --os linux

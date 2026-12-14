@@ -54,33 +54,12 @@ jobs:
           fi
           git tag "$REQUESTED_TAG" "$GITHUB_SHA"
 
-      - name: Require both analytics destinations before building a release
-        if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.release_version != '')
-        env:
-          GA4_MEASUREMENT_ID: ${{ vars.GA4_MEASUREMENT_ID }}
-          GA4_API_SECRET: ${{ secrets.GA4_API_SECRET }}
-          METRIKA_MEASUREMENT_SECRET: ${{ secrets.METRIKA_MEASUREMENT_SECRET }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "$GA4_MEASUREMENT_ID" =~ ^G-[A-Z0-9]+$ ]] || { echo "::error::Set Actions variable GA4_MEASUREMENT_ID to the downloader's GA4 stream ID"; exit 1; }
-          for name in GA4_API_SECRET METRIKA_MEASUREMENT_SECRET; do
-            [[ "${!name}" =~ ^[[:alnum:]_.~-]+$ ]] || { echo "::error::Set Actions secret $name to a valid Measurement Protocol write token"; exit 1; }
-          done
-
       - name: Package without publishing
         uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
           version: v2.20.6
           args: release --clean --skip=publish -f .github/.goreleaser.yaml ${{ github.ref_type != 'tag' && inputs.release_version == '' && '--snapshot' || '' }}
-        env:
-          REHLDS_RELEASE_COLLECTOR_URL: ${{ vars.REHLDS_RELEASE_COLLECTOR_URL }}
-          REHLDS_RELEASE_TELEMETRY_DEFAULT: ${{ vars.REHLDS_RELEASE_TELEMETRY_DEFAULT }}
-          GA4_MEASUREMENT_ID: ${{ (github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.release_version != '')) && vars.GA4_MEASUREMENT_ID || '' }}
-          GA4_API_SECRET: ${{ (github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.release_version != '')) && secrets.GA4_API_SECRET || '' }}
-          METRIKA_COUNTER_ID: ${{ (github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.release_version != '')) && '115061478' || '' }}
-          METRIKA_MEASUREMENT_SECRET: ${{ (github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.release_version != '')) && secrets.METRIKA_MEASUREMENT_SECRET || '' }}
 
       - name: Read and verify package metadata
         id: version

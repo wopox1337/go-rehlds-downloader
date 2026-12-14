@@ -44,17 +44,9 @@ const (
 
 // deps groups the dependencies the router needs to build screens. The router
 // is the composition point: screens receive only the pieces they need.
-type analyticsControl interface {
-	Available() bool
-	PendingDefault() bool
-	Enabled() bool
-	SetEnabled(bool)
-}
-
 type deps struct {
 	ctx         context.Context
 	application *app.Application
-	analytics   analyticsControl
 }
 
 // model is the root TEA model: it owns the shared chrome and routes messages
@@ -84,10 +76,9 @@ type model struct {
 
 // Run starts the interactive TUI in the alternate screen buffer with mouse
 // support and spring-animated progress.
-func Run(ctx context.Context, application *app.Application, analytics analyticsControl) error {
+func Run(ctx context.Context, application *app.Application) error {
 	m := newModel(ctx, application)
-	m.deps.analytics = analytics
-	m.screen = m.welcome()
+	m.screen = welcome.New()
 	port.Observe(ctx, "tui_welcome", 0, 0, 0)
 	p := tea.NewProgram(m,
 		tea.WithContext(ctx),
@@ -136,25 +127,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.screen = nm
 		return m, cmd
 
-	case shared.AnalyticsToggleMsg:
-		if m.cur == screenWelcome && m.deps.analytics != nil && m.deps.analytics.Available() {
-			a := m.deps.analytics
-			a.SetEnabled(!a.Enabled() && !a.PendingDefault())
-			port.Observe(m.deps.ctx, "tui_welcome", 0, 0, 0)
-			return m.switchTo(screenWelcome, m.welcome()), nil
-		}
-		return m, nil
-
 	case shared.ContinueMsg:
-		if m.cur == screenWelcome && m.deps.analytics != nil && m.deps.analytics.PendingDefault() {
-			m.deps.analytics.SetEnabled(true)
-			port.Observe(m.deps.ctx, "tui_welcome", 0, 0, 0)
-		}
 		return m.switchTo(screenOS, ostarget.New()), nil
 
 	case shared.OSConfirmedMsg:
 		m.targetOS = msg.TargetOS
-		m.observeChoices(m.components, nil)
 		slog.Info("target OS set", "os", string(m.targetOS))
 		return m.switchTo(screenSelect, selection.New(m.components, m.selected, m.versionRequirements)), nil
 
@@ -175,10 +152,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case shared.BackToWelcomeMsg:
 		m.targetOS = ""
 		slog.Debug("going back to welcome")
-		return m.switchTo(screenWelcome, m.welcome()), nil
+		return m.switchTo(screenWelcome, welcome.New()), nil
 
 	case shared.SelectionConfirmedMsg:
-		m.observeChoices(msg.Components, msg.Selected)
 		m.versionRequirements = msg.VersionRequirements
 		c := confirm.New(m.deps.ctx, m.deps.application.GetRelease, msg.Components, msg.Selected, m.targetOS, m.versionRequirements)
 		return m.switchTo(screenConfirm, c), c.Init()
@@ -400,24 +376,4 @@ func (m model) tabsView() string {
 func clampTerminalSize(width, height int) (int, int, bool) {
 	tooSmall := width < minTerminalWidth || height < minTerminalHeight
 	return width, height, tooSmall
-}
-
-func (m model) welcome() welcome.Model {
-	a := m.deps.analytics
-	return welcome.New().WithAnalytics(a != nil && a.Available(), a != nil && (a.Enabled() || a.PendingDefault()))
-}
-
-func (m model) observeChoices(components []entity.Component, selected map[int]bool) {
-	choices := make([]port.Choice, 0, len(components))
-	for i, c := range components {
-		state := "offered"
-		if selected != nil {
-			state = "not_selected"
-			if selected[i] {
-				state = "selected"
-			}
-		}
-		choices = append(choices, port.Choice{ID: c.ID, State: state})
-	}
-	port.ObserveChoices(m.deps.ctx, choices)
 }

@@ -41,8 +41,8 @@ content or startup.
 Related work: [release tracker #36](https://github.com/wopox1337/go-rehlds-downloader/issues/36),
 [landing page draft #170](https://github.com/wopox1337/go-rehlds-downloader/issues/170), and
 [local reliability diagnostics #95](https://github.com/wopox1337/go-rehlds-downloader/issues/95).
-Smoke-test the optional analytics relay only if deploying it; it need not block a
-release with telemetry disabled. Package-manager distribution can follow after
+Check that explicitly requested Perfetto traces still work locally.
+Package-manager distribution can follow after
 the first verified binary archives.
 
 ## Release candidate validation

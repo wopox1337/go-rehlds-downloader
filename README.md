@@ -861,9 +861,9 @@ user cache dir; the file is truncated on each run.
 - `warn` — warnings only (e.g. missing `GITHUB_TOKEN`)
 - `error` — errors only
 
-## Optional analytics
+## Local diagnostics
 
-Official releases start with diagnostics selected and send metrics directly to GA4 and Yandex Metrica. Press `t` on the first TUI screen to turn them off before continuing, or set `REHLDS_TELEMETRY=0` for either mode. Source builds do not send by default. For local troubleshooting, set `REHLDS_TRACE_FILE=slow-run.json` and open the resulting file in Perfetto. See [the data contract and release setup](TELEMETRY.md).
+The downloader does not send usage analytics. For troubleshooting, set `REHLDS_TRACE_FILE=slow-run.json` and open the resulting local trace in Perfetto. See [local diagnostics](TELEMETRY.md).
 
 ## Development
 

@@ -44,6 +44,7 @@ type Run struct {
 
 type Reporter struct {
 	url            string
+	direct         bool
 	client         *http.Client
 	start          time.Time
 	run            Run
@@ -56,7 +57,7 @@ type Reporter struct {
 }
 
 // New honors the packaged release default and explicit environment overrides.
-// A local trace is independent. The downloader never has vendor credentials.
+// A local trace is independent of remote diagnostics.
 func New(getenv func(string) string, version string) *Reporter {
 	return newReporter(getenv, version, false)
 }
@@ -72,7 +73,7 @@ func NewInteractive(getenv func(string) string, version string) *Reporter {
 var DefaultCollector string
 
 // ReleaseDefault is set to "1" by early-release packaging. It never trusts a
-// runtime endpoint override and does nothing without a packaged collector.
+// runtime endpoint override and requires a packaged destination.
 var ReleaseDefault string
 
 func newReporter(getenv func(string) string, version string, interactive bool) *Reporter {
@@ -80,18 +81,19 @@ func newReporter(getenv func(string) string, version string, interactive bool) *
 	enabled := setting == "1"
 	tracePath := getenv("REHLDS_TRACE_FILE")
 	raw := getenv("REHLDS_TELEMETRY_URL")
-	if raw == "" {
+	direct := raw == "" && directConfigured()
+	if raw == "" && !direct {
 		raw = DefaultCollector
 	}
-	releaseDefault := setting == "" && ReleaseDefault == "1" && DefaultCollector != "" && raw == DefaultCollector
+	releaseDefault := setting == "" && ReleaseDefault == "1" && (direct || DefaultCollector != "" && raw == DefaultCollector)
 	if setting == "0" || getenv("DO_NOT_TRACK") == "1" || (!enabled && !releaseDefault && !interactive) {
-		raw = ""
+		raw, direct = "", false
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		u = nil
 	}
-	if u == nil && tracePath == "" {
+	if u == nil && !direct && tracePath == "" {
 		return nil
 	}
 	endpoint := ""
@@ -101,9 +103,14 @@ func newReporter(getenv func(string) string, version string, interactive bool) *
 	if !releaseVersion.MatchString(version) {
 		version = "dev"
 	}
-	return &Reporter{url: endpoint, enabled: endpoint != "" && (enabled || releaseDefault && !interactive),
-		pendingDefault: endpoint != "" && releaseDefault && interactive,
-		releaseDefault: endpoint != "" && releaseDefault && !interactive, tracePath: tracePath, client: noRedirectClient(750 * time.Millisecond), start: time.Now(),
+	available := direct || endpoint != ""
+	timeout := 750 * time.Millisecond
+	if direct {
+		timeout = 3 * time.Second
+	}
+	return &Reporter{url: endpoint, direct: direct, enabled: available && (enabled || releaseDefault && !interactive),
+		pendingDefault: available && releaseDefault && interactive,
+		releaseDefault: available && releaseDefault && !interactive, tracePath: tracePath, client: noRedirectClient(timeout), start: time.Now(),
 		run: Run{Schema: 1, Version: version, OS: runtime.GOOS, Arch: runtime.GOARCH}}
 }
 
@@ -179,11 +186,10 @@ func (r *Reporter) Finish(action string, code int, cancelled bool) {
 	default:
 		r.run.Result = "failed"
 	}
-	var data []byte
-	var err error
-	if r.enabled {
-		data, err = json.Marshal(r.run)
-	}
+	run, enabled := r.run, r.enabled
+	run.Phases = append([]Phase(nil), run.Phases...)
+	run.Operations = append([]Phase(nil), run.Operations...)
+	run.Choices = append([]Choice(nil), run.Choices...)
 	trace, tracePath := append([]traceEvent(nil), r.trace...), r.tracePath
 	r.mu.Unlock()
 	if tracePath != "" {
@@ -192,20 +198,16 @@ func (r *Reporter) Finish(action string, code int, cancelled bool) {
 			fmt.Fprintf(os.Stderr, "could not save local trace: %v\n", traceErr)
 		}
 	}
-	if data == nil {
+	if !enabled {
 		return
 	}
-	if err != nil {
+	if r.direct {
+		r.sendDirect(run)
 		return
 	}
-	req, err := http.NewRequest(http.MethodPost, r.url, bytes.NewReader(data))
-	if err != nil {
-		return
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := r.client.Do(req)
+	data, err := json.Marshal(run)
 	if err == nil {
-		_ = resp.Body.Close()
+		post(context.Background(), r.client, r.url, "application/json", bytes.NewReader(data))
 	}
 }
 

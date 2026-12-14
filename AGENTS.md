@@ -98,7 +98,7 @@ The TUI is the biggest layer; follow these rules when touching it.
 
 ## Usage analytics
 
-Early official builds with the packaged HTTPS collector select diagnostics by default. Keep the start-screen notice and pre-send opt-out; do not make source builds or runtime URL overrides send by default. Keep vendor credentials in the separate telemetry relay, never in the downloader binary. Use only bounded operational fields; never pass user input, raw errors, paths, or secrets. Name stages and errors with fixed codes and only report choices for allowlisted catalog IDs. Local Perfetto traces are explicit and must not be uploaded. Embedded library use does not create a reporter. See [TELEMETRY.md](TELEMETRY.md).
+Official release builds send the allowlisted diagnostics directly to GA4 and Yandex Metrica by default. Keep the start-screen notice and pre-send opt-out; do not make source builds or runtime URL overrides send by default. Only inject project-scoped Measurement Protocol write credentials from Actions secrets for official releases. Never store their values in Git. Use only bounded operational fields; never pass user input, raw errors, paths, or secrets. Name stages and errors with fixed codes and only report choices for allowlisted catalog IDs. Local Perfetto traces are explicit and must not be uploaded. Embedded library use does not create a reporter. See [TELEMETRY.md](TELEMETRY.md).
 
 ## Gotchas
 

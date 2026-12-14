@@ -7,8 +7,8 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 )
 
-// Available reports whether this build has a configured, allowed collector.
-func (r *Reporter) Available() bool { return r != nil && r.url != "" }
+// Available reports whether this build has a configured, allowed destination.
+func (r *Reporter) Available() bool { return r != nil && (r.direct || r.url != "") }
 func (r *Reporter) Enabled() bool {
 	if !r.Available() {
 		return false

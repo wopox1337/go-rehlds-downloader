@@ -1,17 +1,16 @@
 # Optional CLI and TUI analytics
 
-The downloader works without analytics. Early official builds **with a
-packaged HTTPS collector** preselect diagnostics on the welcome screen. No
-default telemetry is recorded or sent until you continue in the TUI; press
-`t` before Enter to turn it off. Return to the welcome screen and press `t`
-to discard buffered remote reports. CLI builds that send by release default
-print a notice to stderr on tracked commands. Help, version, completion and
-unrecognized commands send nothing.
+Official releases ship with Google Analytics 4 and Yandex Metrica configured.
+They send diagnostics directly to both providers when a tracked command exits.
+In the TUI, diagnostics are selected on the welcome screen and start only
+when you press Enter. Press `t` before Enter to turn them off for that run.
+Returning to the welcome screen and disabling diagnostics discards buffered events.
+CLI commands that send by release default print a notice to stderr. Help, version,
+completion and unrecognized commands send nothing.
 
-Set `REHLDS_TELEMETRY=0` or `DO_NOT_TRACK=1` to disable remote diagnostics
-across runs in either mode. Source builds and a custom runtime collector URL
-never send by default. If the screen says diagnostics are unavailable, no
-collector is configured or a process-level opt-out is set.
+Set `REHLDS_TELEMETRY=0` or `DO_NOT_TRACK=1` to disable diagnostics in either mode.
+Source builds have no packaged provider settings. A custom runtime collector URL
+requires explicit opt-in in CLI mode and replaces direct delivery for that run.
 
 In scriptable mode, for a single invocation with consent set both variables (PowerShell users can use
 `$env:REHLDS_TELEMETRY = '1'` and `$env:REHLDS_TELEMETRY_URL = 'https://…/v1/events'`):
@@ -33,50 +32,48 @@ change GitHub/catalog requests the downloader needs to do its job. Disclose the 
 
 There are no paths, repository or custom component names, manifest values, URLs supplied
 by the user, command arguments, error text, keys, usernames or device IDs.
-The server uses a fresh random identifier per batch so phases can be grouped
-within a run, not across runs. The collector necessarily receives the connection
-IP; the application doesn't log/store it or forward it to either analytics
-provider. Do not enable IP/body access logging at the edge for this endpoint.
-Providers see the relay connection, not the downloader's connection. No telemetry
-is collected from embedded `pkg/appservice` clients by default. Help, version
-and shell completion do not report. Analytics is best-effort, with one client
-request bounded to 750 ms, no retries, and no effect on exit codes.
+Each batch uses a fresh random identifier to group events within one run.
+Direct delivery exposes the connection IP to both analytics providers. When using
+a relay, only the relay receives the downloader IP and it does not forward it.
+Embedded `pkg/appservice` clients do not report by default. Direct delivery runs
+both providers in parallel, waits at most four seconds and has no retries.
+A failed delivery prints a message on stderr and leaves the exit code unchanged.
 
 ## Operator setup
 
-1. Use a dedicated GA4 stream and a dedicated Yandex Metrica counter to keep CLI
-   sessions out of web traffic reports.
-   Obtain the [GA4 Measurement Protocol API secret](https://developers.google.com/analytics/devguides/collection/protocol/ga4/sending-events)
-   and the [Metrica Measurement Protocol secret](https://yandex.com/dev/metrika/en/data-import/measurement-upload).
-   Configure JS goals with identifiers `downloader_run`, `downloader_phase` `downloader_operation` and `downloader_choice`
-   in Metrica. The Metrica adapter creates a synthetic CLI session for each batch.
-2. Build the relay with `go build -trimpath -o bin/telemetry-relay ./cmd/telemetry-relay`.
-   Inject the pairs `GA4_MEASUREMENT_ID` / `GA4_API_SECRET` and
-   `METRIKA_COUNTER_ID` / `METRIKA_MEASUREMENT_SECRET` using server secrets,
-   never into a workflow build flag, client config, or release binary. A single
-   complete pair can be used to stage an individual provider.
-3. Put the relay behind an HTTPS reverse proxy. The default listen address is
-   `127.0.0.1:8080` (override via `TELEMETRY_LISTEN`); expose only
-   `POST /v1/events` and optionally `GET /healthz`. Enforce edge rate limits
-   and monitor aggregate 429/502 counts; the relay itself caps input, concurrency
-   and per-minute batches. An opt-in public endpoint is not a trusted security
-   or billing boundary: blocked/spoofed reports are possible.
-4. Send one opt-in test run to the dedicated collector and verify both events in
-   GA4 and Metrica. HTTP success isn't evidence that reporting ingested an event.
-   Register custom GA4 dimensions for operation, outcome, release_version,
-   host_os, host_arch, stage, duration_bucket, component and choice_state as needed; item_count and
-   failed_count can be custom metrics. Report successful installs from the
-   install phase and failure counts, not merely the TUI process exit code.
+1. Set the repository Actions variable `GA4_MEASUREMENT_ID` to the downloader's
+   GA4 web stream ID. Add its [Measurement Protocol API secret](https://developers.google.com/analytics/devguides/collection/protocol/ga4/sending-events)
+   as the Actions secret `GA4_API_SECRET`.
+2. Enable [Measurement Protocol](https://yandex.ru/dev/metrika/ru/data-import/measurement-upload)
+   for Yandex Metrica counter `115061478`, add its token as the Actions secret
+   `METRIKA_MEASUREMENT_SECRET`, and create JavaScript goals named `downloader_run`,
+   `downloader_phase`, `downloader_operation` and `downloader_choice`.
+3. Publish through the Release workflow. It requires both providers for tagged
+   releases. The credentials authorize writes to the dedicated analytics resources
+   and are recoverable from the published executable. Use separate tokens for
+   this project. After publishing, run the packaged executable with `--list` and
+   check `downloader_run` in both services. A successful HTTP response only
+   confirms receipt by the provider.
+4. Register GA4 dimensions for operation, outcome, release_version, host_os,
+   host_arch, stage, duration_bucket, component and choice_state as needed.
+   Use item_count and failed_count for custom metrics. Look at the install
+   phase for successful installs and failure counts.
 
-The release workflow takes the public HTTPS address from the repository variable `REHLDS_RELEASE_COLLECTOR_URL` (its path should be `/v1/events`). Set `REHLDS_RELEASE_TELEMETRY_DEFAULT=0` to ship later builds with diagnostics off by default. No provider secrets belong in GitHub build variables or binaries. No production URL is currently configured here. Until an operator deploys and configures a relay
-and verifies the two reports, no live telemetry is configured.
+For custom deployments, the optional relay can still be built with
+`go build -trimpath -o bin/telemetry-relay ./cmd/telemetry-relay`. Configure
+`GA4_MEASUREMENT_ID` / `GA4_API_SECRET` and / or
+`METRIKA_COUNTER_ID` / `METRIKA_MEASUREMENT_SECRET` on the relay. The
+default listen address is `127.0.0.1:8080` (override via `TELEMETRY_LISTEN`).
+Put it behind an HTTPS reverse proxy exposing `POST /v1/events` and
+optionally `GET /healthz`. Set `REHLDS_TELEMETRY_URL` to that HTTPS event URL
+on clients. Do not enable IP or request-body logging for the relay endpoint.
 
 ## Reports worth building first
 
 - **Funnel:** Filter to TUI runs, then compare distinct run IDs that reached
   welcome → target OS → selection → confirmation → download → done. Count the
   terminal-too-small stage separately. SDK/browser analytics are not part of this
-  funnel. These are counts of opted-in runs, **not unique people**.
+  funnel. These are counts of runs with diagnostics enabled.
 - **Failures:** For preview, resolution, transfer and installation, divide
   `SUM(failed_count)` by `SUM(item_count)` within the corresponding summary
   stage. Compare by release and host platform. Break down the numerator with the

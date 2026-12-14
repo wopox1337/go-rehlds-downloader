@@ -3,8 +3,10 @@ package telemetry
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -57,13 +59,25 @@ func TestOptInRunAndForwarding(t *testing.T) {
 			}
 			ga <- payload
 		case "/yandex":
-			if err := r.ParseForm(); err != nil {
-				t.Error(err)
-			}
-			if r.Form.Get("tid") != "123" || r.Form.Get("ms") != "yandex-secret" {
+			if r.URL.Query().Get("tid") != "123" || r.URL.Query().Get("ms") != "yandex-secret" {
 				t.Error("bad Metrica credentials")
 			}
-			ym <- r.Form.Get("t") + ":" + r.Form.Get("ea")
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+			}
+			lines := strings.Split(string(body), "\n")
+			if len(lines) != 4 {
+				t.Errorf("expected 4 hits, got %d", len(lines))
+				return
+			}
+			for _, line := range lines {
+				hit, err := url.ParseQuery(line)
+				if err != nil || hit.Get("cid") == "" || hit.Get("dl") != scopeURL {
+					t.Error("invalid Metrica hit")
+				}
+				ym <- hit.Get("t") + ":" + hit.Get("ea")
+			}
 		default:
 			t.Errorf("unknown path: %s", r.URL.Path)
 		}

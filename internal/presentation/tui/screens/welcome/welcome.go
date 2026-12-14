@@ -67,7 +67,7 @@ func (m Model) View() string {
 	b.WriteString("\n")
 	b.WriteString("improve this tool. Sent to GA4 and Yandex Metrica.")
 	b.WriteString("\n")
-	b.WriteString("No file paths, tokens, or logs are sent.")
+	b.WriteString("Reports exclude your paths, credentials and logs.")
 	b.WriteString("\n")
 	switch {
 	case !m.analyticsAvailable:

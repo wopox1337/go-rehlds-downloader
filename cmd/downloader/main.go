@@ -23,6 +23,7 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/infrastructure/telemetry"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/cli"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/command/stock"
 )
 
 func main() {
@@ -53,11 +54,20 @@ func run() (code int) {
 		return runCLI(ctx, cmd)
 	},
 		cli.WithManifests(config.NewManifestLoader()),
+		cli.WithStockInstaller(func(cmd *cobra.Command, req stock.Command) (stock.Result, error) {
+			logLevel, _ := cmd.Flags().GetString("log-level")
+			if _, err := logging.Setup(resolveLogLevel(logLevel), logging.DefaultPath()); err != nil {
+				return stock.Result{}, fmt.Errorf("initialize logger: %w", err)
+			}
+			rate, _ := cmd.Flags().GetString("rate-limit")
+			return app.NewStockInstaller(os.Getenv("GITHUB_TOKEN"), resolveRateLimit(rate)).Handle(ctx, req)
+		}),
 		cli.WithApplication(func(cmd *cobra.Command) (*app.Application, error) {
 			return wireApplication(ctx, cmd)
 		}),
 	)
 	root.SetArgs(args)
+	root.SetContext(ctx)
 	// PersistentPreRun is not called for help, version flags or parse errors.
 	root.PersistentPreRun = func(cmd *cobra.Command, _ []string) {
 		switch cmd.CommandPath() {
@@ -65,6 +75,8 @@ func run() (code int) {
 			action = "resolve"
 		case "go-rehlds-downloader plan":
 			action = "plan"
+		case "go-rehlds-downloader stock":
+			action = "stock"
 		case "go-rehlds-downloader install":
 			action = "install"
 		case "go-rehlds-downloader manifest validate":

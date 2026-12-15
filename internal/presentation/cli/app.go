@@ -16,6 +16,7 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/command/download"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/command/stock"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/listcomponents"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/resolve"
 )
@@ -34,6 +35,7 @@ type deps struct {
 	// needed flag values off the executing command. Subcommands registered
 	// only when this provider is present.
 	application func(cmd *cobra.Command) (*app.Application, error)
+	stock       func(*cobra.Command, stock.Command) (stock.Result, error)
 }
 
 // RootOption customizes the root command wiring.
@@ -48,6 +50,11 @@ func WithManifests(l port.ManifestLoader) RootOption {
 // need the full graph (catalog, resolver, downloader).
 func WithApplication(f func(cmd *cobra.Command) (*app.Application, error)) RootOption {
 	return func(d *deps) { d.application = f }
+}
+
+// WithStockInstaller injects the stock-server command handler.
+func WithStockInstaller(run func(*cobra.Command, stock.Command) (stock.Result, error)) RootOption {
+	return func(d *deps) { d.stock = run }
 }
 
 func NewRootCommand(run func(cmd *cobra.Command, args []string) int, opts ...RootOption) *cobra.Command {
@@ -141,6 +148,9 @@ Environment:
 	}
 	if d.application != nil {
 		cmd.AddCommand(newProvisionCommands(d)...)
+	}
+	if d.stock != nil {
+		cmd.AddCommand(newStockCommand(d.stock))
 	}
 
 	return cmd

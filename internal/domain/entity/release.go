@@ -53,8 +53,8 @@ func isPrimaryBinaryAsset(name string) bool {
 		return true
 	}
 
-	// Accept .tar.gz archives as primary binaries as well (AMX Mod X and others)
-	if strings.HasSuffix(name, ".tar.gz") {
+	// Accept compressed tar archives as primary binaries as well.
+	if strings.HasSuffix(name, ".tar.gz") || strings.HasSuffix(name, ".tar.xz") {
 		return true
 	}
 	return false

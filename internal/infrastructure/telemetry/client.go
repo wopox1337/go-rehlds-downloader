@@ -71,7 +71,7 @@ func clamp(n int) int { return min(max(n, 0), 100) }
 
 func validAction(s string) bool {
 	switch s {
-	case "tui", "download", "list", "resolve", "plan", "install", "manifest_validate", "export_catalog":
+	case "tui", "download", "stock", "list", "resolve", "plan", "install", "manifest_validate", "export_catalog":
 		return true
 	}
 	return false

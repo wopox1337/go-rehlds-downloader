@@ -113,7 +113,7 @@ jobs:
             target: darwin_amd64
             extension: tar.gz
             binary: go-rehlds-downloader
-          - runner: macos-15
+          - runner: macos-26
             target: darwin_arm64
             extension: tar.gz
             binary: go-rehlds-downloader

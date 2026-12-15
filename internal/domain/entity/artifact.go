@@ -5,6 +5,10 @@ package entity
 // the download and install phases: a Release exposes many candidate assets, an
 // Artifact is the exact choice a plan will fetch and install.
 type Artifact struct {
+	// LocalOnly forbids network access when API metadata is past its freshness TTL.
+	LocalOnly bool
+	// FallbackCause retains the typed, transient API failure for local-only plans.
+	FallbackCause error `json:"-"`
 	// Source is the component source the artifact was selected from. It is
 	// kept on the artifact so a plan is self-contained for the install phase
 	// (build-context OS, progress keys, config patching).

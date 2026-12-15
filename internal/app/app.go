@@ -104,10 +104,11 @@ func New(opts Options) (*Application, error) {
 		return nil, fmt.Errorf("init resolver: %w", err)
 	}
 	// Modular tags are moving channels; never compare a current manifest to cached old asset metadata.
-	getPlanHandler := getplan.NewHandler(getReleaseHandler, versionResolver, githubclient.NewServerBaseCatalog(resolver))
+	amxxCache := filesystem.NewAMXXCache()
+	getPlanHandler := getplan.NewHandler(getReleaseHandler, versionResolver, githubclient.NewServerBaseCatalog(resolver)).WithVerifiedAMXXCache(amxxCache, opts.ForceRefresh)
 	resolveHandler := resolve.NewHandler(versionResolver)
 	installerAdapter := installer.NewAdapter()
-	downloadHandler := download.NewHandler(getPlanHandler, storage, installerAdapter)
+	downloadHandler := download.NewHandler(getPlanHandler, storage, installerAdapter).WithVerifiedAMXXCache(amxxCache, opts.ForceRefresh)
 
 	slog.Info("application initialized",
 		"components", len(components),

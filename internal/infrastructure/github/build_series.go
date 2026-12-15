@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -75,18 +76,33 @@ func (c *Client) listBuildReleases(ctx context.Context, repo string, page int) (
 	c.setHeaders(req)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("list releases for %s: %w", repo, err)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if errors.Is(transientGitHubAPI(err), entity.ErrGitHubTransient) {
+			return nil, fmt.Errorf("%w for %s; retry later", entity.ErrGitHubTransient, repo)
+		}
+		return nil, fmt.Errorf("could not connect to GitHub API for %s; retry or check network access", repo)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		if err := rateLimitError(resp); err != nil {
 			return nil, fmt.Errorf("list releases for %s: %w", repo, err)
 		}
-		return nil, fmt.Errorf("list releases for %s: GitHub API returned %s", repo, resp.Status)
+		if resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode >= 500 {
+			return nil, fmt.Errorf("%w for %s (HTTP %d); retry later", entity.ErrGitHubTransient, repo, resp.StatusCode)
+		}
+		return nil, fmt.Errorf("list releases for %s: GitHub API returned HTTP %d", repo, resp.StatusCode)
 	}
 	var releases []releaseResponse
 	if err := json.NewDecoder(resp.Body).Decode(&releases); err != nil {
-		return nil, fmt.Errorf("decode releases for %s: %w", repo, err)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if errors.Is(transientGitHubAPI(err), entity.ErrGitHubTransient) {
+			return nil, fmt.Errorf("%w for %s; retry later", entity.ErrGitHubTransient, repo)
+		}
+		return nil, fmt.Errorf("GitHub API returned invalid release data for %s", repo)
 	}
 	return releases, nil
 }

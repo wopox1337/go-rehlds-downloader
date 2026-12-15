@@ -309,11 +309,12 @@ type componentPlanJSON struct {
 }
 
 type artifactJSON struct {
-	Source  string `json:"source"`
-	Name    string `json:"name"`
-	Size    int64  `json:"size"`
-	URL     string `json:"url"`
-	Version string `json:"version"`
+	Source    string `json:"source"`
+	Name      string `json:"name"`
+	Size      int64  `json:"size"`
+	URL       string `json:"url"`
+	Version   string `json:"version"`
+	LocalOnly bool   `json:"local_cache_only,omitempty"`
 }
 
 func newPlanCommand(d *deps) *cobra.Command {
@@ -393,11 +394,12 @@ func planToJSON(sel provisionSelection, plan entity.DownloadPlan) planJSONResult
 		entry := componentPlanJSON{ID: cp.Component.ID, Name: cp.Component.Name, Version: cp.Version}
 		for _, ar := range cp.Artifacts {
 			entry.Artifacts = append(entry.Artifacts, artifactJSON{
-				Source:  ar.SourceID(cp.Component.ID),
-				Name:    ar.Name,
-				Size:    ar.Size,
-				URL:     ar.URL,
-				Version: ar.Version,
+				Source:    ar.SourceID(cp.Component.ID),
+				Name:      ar.Name,
+				Size:      ar.Size,
+				URL:       ar.URL,
+				Version:   ar.Version,
+				LocalOnly: ar.LocalOnly,
 			})
 		}
 		for _, f := range cp.Failures {
@@ -427,7 +429,11 @@ func printPlan(w io.Writer, sel provisionSelection, plan entity.DownloadPlan) {
 		for _, ar := range cp.Artifacts {
 			totalSize += ar.Size
 			totalArtifacts++
-			fmt.Fprintf(w, "    ↓ %s [%s] %s\n", ar.Name, formatBytes(ar.Size), ar.SourceID(cp.Component.ID))
+			suffix := ""
+			if ar.LocalOnly {
+				suffix = " (verified local cache only)"
+			}
+			fmt.Fprintf(w, "    ↓ %s [%s] %s%s\n", ar.Name, formatBytes(ar.Size), ar.SourceID(cp.Component.ID), suffix)
 		}
 		for _, f := range cp.Failures {
 			fmt.Fprintf(w, "    ! %s: %v\n", f.Source.Label(), f.Err)

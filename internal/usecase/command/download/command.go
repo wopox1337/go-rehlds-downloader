@@ -48,6 +48,8 @@ type Result struct {
 // concrete file this archive resolves to (the release metadata it was selected
 // from is not carried forward beyond the plan).
 type ArchiveResult struct {
+	// Reused denotes a reverified private AMX Mod X cache copy.
+	Reused    bool
 	Source    entity.ComponentSource
 	Artifact  entity.Artifact
 	SavedPath string

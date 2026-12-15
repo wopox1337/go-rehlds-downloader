@@ -3,6 +3,8 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -79,6 +81,34 @@ func TestBuildSeriesRequiresExactMatchingArchives(t *testing.T) {
 				if !ok || !slices.Contains(suffixes, suffix) || asset.Digest != "sha256:test" {
 					t.Errorf("unexpected asset: %+v", asset)
 				}
+			}
+		})
+	}
+}
+
+func TestBuildSeriesAPIErrorsDoNotLeakResponses(t *testing.T) {
+	for _, test := range []struct {
+		status          int
+		remaining, body string
+		want            error
+	}{
+		{403, "0", "sensitive", entity.ErrGitHubRateLimited},
+		{429, "", "sensitive", entity.ErrGitHubRateLimited},
+		{403, "5", `{"message":"secondary rate limit; sensitive"}`, entity.ErrGitHubRateLimited},
+		{403, "5", `{"message":"denied sensitive"}`, nil},
+		{503, "", "sensitive", entity.ErrGitHubTransient},
+	} {
+		t.Run(fmt.Sprint(test.status, test.remaining, test.want), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("X-RateLimit-Remaining", test.remaining)
+				w.WriteHeader(test.status)
+				_, _ = w.Write([]byte(test.body))
+			}))
+			defer server.Close()
+			c := &Client{baseURL: server.URL, httpClient: server.Client()}
+			_, err := c.listBuildReleases(context.Background(), "alliedmodders/amxmodx", 1)
+			if err == nil || strings.Contains(err.Error(), "sensitive") || (test.want != nil && !errors.Is(err, test.want)) || (test.want == nil && (errors.Is(err, entity.ErrGitHubRateLimited) || errors.Is(err, entity.ErrGitHubTransient))) {
+				t.Fatalf("unexpected error %v", err)
 			}
 		})
 	}

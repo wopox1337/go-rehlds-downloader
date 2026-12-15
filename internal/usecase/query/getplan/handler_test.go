@@ -439,9 +439,13 @@ func TestBuildSeriesSharesOneReleaseAcrossAllMatchingSources(t *testing.T) {
 	repo := &fakeRepo{release: entity.Release{TagName: "1.10.0.5491"}}
 	for _, target := range []entity.OS{entity.OSLinux, entity.OSWin32} {
 		for _, variant := range []string{"base", "cstrike"} {
-			name := string(target) + "-" + variant
+			ext := "linux.tar.gz"
+			if target == entity.OSWin32 {
+				ext = "windows.zip"
+			}
+			name := "amxmodx-1.10.0-git5491-" + variant + "-" + ext
 			component.Sources = append(component.Sources, entity.ComponentSource{URL: remote, Kind: "github", OS: target, Variant: variant, BuildSeries: "1.10.0", AssetPattern: name})
-			repo.release.Assets = append(repo.release.Assets, entity.Asset{Name: name, Size: 1, BrowserDownloadURL: remote + "/" + name})
+			repo.release.Assets = append(repo.release.Assets, entity.Asset{Name: name, Size: 1, BrowserDownloadURL: remote + "/releases/download/1.10.0.5491/" + name})
 		}
 	}
 	for _, tc := range []struct {

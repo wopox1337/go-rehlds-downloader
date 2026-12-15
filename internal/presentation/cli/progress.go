@@ -163,7 +163,11 @@ func printDownloadSummary(w io.Writer, results []download.Result, elapsed time.D
 			}
 			installed++
 			totalDownloaded += archive.Artifact.Size
-			fmt.Fprintf(w, "  %s %-34s %s\n", downloadSuccessStyle.Render("[OK]"), label, archive.Artifact.Version)
+			version := archive.Artifact.Version
+			if archive.Reused {
+				version += " (verified local cache)"
+			}
+			fmt.Fprintf(w, "  %s %-34s %s\n", downloadSuccessStyle.Render("[OK]"), label, version)
 		}
 	}
 

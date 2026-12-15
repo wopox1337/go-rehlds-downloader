@@ -29,6 +29,7 @@ type Model struct {
 	components []entity.Component
 	releases   map[string]entity.Release
 	targetOS   entity.OS
+	targetGame entity.Game
 	outputDir  string
 	rows       []shared.SourceRow
 
@@ -53,7 +54,11 @@ type Model struct {
 
 // New creates the download screen. viewport is the root-owned body viewport
 // the progress bars are sized against before the first ViewportMsg.
-func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, releases map[string]entity.Release, targetOS entity.OS, viewport shared.Rect, outputDir string, versionRequirements map[string]string) Model {
+func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, releases map[string]entity.Release, targetOS entity.OS, viewport shared.Rect, outputDir string, versionRequirements map[string]string, selectedGame ...entity.Game) Model {
+	var targetGame entity.Game
+	if len(selectedGame) > 0 {
+		targetGame = selectedGame[0]
+	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -77,6 +82,7 @@ func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.
 		components:          components,
 		releases:            releases,
 		targetOS:            targetOS,
+		targetGame:          targetGame,
 		outputDir:           outputDir,
 		rows:                rows,
 		versionRequirements: versionRequirements,
@@ -94,7 +100,7 @@ func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.
 // Init starts the download goroutine as a command; the goroutine drives the
 // parallel download with a progress reporter that streams messages.
 func (m Model) Init() tea.Cmd {
-	return startDownloadCmd(m.ctx, m.handler, m.components, m.targetOS, m.outputDir, m.downloadCh, m.downloadStart, m.versionRequirements)
+	return startDownloadCmd(m.ctx, m.handler, m.components, m.targetOS, m.outputDir, m.downloadCh, m.downloadStart, m.versionRequirements, m.targetGame)
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -198,7 +204,11 @@ func newProgressModel(width int) progress.Model {
 // startDownloadCmd launches the download in a goroutine and returns the first
 // message from the progress channel; every progress update re-arms
 // drainDownloadCmd so the channel keeps being drained.
-func startDownloadCmd(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, targetOS entity.OS, outputDir string, ch chan tea.Msg, start time.Time, versionRequirements map[string]string) tea.Cmd {
+func startDownloadCmd(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, targetOS entity.OS, outputDir string, ch chan tea.Msg, start time.Time, versionRequirements map[string]string, selectedGame ...entity.Game) tea.Cmd {
+	var targetGame entity.Game
+	if len(selectedGame) > 0 {
+		targetGame = selectedGame[0]
+	}
 	return func() tea.Msg {
 		go func() {
 			reporter := func(sourceID string, downloaded, total int64, status string) {
@@ -215,9 +225,10 @@ func startDownloadCmd(ctx context.Context, handler *downloadcmd.Handler, compone
 			}
 
 			cmd := downloadcmd.Command{
-				TargetOS:  targetOS,
-				Reporter:  reporter,
-				OutputDir: outputDir,
+				TargetOS:   targetOS,
+				TargetGame: targetGame,
+				Reporter:   reporter,
+				OutputDir:  outputDir,
 			}
 			reqs := toVersionRequirements(components, versionRequirements)
 			hasPins := false

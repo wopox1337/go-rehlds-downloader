@@ -9,6 +9,12 @@ import (
 // OS selection screen.
 type ContinueMsg struct{}
 
+// ServerGameConfirmedMsg carries the game selected for a clean server.
+type ServerGameConfirmedMsg struct{ Game entity.Game }
+
+// ServerGameCancelledMsg returns from the game picker to components.
+type ServerGameCancelledMsg struct{}
+
 // OSConfirmedMsg carries the chosen target OS (empty = every OS) when the
 // user confirms the selection on the OS screen.
 type OSConfirmedMsg struct {

@@ -120,34 +120,27 @@ The program has two modes in one binary:
 
 ### Start with a clean GoldSrc server (no SteamCMD)
 
-Use the opt-in `stock` command to install an unmodified dedicated server
-from [GoldSrc Builds](https://hlds-run.github.io/goldsrc-builds/#server-catalog).
-Select one game and one target OS so the launcher and libraries never mix.
+Choose **HLDS (clean GoldSrc server)** in the interactive component list or
+request `hlds` with the usual `--component` flag. Select one game and one OS.
+You can install it alone or together with compatible add-ons in one run.
 
 ```sh
-go-rehlds-downloader stock --game cstrike --os linux --output ./server
-go-rehlds-downloader stock --game dod --os windows --branch steam_legacy --output ./dod
+go-rehlds-downloader --component hlds --game valve --os linux --output ./half-life
+go-rehlds-downloader --component hlds,rehlds --game cstrike --os linux --output ./server
+go-rehlds-downloader --component hlds@steam_legacy --game dod --os windows --output ./dod
 ```
 
 Games: `valve`, `cstrike`, `dod`, `tfc`, `dmc`, `ricochet`, `gearbox`, and
-`czero`. Steam branch defaults to `public`. Only published x86 archives are
-selected; a missing game or branch is reported without falling back. The
-download must match the release's SHA-256 digest. The tool extracts and
-validates it in a temporary directory, then moves the verified server into
-`<output>/dist/`. An existing `dist/` is refused; with no `--output`, the
-archive's name (minus `.tar.xz`) is used as the output parent.
-
-This command does not install ReHLDS, Metamod, or AMX Mod X and does not change
-`--all` or the interactive menu. If you want compatible addons, run the usual
-component command afterwards with the same `--output`, game and OS. For
-example, after the Counter-Strike example above:
-
-```sh
-go-rehlds-downloader --component metamod_r,amxmodx --game cstrike --os linux --output ./server
-```
-
-That's an explicit second step; it modifies the clean installation. Installing
-files is not the same as starting a multiplayer server.
+`czero`. The current Steam branch (`public`) is the default; press `v` on HLDS
+in the TUI to pin `steam_legacy`. The [GoldSrc Builds catalog](https://hlds-run.github.io/goldsrc-builds/#server-catalog)
+lists the published x86 archives. A missing build is reported without falling
+back. The downloader checks the release SHA-256, extracts the base into a
+temporary directory, validates the launcher and game files, then moves the tree
+to `<output>/dist/` before applying any selected add-ons. If the base fails,
+add-ons are not installed. Use a fresh output directory when selecting HLDS;
+to add components to an existing server, omit `hlds`. Bulk selection (`--all`
+and the TUI's `a` shortcut) does not automatically add the clean base.
+Installing files does not start a multiplayer server.
 
 ### TUI mode
 

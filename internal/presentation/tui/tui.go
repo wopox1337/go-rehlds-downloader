@@ -58,6 +58,7 @@ type model struct {
 	components          []entity.Component
 	outputPath          string
 	targetOS            entity.OS
+	targetGame          entity.Game
 	selected            map[int]bool
 	versionRequirements map[string]string
 
@@ -132,6 +133,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case shared.OSConfirmedMsg:
 		m.targetOS = msg.TargetOS
+		m.targetGame = entity.Game{}
 		slog.Info("target OS set", "os", string(m.targetOS))
 		return m.switchTo(screenSelect, selection.New(m.components, m.selected, m.versionRequirements)), nil
 
@@ -156,11 +158,38 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case shared.SelectionConfirmedMsg:
 		m.versionRequirements = msg.VersionRequirements
+		m.selected = msg.Selected
+		m.targetGame = entity.Game{}
+		baseSelected := false
+		for i, c := range msg.Components {
+			if msg.Selected[i] && c.IsServerBase() {
+				baseSelected = true
+				break
+			}
+		}
+		if baseSelected {
+			games := compatibleServerGames(m.deps.application.Catalog.Games(), msg.Components, msg.Selected, m.targetOS)
+			hint := "Choose one game. Only games compatible with the selected components are shown."
+			if m.targetOS == "" {
+				hint = "HLDS requires one OS. Press Esc twice and choose Linux or Win32."
+			} else if len(games) == 0 {
+				hint = "No game supports this combination. Press Esc to revise the component selection."
+			}
+			return m.switchTo(screenSelect, ostarget.NewGames(games, hint)), nil
+		}
 		c := confirm.New(m.deps.ctx, m.deps.application.GetRelease, msg.Components, msg.Selected, m.targetOS, m.versionRequirements)
 		return m.switchTo(screenConfirm, c), c.Init()
 
+	case shared.ServerGameCancelledMsg:
+		return m.switchTo(screenSelect, selection.New(m.components, m.selected, m.versionRequirements)), nil
+
+	case shared.ServerGameConfirmedMsg:
+		m.targetGame = msg.Game
+		c := confirm.New(m.deps.ctx, m.deps.application.GetRelease, m.components, m.selected, m.targetOS, m.versionRequirements)
+		return m.switchTo(screenConfirm, c), c.Init()
+
 	case shared.DownloadRequestedMsg:
-		d := download.New(m.deps.ctx, m.deps.application.Download, msg.Components, msg.Releases, msg.TargetOS, m.layout.Body, m.outputPath, msg.VersionRequirements)
+		d := download.New(m.deps.ctx, m.deps.application.Download, msg.Components, msg.Releases, msg.TargetOS, m.layout.Body, m.outputPath, msg.VersionRequirements, m.targetGame)
 		return m.switchTo(screenDownload, d), d.Init()
 
 	case shared.OpenVersionScreenMsg:
@@ -219,6 +248,26 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.screen = nm
 		return m, cmd
 	}
+}
+
+func compatibleServerGames(games []entity.Game, components []entity.Component, selected map[int]bool, platform entity.OS) []entity.Game {
+	if platform == "" {
+		return nil
+	}
+	var compatible []entity.Game
+	for _, game := range games {
+		ok := true
+		for i, c := range components {
+			if selected[i] && !c.CompatibleWithTarget(entity.Target{Game: game, Platform: platform}) {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			compatible = append(compatible, game)
+		}
+	}
+	return compatible
 }
 
 // switchTo replaces the active screen and records the new step for the chrome.

@@ -10,6 +10,12 @@ import (
 // ComponentKind represents classification of a component.
 type ComponentKind string
 
+// ComponentServerBase is a whole game-server tree rather than an add-on.
+const ComponentServerBase ComponentKind = "server_base"
+
+// IsServerBase reports whether the component must be installed before add-ons.
+func (c Component) IsServerBase() bool { return c.Kind == ComponentServerBase }
+
 // OS represents a target operating system.
 type OS string
 

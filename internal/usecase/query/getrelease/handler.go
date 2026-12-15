@@ -42,6 +42,11 @@ func (h *Handler) Handle(ctx context.Context, q Query) (entity.Release, error) {
 		source = sources[0]
 	}
 
+	// A clean base defaults to the explicit public tag, never GitHub's
+	// mutable "latest" pointer (which can refer to steam_legacy).
+	if q.Component.IsServerBase() && q.Version == "" {
+		q.Version = "public"
+	}
 	if q.Version != "" {
 		tag := q.Component.ResolveReleaseTag(q.Version)
 		if tag == "" {

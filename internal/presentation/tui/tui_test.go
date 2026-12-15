@@ -473,8 +473,8 @@ func TestSelectionConfirmedCarriesVersionRequirements(t *testing.T) {
 
 func TestCatalogLoadsComponents(t *testing.T) {
 	m := newTestModel(t)
-	if len(m.components) != 9 {
-		t.Fatalf("components = %d, want 9", len(m.components))
+	if len(m.components) != 10 {
+		t.Fatalf("components = %d, want 10", len(m.components))
 	}
 }
 
@@ -751,5 +751,40 @@ func TestFrameGeometryStableAcrossScreens(t *testing.T) {
 				t.Errorf("root render %d lines, want <= %d", frameHeight, sz.h)
 			}
 		})
+	}
+}
+
+func TestServerBaseGameSelection(t *testing.T) {
+	m := newTestModel(t)
+	m.targetOS = entity.OSLinux
+	selected := map[int]bool{}
+	for i, c := range m.components {
+		if c.IsServerBase() {
+			selected[i] = true
+		}
+	}
+	mm, cmd := m.Update(shared.SelectionConfirmedMsg{Components: m.components, Selected: selected})
+	if cmd != nil {
+		t.Fatal("should choose a game before resolving a release")
+	}
+	updated := mm.(model)
+	if _, ok := updated.screen.(ostarget.Model); !ok {
+		t.Fatalf("screen=%T, want game picker", updated.screen)
+	}
+	mm, cmd = updated.Update(shared.ServerGameConfirmedMsg{Game: entity.Game{ID: "valve"}})
+	if mm.(model).targetGame.ID != "valve" || cmd == nil {
+		t.Fatal("chosen game must be retained for download")
+	}
+}
+
+func TestServerBaseGameSelectionFiltersAddons(t *testing.T) {
+	games := []entity.Game{{ID: "cstrike"}, {ID: "valve"}}
+	components := []entity.Component{{ID: "hlds", Kind: entity.ComponentServerBase}, {ID: "rehlds", Games: []string{"cstrike"}}}
+	got := compatibleServerGames(games, components, map[int]bool{0: true, 1: true}, entity.OSLinux)
+	if len(got) != 1 || got[0].ID != "cstrike" {
+		t.Fatalf("eligible games = %#v", got)
+	}
+	if got := compatibleServerGames(games, components, map[int]bool{0: true}, ""); len(got) != 0 {
+		t.Fatal("multi-OS install would mix base files")
 	}
 }

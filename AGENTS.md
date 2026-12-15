@@ -96,6 +96,16 @@ The TUI is the biggest layer; follow these rules when touching it.
 - `cli.Version` is the build version (default `dev`), injected by GoReleaser via `-X ...internal/presentation/cli.Version={{ .Version }}` and surfaced through the `version` command and cobra's `-v`/`--version` flag.
 - `README.md` documents the user-facing behavior (modes, flags, env vars, config, architecture). When behavior changes, update the README and AGENTS.md together.
 
+## Stock GoldSrc installs
+
+The opt-in CLI `stock` command selects one game, OS and Steam branch from the
+published `hlds-run/goldsrc-builds` release assets; it never contributes to
+`--all` or changes the component catalog. The stock command uses the existing
+tagged release, SHA-256 transfer and install adapters. The stock handler rejects
+an existing target `dist/`, installs into a private staging directory and only
+promotes it after verifying the launcher and game files. Keep this initial
+installation separate from any subsequent, explicitly selected addons.
+
 ## Local diagnostics
 
 Keep Perfetto tracing local and explicitly opt-in. Use fixed stage codes and bounded counts, never user input, raw errors, paths, or secrets. Embedded library use does not create a reporter. See [TELEMETRY.md](TELEMETRY.md).

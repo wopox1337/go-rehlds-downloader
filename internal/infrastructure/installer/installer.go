@@ -19,6 +19,8 @@ import (
 	"text/template"
 	"time"
 
+	"github.com/ulikunitz/xz"
+
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 )
@@ -245,14 +247,26 @@ func extractArchive(ctx context.Context, root *os.Root, archive, pattern, to str
 				return err
 			}
 		}
-	case strings.HasSuffix(lower, ".tar"), strings.HasSuffix(lower, ".tar.gz"), strings.HasSuffix(lower, ".tgz"):
+	case strings.HasSuffix(lower, ".tar"), strings.HasSuffix(lower, ".tar.gz"),
+		strings.HasSuffix(lower, ".tgz"), strings.HasSuffix(lower, ".tar.xz"):
 		file, err := os.Open(archive)
 		if err != nil {
 			return err
 		}
 		defer file.Close()
-		var stream io.Reader = file
-		if !strings.HasSuffix(lower, ".tar") {
+		var stream io.Reader = contextReader{ctx, file}
+		var bounded *io.LimitedReader
+		switch {
+		case strings.HasSuffix(lower, ".tar.xz"):
+			// xz -9 uses a 64 MiB dictionary. Limit decode memory and
+			// the unpacked stream, allowing room for complete server trees.
+			decoded, err := (xz.ReaderConfig{DictCap: 64 << 20, SingleStream: true}).NewReader(stream)
+			if err != nil {
+				return err
+			}
+			bounded = &io.LimitedReader{R: decoded, N: 4<<30 + 1}
+			stream = bounded
+		case !strings.HasSuffix(lower, ".tar"):
 			gz, err := gzip.NewReader(file)
 			if err != nil {
 				return err
@@ -260,7 +274,7 @@ func extractArchive(ctx context.Context, root *os.Root, archive, pattern, to str
 			defer gz.Close()
 			stream = gz
 		}
-		reader := tar.NewReader(stream)
+		reader := tar.NewReader(contextReader{ctx, stream})
 		for {
 			h, err := reader.Next()
 			if err == io.EOF {
@@ -275,9 +289,12 @@ func extractArchive(ctx context.Context, root *os.Root, archive, pattern, to str
 				return err
 			}
 		}
-		// Reading to EOF also verifies a gzip stream's trailer.
+		// Read the compressed stream to EOF so its integrity trailer is checked.
 		if _, err := io.Copy(io.Discard, contextReader{ctx, stream}); err != nil {
 			return err
+		}
+		if bounded != nil && bounded.N == 0 {
+			return fmt.Errorf("unpacked xz archive exceeds 4 GiB")
 		}
 	default:
 		return fmt.Errorf("unsupported archive format: %s", archive)
@@ -288,6 +305,9 @@ func extractArchive(ctx context.Context, root *os.Root, archive, pattern, to str
 // Match exact paths or globs using slash semantics on every host. A terminal
 // wildcard after a directory prefix also matches deeper descendants.
 func matchesArchiveEntry(name, pattern string) bool {
+	if pattern == "**" {
+		return true
+	}
 	matched, err := path.Match(pattern, name)
 	return err == nil && (matched || strings.HasSuffix(pattern, "/*") &&
 		strings.HasPrefix(name, strings.TrimSuffix(pattern, "*")))

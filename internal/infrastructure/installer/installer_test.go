@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/ulikunitz/xz"
+
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 )
 
@@ -169,5 +171,53 @@ func TestExecute_ExtractsTarGz(t *testing.T) {
 	want := filepath.Join(targetDir, "cstrike", "addons", "amxmodx", "plugins", "plugin.amxx")
 	if _, err := os.Stat(want); err != nil {
 		t.Fatalf("expected extracted file at %s: %v", want, err)
+	}
+}
+
+func TestExecuteExtractsFullXZTree(t *testing.T) {
+	for _, malformed := range []bool{false, true} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "stock.tar.xz")
+		file, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writer, err := xz.NewWriter(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tarWriter := tar.NewWriter(writer)
+		name := "./cstrike/maps/example.bsp"
+		if malformed {
+			name = "../outside"
+		}
+		if err := tarWriter.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tarWriter.Write([]byte("x")); err != nil {
+			t.Fatal(err)
+		}
+		for _, close := range []func() error{tarWriter.Close, writer.Close, file.Close} {
+			if err := close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		target := filepath.Join(dir, "dist")
+		err = Execute(context.Background(), entity.InstallPlan{{Kind: entity.OpExtract, From: "**", To: "./"}}, entity.InstallContext{ArchivePath: path, Build: entity.BuildContext{TargetDir: target}})
+		if malformed {
+			if err == nil {
+				t.Fatal("accepted parent path")
+			}
+			if _, err := os.Lstat(filepath.Join(dir, "outside")); !os.IsNotExist(err) {
+				t.Fatalf("unexpected outside file: %v", err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(filepath.Join(target, "cstrike", "maps", "example.bsp")); err != nil || string(got) != "x" {
+			t.Fatalf("extracted %q: %v", got, err)
+		}
 	}
 }

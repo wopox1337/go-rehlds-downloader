@@ -118,6 +118,37 @@ The program has two modes in one binary:
 | **TUI** | `./bin/go-rehlds-downloader` | Interactive interface (default) |
 | **CLI** | `./bin/go-rehlds-downloader --all` | Console mode — any argument switches to it |
 
+### Start with a clean GoldSrc server (no SteamCMD)
+
+Use the opt-in `stock` command to install an unmodified dedicated server
+from [GoldSrc Builds](https://hlds-run.github.io/goldsrc-builds/#server-catalog).
+Select one game and one target OS so the launcher and libraries never mix.
+
+```sh
+go-rehlds-downloader stock --game cstrike --os linux --output ./server
+go-rehlds-downloader stock --game dod --os windows --branch steam_legacy --output ./dod
+```
+
+Games: `valve`, `cstrike`, `dod`, `tfc`, `dmc`, `ricochet`, `gearbox`, and
+`czero`. Steam branch defaults to `public`. Only published x86 archives are
+selected; a missing game or branch is reported without falling back. The
+download must match the release's SHA-256 digest. The tool extracts and
+validates it in a temporary directory, then moves the verified server into
+`<output>/dist/`. An existing `dist/` is refused; with no `--output`, the
+archive's name (minus `.tar.xz`) is used as the output parent.
+
+This command does not install ReHLDS, Metamod, or AMX Mod X and does not change
+`--all` or the interactive menu. If you want compatible addons, run the usual
+component command afterwards with the same `--output`, game and OS. For
+example, after the Counter-Strike example above:
+
+```sh
+go-rehlds-downloader --component metamod_r,amxmodx --game cstrike --os linux --output ./server
+```
+
+That's an explicit second step; it modifies the clean installation. Installing
+files is not the same as starting a multiplayer server.
+
 ### TUI mode
 
 ```sh

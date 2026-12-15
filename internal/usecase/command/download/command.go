@@ -25,6 +25,7 @@ type Command struct {
 	// {{ .GameDir }} install template variable; an empty value falls back to
 	// the per-component games declaration (legacy behavior).
 	TargetGame       entity.Game
+	ModularBase      bool
 	Reporter         port.ProgressReporter
 	PreserveArchives bool
 	// OutputDir is the runtime-owned staging root (archives are saved here and

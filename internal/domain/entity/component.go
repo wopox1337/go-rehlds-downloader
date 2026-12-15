@@ -147,6 +147,23 @@ func (c Component) ActiveSources(targetOS OS) []ComponentSource {
 	return out
 }
 
+// ActiveSourcesForTarget excludes the built-in Counter-Strike AMX Mod X
+// extension when building another game's server. Base AMX Mod X still applies
+// where the catalog supports it. An unspecified game keeps the original set.
+func (c Component) ActiveSourcesForTarget(target Target) []ComponentSource {
+	sources := c.ActiveSources(target.Platform)
+	if c.ID != "amxmodx" || !target.HasGame() || target.Game.ID == "cstrike" {
+		return sources
+	}
+	out := sources[:0]
+	for _, src := range sources {
+		if src.Variant != "cstrike" {
+			out = append(out, src)
+		}
+	}
+	return out
+}
+
 // EffectiveOS returns the OS downloads should target: currentOS when it is
 // among SupportedOS, otherwise the first supported OS (falling back to
 // currentOS).

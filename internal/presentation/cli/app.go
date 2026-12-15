@@ -74,7 +74,7 @@ Environment:
 		Example: `  go-rehlds-downloader --all
   go-rehlds-downloader --all --os linux
   go-rehlds-downloader --all --game cstrike --os linux
-  go-rehlds-downloader --component hlds,rehlds --game cstrike --os linux --output ./server
+  go-rehlds-downloader --engine rehlds --game cstrike --os linux --output ./server
   go-rehlds-downloader --component rehlds,reapi --output ./server
   go-rehlds-downloader --component rehlds@3.8.1.0,reapi
   go-rehlds-downloader --list`,
@@ -95,6 +95,7 @@ Environment:
 	flags.BoolP("all", "a", false, "download all add-on components")
 	flags.StringP("component", "c", "", `comma-separated component ids; "id@version" pins an explicit version (e.g. rehlds,reapi@3.8.1.0)`)
 	flags.StringP("os", "O", "", `target OS: linux, win32 ("windows" also accepted); empty = every OS`)
+	flags.String("engine", "", engineHelp)
 	flags.StringP("game", "g", "", "target game (e.g. cstrike, valve); restricts components to those compatible with the game")
 	flags.StringP("output", "o", "", "override download directory")
 	flags.BoolP("list", "l", false, "list available components")
@@ -217,7 +218,25 @@ func Run(ctx context.Context, application *app.Application, cmd *cobra.Command) 
 		return 0
 	}
 
-	sel, err := resolveComponents(application, all, componentsFlag, targetGame)
+	engine, _ := cmd.Flags().GetString("engine")
+	var sel selection
+	if engine == "" {
+		sel, err = resolveComponents(application, all, componentsFlag, targetGame)
+	} else if all {
+		err = usagef("--engine and --all are mutually exclusive; select add-ons explicitly with --component")
+	} else {
+		var addons []entity.VersionRequirement
+		if componentsFlag != "" {
+			var parsed []componentRequirement
+			parsed, err = parseComponentRequirements(componentsFlag)
+			for _, r := range parsed {
+				addons = append(addons, entity.VersionRequirement{ID: r.id, Version: r.version})
+			}
+		}
+		if err == nil {
+			sel.requirements, err = withEngine(ctx, application, engine, target(targetOS, targetGame), addons)
+		}
+	}
 	if err != nil {
 		slog.Error("resolve components failed", "error", err)
 		fmt.Fprintf(errOut, "error: %v\n", err)
@@ -262,15 +281,12 @@ func Run(ctx context.Context, application *app.Application, cmd *cobra.Command) 
 	}
 	slog.Info("starting download run", "components", strings.Join(ids, ","), "target_os", osLog, "target_game", targetGame.ID)
 
-	progress := newProgressRenderer(errOut, selected, targetOS)
-	fmt.Fprintf(errOut, "%s %d %s · %s\n", downloadTitleStyle.Render("Preparing"), progress.total, plural("archive", progress.total), displayDownloadTarget(target(targetOS, targetGame)))
-
 	start := time.Now()
 	command := download.Command{
 		TargetOS:         targetOS,
 		TargetGame:       targetGame,
-		Reporter:         progress.Report,
 		PreserveArchives: preserveArchives,
+		ModularBase:      engine != "",
 		OutputDir:        outputDir,
 	}
 	if len(requirements) > 0 {
@@ -278,8 +294,16 @@ func Run(ctx context.Context, application *app.Application, cmd *cobra.Command) 
 	} else {
 		command.Components = selected
 	}
-	results, err := application.Download.Handle(ctx, command)
-	progress.Finish()
+	var results []download.Result
+	if command.ModularBase {
+		results, err = installEngine(ctx, application, command, errOut)
+	} else {
+		progress := newProgressRenderer(errOut, selected, targetOS)
+		fmt.Fprintf(errOut, "%s %d %s · %s\n", downloadTitleStyle.Render("Preparing"), progress.total, plural("archive", progress.total), displayDownloadTarget(target(targetOS, targetGame)))
+		command.Reporter = progress.Report
+		results, err = application.Download.Handle(ctx, command)
+		progress.Finish()
+	}
 	elapsed := time.Since(start)
 
 	if err != nil {

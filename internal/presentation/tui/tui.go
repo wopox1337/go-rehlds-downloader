@@ -15,11 +15,14 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/done"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/download"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/ostarget"
+	planview "github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/plan"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/selection"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/version"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/screens/welcome"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/shared"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getplan"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/listcomponents"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/resolve"
 )
 
 const (
@@ -35,6 +38,8 @@ type screenID int
 const (
 	screenWelcome screenID = iota
 	screenOS
+	screenGame
+	screenEngine
 	screenSelect
 	screenVersion
 	screenConfirm
@@ -59,6 +64,8 @@ type model struct {
 	outputPath          string
 	targetOS            entity.OS
 	targetGame          entity.Game
+	engine              entity.ServerEngine
+	wizard              bool
 	selected            map[int]bool
 	versionRequirements map[string]string
 
@@ -135,15 +142,27 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.targetOS = msg.TargetOS
 		m.targetGame = entity.Game{}
 		slog.Info("target OS set", "os", string(m.targetOS))
+		m.wizard = m.targetOS != ""
+		if m.wizard {
+			m.selected = make(map[int]bool)
+			m.versionRequirements = make(map[string]string)
+			return m.gameScreen(), nil
+		}
 		return m.switchTo(screenSelect, selection.New(m.components, m.selected, m.versionRequirements)), nil
 
 	case shared.BackMsg:
+		if m.wizard {
+			return m.addonScreen(), nil
+		}
 		if msg.VersionRequirements != nil {
 			m.versionRequirements = msg.VersionRequirements
 		}
 		return m.switchTo(screenSelect, selection.New(msg.Components, msg.Selected, m.versionRequirements)), nil
 
 	case shared.BackToOSMsg:
+		if m.wizard {
+			return m.engineScreen(), nil
+		}
 		m.selected = msg.Selected
 		if msg.VersionRequirements != nil {
 			m.versionRequirements = msg.VersionRequirements
@@ -159,6 +178,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case shared.SelectionConfirmedMsg:
 		m.versionRequirements = msg.VersionRequirements
 		m.selected = msg.Selected
+		if m.wizard {
+			reqs := m.engineRequirements()
+			for i, c := range m.components {
+				if m.selected[i] && !m.isEngineComponent(c) {
+					reqs = append(reqs, entity.VersionRequirement{ID: c.ID, Version: m.versionRequirements[c.ID]})
+				}
+			}
+			view := planview.New(m.deps.ctx, m.deps.application.Plan, getplan.Query{
+				Requirements: reqs, TargetOS: m.targetOS, TargetGame: m.targetGame, ModularBase: m.engine != "",
+			})
+			return m.switchTo(screenConfirm, view), view.Init()
+		}
 		m.targetGame = entity.Game{}
 		baseSelected := false
 		for i, c := range msg.Components {
@@ -181,12 +212,31 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.switchTo(screenConfirm, c), c.Init()
 
 	case shared.ServerGameCancelledMsg:
+		if m.wizard {
+			return m.switchTo(screenOS, ostarget.New()), nil
+		}
 		return m.switchTo(screenSelect, selection.New(m.components, m.selected, m.versionRequirements)), nil
 
 	case shared.ServerGameConfirmedMsg:
 		m.targetGame = msg.Game
+		if m.wizard {
+			return m.engineScreen(), nil
+		}
 		c := confirm.New(m.deps.ctx, m.deps.application.GetRelease, m.components, m.selected, m.targetOS, m.versionRequirements)
 		return m.switchTo(screenConfirm, c), c.Init()
+
+	case shared.ServerEngineCancelledMsg:
+		return m.gameScreen(), nil
+
+	case shared.ServerEngineConfirmedMsg:
+		m.engine = msg.Engine
+		m.selected = make(map[int]bool)
+		m.versionRequirements = make(map[string]string)
+		return m.addonScreen(), nil
+
+	case shared.PlanConfirmedMsg:
+		d := download.NewPlanned(m.deps.ctx, m.deps.application.Download, msg.Plan, m.targetOS, m.targetGame, m.layout.Body, m.outputPath)
+		return m.switchTo(screenDownload, d), d.Init()
 
 	case shared.DownloadRequestedMsg:
 		d := download.New(m.deps.ctx, m.deps.application.Download, msg.Components, msg.Releases, msg.TargetOS, m.layout.Body, m.outputPath, msg.VersionRequirements, m.targetGame)
@@ -207,6 +257,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			delete(m.versionRequirements, msg.ComponentID)
 		} else {
 			m.versionRequirements[msg.ComponentID] = msg.Version
+		}
+		if m.wizard {
+			return m.addonScreen(), nil
 		}
 		sel := selection.New(m.components, m.selected, m.versionRequirements)
 		return m.switchTo(screenSelect, sel), nil
@@ -248,6 +301,76 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.screen = nm
 		return m, cmd
 	}
+}
+
+func (m model) gameScreen() model {
+	return m.switchTo(screenGame, ostarget.NewGames(m.deps.application.Catalog.Games(), "Choose the game; engine and add-on choices are checked for it."))
+}
+
+func (m model) target() entity.Target {
+	return entity.Target{Game: m.targetGame, Platform: m.targetOS}
+}
+
+func (m model) engineRequirements() []entity.VersionRequirement {
+	if m.engine == "" {
+		return nil
+	}
+	reqs, _ := m.engine.EngineRequirements(m.target())
+	return reqs
+}
+
+func (m model) engineScreen() model {
+	options := []ostarget.EngineOption{
+		{Label: "HLDS · current Steam branch", Engine: entity.EnginePublic},
+		{Label: "HLDS · Steam Legacy", Engine: entity.EngineLegacy},
+		{Label: "ReHLDS · on Steam Legacy", Engine: entity.EngineReHLDS},
+		{Label: "Existing server · add-ons only"},
+	}
+	for i, o := range options {
+		if o.Engine == "" {
+			continue
+		}
+		reqs, err := o.Engine.EngineRequirements(m.target())
+		if err == nil {
+			_, err = m.deps.application.Resolve.Handle(m.deps.ctx, resolve.Query{Requirements: reqs, Target: m.target()})
+		}
+		if err != nil {
+			options[i].DisabledReason = "not available for this game in the catalog"
+		}
+	}
+	return m.switchTo(screenEngine, ostarget.NewEngines(options, m.targetGame.DisplayName()+" · "+string(m.targetOS)))
+}
+
+func (m model) isEngineComponent(c entity.Component) bool {
+	return c.IsServerBase() || (m.engine != "" && c.ID == "rehlds")
+}
+
+func (m model) addonScreen() model {
+	reasons := make(map[int]string)
+	base := m.engineRequirements()
+	for i, c := range m.components {
+		switch {
+		case m.isEngineComponent(c):
+			reasons[i] = "Engine or base: use the previous step."
+		case !c.CompatibleWithTarget(m.target()):
+			reasons[i] = c.IncompatibleReason(m.target(), entity.GameNames(m.deps.application.Catalog.Games()))
+		default:
+			reqs := append(append([]entity.VersionRequirement{}, base...), entity.VersionRequirement{ID: c.ID, Version: m.versionRequirements[c.ID]})
+			r, err := m.deps.application.Resolve.Handle(m.deps.ctx, resolve.Query{Requirements: reqs, Target: m.target()})
+			if err != nil {
+				reasons[i] = err.Error()
+			} else if m.engine == entity.EngineLegacy {
+				if _, replaced := r.Components["rehlds"]; replaced {
+					reasons[i] = "Requires ReHLDS; choose ReHLDS in the engine step."
+				}
+			}
+		}
+		if reasons[i] != "" {
+			delete(m.selected, i)
+		}
+	}
+	sel := selection.New(m.components, m.selected, m.versionRequirements).WithTarget(m.targetGame.DisplayName()+" · "+string(m.targetOS), reasons, m.engine != "")
+	return m.switchTo(screenSelect, sel)
 }
 
 func compatibleServerGames(games []entity.Game, components []entity.Component, selected map[int]bool, platform entity.OS) []entity.Game {
@@ -375,11 +498,18 @@ func (m model) subtitleView() string {
 		return shared.SubtitleStyle.Render("Welcome")
 	case screenOS:
 		return shared.SubtitleStyle.Render("Select target OS")
+	case screenGame:
+		return shared.SubtitleStyle.Render("Select game")
+	case screenEngine:
+		return shared.SubtitleStyle.Render("Select engine")
 	case screenSelect:
 		return shared.SubtitleStyle.Render("Select components")
 	case screenVersion:
 		return shared.SubtitleStyle.Render("Select version")
 	case screenConfirm:
+		if m.wizard {
+			return shared.SubtitleStyle.Render("Review install plan")
+		}
 		return shared.SubtitleStyle.Render("Confirm versions")
 	case screenDownload:
 		return shared.SubtitleStyle.Render("Downloading...")
@@ -397,10 +527,12 @@ func (m model) tabsView() string {
 	}{
 		{"0", "Intro", m.cur == screenWelcome},
 		{"1", "OS", m.cur == screenOS},
-		{"2", "Select", m.cur == screenSelect || m.cur == screenVersion},
-		{"3", "Confirm", m.cur == screenConfirm},
-		{"4", "Download", m.cur == screenDownload},
-		{"5", "Done", m.cur == screenDone},
+		{"2", "Game", m.cur == screenGame},
+		{"3", "Engine", m.cur == screenEngine},
+		{"4", "Add-ons", m.cur == screenSelect || m.cur == screenVersion},
+		{"5", "Plan", m.cur == screenConfirm},
+		{"6", "Install", m.cur == screenDownload},
+		{"7", "Done", m.cur == screenDone},
 	}
 
 	cells := make([]string, 0, len(steps))
@@ -412,7 +544,10 @@ func (m model) tabsView() string {
 		// The tab cells carry their own horizontal padding via the tab
 		// styles, so the label itself stays compact to keep all six steps
 		// within the minimum supported width (minTerminalWidth).
-		label := fmt.Sprintf("%s · %s", s.num, s.label)
+		label := s.label
+		if m.layout.Content.Width >= 100 {
+			label = fmt.Sprintf("%s · %s", s.num, s.label)
+		}
 		cells = append(cells, style.Render(label))
 	}
 	return lipgloss.JoinHorizontal(lipgloss.Top, cells...)

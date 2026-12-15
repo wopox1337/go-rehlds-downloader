@@ -20,13 +20,18 @@ import (
 type Handler struct {
 	getRelease *getrelease.Handler
 	resolver   *entity.Resolver
+	serverBase port.ServerBaseCatalog
 }
 
 // NewHandler creates a BuildPlan query handler. resolver is optional: when it
 // is nil only the legacy component-list input (Query.Components) is available
 // and a query carrying Requirements fails.
-func NewHandler(getRelease *getrelease.Handler, resolver *entity.Resolver) *Handler {
-	return &Handler{getRelease: getRelease, resolver: resolver}
+func NewHandler(getRelease *getrelease.Handler, resolver *entity.Resolver, serverBase ...port.ServerBaseCatalog) *Handler {
+	h := &Handler{getRelease: getRelease, resolver: resolver}
+	if len(serverBase) > 0 {
+		h.serverBase = serverBase[0]
+	}
+	return h
 }
 
 // Handle builds the plan from the query. Two inputs are supported:
@@ -64,6 +69,19 @@ func (h *Handler) handleComponents(ctx context.Context, q Query) (entity.Downloa
 	if len(q.Components) == 0 {
 		slog.Warn("plan query received no components")
 		return entity.DownloadPlan{}, entity.ErrNoComponents
+	}
+	// An explicit clean base, even in the old aggregate CLI route, must
+	// resolve add-on dependencies. Otherwise unpinned legacy input could
+	// bypass engine compatibility through a transitive ReHLDS dependency.
+	if h.resolver != nil {
+		for _, c := range q.Components {
+			if c.IsServerBase() {
+				for _, item := range q.Components {
+					q.Requirements = append(q.Requirements, entity.VersionRequirement{ID: item.ID})
+				}
+				return h.handleRequirements(ctx, q)
+			}
+		}
 	}
 	items := make([]planComponent, len(q.Components))
 	for i, comp := range q.Components {
@@ -105,6 +123,13 @@ func (h *Handler) handleRequirements(ctx context.Context, q Query) (entity.Downl
 // (network I/O) and assembles the plan in the given — already deterministic —
 // component order.
 func (h *Handler) buildPlan(ctx context.Context, q Query, items []planComponent) (entity.DownloadPlan, error) {
+	versions := make(map[string]string, len(items))
+	for _, item := range items {
+		versions[item.component.ID] = item.version
+	}
+	if err := entity.ValidateEngineCombination(versions); err != nil {
+		return entity.DownloadPlan{}, err
+	}
 	// The clean server owns the initial tree. Move it ahead of add-ons
 	// without disturbing the add-ons' dependency ordering.
 	for i, item := range items {
@@ -138,7 +163,23 @@ func (h *Handler) buildPlan(ctx context.Context, q Query, items []planComponent)
 				cp.Err = err
 				return nil
 			}
-			sources := cp.Component.ActiveSources(q.TargetOS)
+			if cp.Component.IsServerBase() && q.ModularBase {
+				if h.serverBase == nil {
+					cp.Err = errors.New("GoldSrc component catalog is not available")
+					return nil
+				}
+				branch := cp.Version
+				if branch == "" {
+					branch = "public"
+				}
+				cp.Version = branch
+				cp.Artifacts, cp.Err = h.serverBase.Layers(gctx, branch, target)
+				if cp.Err == nil && len(cp.Artifacts) == 0 {
+					cp.Err = errors.New("no GoldSrc layers available for this target")
+				}
+				return nil
+			}
+			sources := cp.Component.ActiveSourcesForTarget(target)
 			if len(sources) == 0 {
 				err := fmt.Errorf("%w: %s (%s)", entity.ErrNoActiveSources, cp.Component.ID, displayOS(q.TargetOS))
 				slog.Error("component has no active sources", "component", cp.Component.ID, "target_os", displayOS(q.TargetOS), "error", err)

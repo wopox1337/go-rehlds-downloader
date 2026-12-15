@@ -92,3 +92,11 @@ type ViewportMsg struct {
 func Quit() tea.Cmd {
 	return func() tea.Msg { return QuitMsg{} }
 }
+
+// ServerEngineConfirmedMsg selects the base engine for a fresh server. Empty
+// means add-ons only: the existing server tree is not replaced.
+type ServerEngineConfirmedMsg struct{ Engine entity.ServerEngine }
+type ServerEngineCancelledMsg struct{}
+
+// PlanConfirmedMsg carries the exact immutable plan shown to the user.
+type PlanConfirmedMsg struct{ Plan entity.DownloadPlan }

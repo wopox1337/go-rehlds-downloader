@@ -120,3 +120,13 @@ Keep Perfetto tracing local and explicitly opt-in. Use fixed stage codes and bou
 - The CI workflow (`.github/workflows/ci.yml`) skips runs for docs-only changes (`**/*.md`, `docs/**`, `LICENSE` via `paths-ignore`); do not wait for CI to pass on such commits.
 - The CI test job is a quality gate: it runs `go test -race -shuffle=on ./...` and requires total statement coverage of at least 75%. Keep provider/download/install tests deterministic with `httptest` and temporary directories; never call the real GitHub API from tests.
 - fish shell completion (Cobra) only works for commands on `PATH`. Until the project ships native packages (winget / Homebrew), the documented workaround is a symlink from a `PATH` dir into `./bin/` — see the "Shell completion" section in README.md. Remove that section once installers place the binary in `PATH`.
+
+### GoldSrc server wizard
+
+For a single OS, the TUI follows OS → game → engine → add-ons → plan → install.
+The resolver handles game and platform dependency constraints for both CLI and
+TUI. `--engine` uses verified modular GoldSrc Builds layers; explicit `hlds`
+component selections remain the aggregate-download interface. ReHLDS overlays
+require the Steam Legacy base, never the current public build. The TUI sends
+the exact successful preview plan to the download handler rather than resolving
+releases a second time.

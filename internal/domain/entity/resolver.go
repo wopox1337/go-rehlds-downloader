@@ -306,6 +306,9 @@ func (r *Resolver) Resolve(req ResolutionRequest) (Resolution, error) {
 	if err := s.resolveOptionals(); err != nil {
 		return Resolution{}, err
 	}
+	if err := ValidateEngineCombination(s.selected); err != nil {
+		return Resolution{}, err
+	}
 	return s.result()
 }
 
@@ -325,11 +328,11 @@ type resolverState struct {
 	optionals   map[string][]ComponentDependency // component id -> optional deps of its selected version
 
 	// Resolution explanation tracking.
-	origin         map[string]ComponentOrigin         // component id -> how it entered the resolution
-	mergedCons     map[string]string                  // component id -> last merged constraint snapshot
-	rejected       map[string][]RejectedCandidate     // component id -> excluded candidates (post-winner)
-	reason         map[string]SelectionReason         // component id -> why this version was selected
-	contribSources map[string][]ConstraintSource      // component id -> unique constraint sources (deduplicated by from+constraint)
+	origin         map[string]ComponentOrigin     // component id -> how it entered the resolution
+	mergedCons     map[string]string              // component id -> last merged constraint snapshot
+	rejected       map[string][]RejectedCandidate // component id -> excluded candidates (post-winner)
+	reason         map[string]SelectionReason     // component id -> why this version was selected
+	contribSources map[string][]ConstraintSource  // component id -> unique constraint sources (deduplicated by from+constraint)
 }
 
 // init seeds the state with the direct requirements and validates them:
@@ -353,7 +356,7 @@ func (s *resolverState) init() error {
 		if s.present[req.ID] {
 			return fmt.Errorf("component %q is requested more than once", req.ID)
 		}
-		if err := 		s.addContribution(req.ID, "req:"+strconv.Itoa(i), req.Constraint, req.Source); err != nil {
+		if err := s.addContribution(req.ID, "req:"+strconv.Itoa(i), req.Constraint, req.Source); err != nil {
 			return err
 		}
 		if s.origin[req.ID] == OriginUnknown {
@@ -852,16 +855,16 @@ func (s *resolverState) findCycle() []string {
 // resolverSnapshot is a deep copy of the mutable state used to roll back
 // failed optional-dependency attempts.
 type resolverSnapshot struct {
-	order       []string
-	present     map[string]bool
-	initialized map[string]bool
-	selected    map[string]string
-	contrib     map[string]map[string]string
-	optionals   map[string][]ComponentDependency
-	origin      map[string]ComponentOrigin
-	mergedCons  map[string]string
-	rejected    map[string][]RejectedCandidate
-	reason      map[string]SelectionReason
+	order          []string
+	present        map[string]bool
+	initialized    map[string]bool
+	selected       map[string]string
+	contrib        map[string]map[string]string
+	optionals      map[string][]ComponentDependency
+	origin         map[string]ComponentOrigin
+	mergedCons     map[string]string
+	rejected       map[string][]RejectedCandidate
+	reason         map[string]SelectionReason
 	contribSources map[string][]ConstraintSource
 }
 

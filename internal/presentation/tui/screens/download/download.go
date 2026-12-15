@@ -34,6 +34,7 @@ type Model struct {
 	rows       []shared.SourceRow
 
 	versionRequirements map[string]string
+	plan                *entity.DownloadPlan
 
 	downloads     map[string]componentProgress
 	order         []string
@@ -97,10 +98,34 @@ func New(ctx context.Context, handler *downloadcmd.Handler, components []entity.
 	}
 }
 
+// NewPlanned initializes the progress rows from the exact selected archive set,
+// including independent server layers and transitive dependencies.
+func NewPlanned(ctx context.Context, handler *downloadcmd.Handler, plan entity.DownloadPlan, platform entity.OS, game entity.Game, viewport shared.Rect, outputDir string) Model {
+	var components []entity.Component
+	for _, cp := range plan.Components {
+		components = append(components, cp.Component)
+	}
+	m := New(ctx, handler, components, nil, platform, viewport, outputDir, nil, game)
+	m.plan = &plan
+	m.rows, m.order = nil, nil
+	m.downloads = make(map[string]componentProgress)
+	m.releases = make(map[string]entity.Release)
+	for _, cp := range plan.Components {
+		for _, a := range cp.Artifacts {
+			row := shared.SourceRow{Component: cp.Component, Source: a.Source}
+			m.rows = append(m.rows, row)
+			m.order = append(m.order, row.Key())
+			m.releases[row.Key()] = entity.Release{TagName: a.Version}
+			m.downloads[row.Key()] = componentProgress{progress: newProgressModel(shared.StatusBarWidth(viewport.Width))}
+		}
+	}
+	return m
+}
+
 // Init starts the download goroutine as a command; the goroutine drives the
 // parallel download with a progress reporter that streams messages.
 func (m Model) Init() tea.Cmd {
-	return startDownloadCmd(m.ctx, m.handler, m.components, m.targetOS, m.outputDir, m.downloadCh, m.downloadStart, m.versionRequirements, m.targetGame)
+	return downloadPlanCmd(m.ctx, m.handler, m.components, m.targetOS, m.outputDir, m.downloadCh, m.downloadStart, m.versionRequirements, m.plan, m.targetGame)
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -205,6 +230,10 @@ func newProgressModel(width int) progress.Model {
 // message from the progress channel; every progress update re-arms
 // drainDownloadCmd so the channel keeps being drained.
 func startDownloadCmd(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, targetOS entity.OS, outputDir string, ch chan tea.Msg, start time.Time, versionRequirements map[string]string, selectedGame ...entity.Game) tea.Cmd {
+	return downloadPlanCmd(ctx, handler, components, targetOS, outputDir, ch, start, versionRequirements, nil, selectedGame...)
+}
+
+func downloadPlanCmd(ctx context.Context, handler *downloadcmd.Handler, components []entity.Component, targetOS entity.OS, outputDir string, ch chan tea.Msg, start time.Time, versionRequirements map[string]string, plan *entity.DownloadPlan, selectedGame ...entity.Game) tea.Cmd {
 	var targetGame entity.Game
 	if len(selectedGame) > 0 {
 		targetGame = selectedGame[0]
@@ -243,7 +272,13 @@ func startDownloadCmd(ctx context.Context, handler *downloadcmd.Handler, compone
 			} else {
 				cmd.Components = components
 			}
-			results, err := handler.Handle(ctx, cmd)
+			var results []downloadcmd.Result
+			var err error
+			if plan != nil {
+				results, err = handler.HandlePlan(ctx, cmd, *plan)
+			} else {
+				results, err = handler.Handle(ctx, cmd)
+			}
 
 			// Always deliver the completion message, even after cancellation, so
 			// the TUI never gets stuck on the "Cancelling downloads..." screen.

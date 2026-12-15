@@ -120,7 +120,7 @@ The program has two modes in one binary:
 
 ### Start with a clean GoldSrc server (no SteamCMD)
 
-Choose **HLDS (clean GoldSrc server)** in the interactive component list or
+Choose **HLDS (clean server)** in the interactive component list or
 request `hlds` with the usual `--component` flag. Select one game and one OS.
 You can install it alone or together with compatible add-ons in one run.
 

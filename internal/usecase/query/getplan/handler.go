@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 	"log/slog"
 	"time"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getrelease"
 	"golang.org/x/sync/errgroup"
 )

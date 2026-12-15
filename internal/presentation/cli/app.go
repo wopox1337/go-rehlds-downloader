@@ -285,6 +285,9 @@ func Run(ctx context.Context, application *app.Application, cmd *cobra.Command) 
 	if err != nil {
 		slog.Error("download run failed", "error", err)
 		fmt.Fprintf(errOut, "error: %v\n", err)
+		if len(results) == 0 {
+			return 1
+		}
 	}
 
 	for _, r := range results {

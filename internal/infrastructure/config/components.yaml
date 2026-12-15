@@ -775,7 +775,7 @@ components:
     },
     {
       id: "hlds",
-      name: "HLDS (clean GoldSrc server)",
+      name: "HLDS (clean server)",
       kind: "server_base",
       sources: [{ kind: "github", url: "https://github.com/hlds-run/goldsrc-builds", os: "linux" },
                 { kind: "github", url: "https://github.com/hlds-run/goldsrc-builds", os: "win32" }],

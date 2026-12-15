@@ -33,7 +33,7 @@ var Keys = KeyMap{
 	),
 	SelectAll: key.NewBinding(
 		key.WithKeys("a"),
-		key.WithHelp("a", "select all"),
+		key.WithHelp("a", "select all add-ons"),
 	),
 	DeselectAll: key.NewBinding(
 		key.WithKeys("d"),

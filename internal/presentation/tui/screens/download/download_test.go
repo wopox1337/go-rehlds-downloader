@@ -276,12 +276,6 @@ func TestDownloadViewScrollHint(t *testing.T) {
 // later rows become visible.
 func TestDownloadScrollRevealsRows(t *testing.T) {
 	m := newTestModel(t)
-	m.order = make([]string, 0, len(m.components))
-	m.downloads = make(map[string]componentProgress, len(m.components))
-	for _, c := range m.components {
-		m.order = append(m.order, c.ID)
-		m.downloads[c.ID] = componentProgress{progress: newProgressModel(shared.StatusBarWidth(100))}
-	}
 	mm, _ := m.Update(shared.ViewportMsg{
 		Viewport: shared.Rect{Width: 100, Height: 6},
 		Content:  shared.Rect{Width: 100, Height: 6},
@@ -289,14 +283,15 @@ func TestDownloadScrollRevealsRows(t *testing.T) {
 	m = mm.(Model)
 
 	// Scroll to the bottom.
-	last := m.components[len(m.components)-1]
-	for i := 0; i < len(m.components); i++ {
+	last := m.rows[len(m.rows)-1]
+	for i := 0; i < len(m.order); i++ {
 		mm, _ := m.Update(tea.KeyMsg{Type: tea.KeyDown})
 		m = mm.(Model)
 	}
 
 	view := m.View()
-	if !strings.Contains(view, last.Name) {
+	visible := m.scroll.WindowRows(m.componentRows())
+	if len(visible) == 0 || visible[len(visible)-1][0] != last.Label() || !strings.Contains(view, strings.Fields(last.Label())[0]) {
 		t.Errorf("after scrolling down the download view should show the last component: %q", view)
 	}
 }

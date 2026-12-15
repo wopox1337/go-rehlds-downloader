@@ -51,6 +51,14 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 	}
 
 	results := planToResults(plan)
+	if len(results) > 0 && results[0].Component.IsServerBase() {
+		if results[0].Err != nil {
+			return skipServerAddons(results), results[0].Err
+		}
+		if err := requireFreshServer(filepath.Join(effectiveOutputDir(cmd), "dist")); err != nil {
+			return nil, err
+		}
+	}
 	planned, unresolved := 0, 0
 	for _, r := range results {
 		if len(r.Archives) == 0 && r.Err != nil {
@@ -94,6 +102,10 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 		return results, err
 	}
 
+	if len(results) > 0 && results[0].Component.IsServerBase() && results[0].Err != nil {
+		return skipServerAddons(results), results[0].Err
+	}
+
 	downloaded := 0
 	for _, r := range results {
 		for _, archive := range r.Archives {
@@ -122,6 +134,9 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 				installFailed++
 				ar.Err = err
 				results[i].Err = err
+				if results[i].Component.IsServerBase() {
+					return skipServerAddons(results), err // do not install any add-on without its requested base
+				}
 				continue
 			}
 			if !cmd.PreserveArchives {
@@ -139,6 +154,23 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 	port.Observe(ctx, "install_artifacts", time.Since(phaseStarted), installAttempted, installFailed)
 	slog.Info("download run finished", "completed", len(results))
 	return results, nil
+}
+
+// skipServerAddons makes a failed base visible in summaries rather than
+// mistakenly reporting downloaded (but never installed) add-ons as successes.
+func skipServerAddons(results []Result) []Result {
+	for i := 1; i < len(results); i++ {
+		err := fmt.Errorf("not installed because the requested HLDS base failed")
+		if results[i].Err == nil {
+			results[i].Err = err
+		}
+		for j := range results[i].Archives {
+			if results[i].Archives[j].Err == nil {
+				results[i].Archives[j].Err = err
+			}
+		}
+	}
+	return results
 }
 
 // planToResults translates a resolved plan into per-component result slots,
@@ -242,7 +274,11 @@ func (h *Handler) postInstall(ctx context.Context, component entity.Component, a
 			cmd.Reporter(sourceID, ar.Artifact.Size, ar.Artifact.Size, "Installing...")
 		}
 		ictx := entity.InstallContext{Build: bc, ArchivePath: ar.SavedPath}
-		if err := h.installer.Install(ctx, component.InstallPlan, ictx); err != nil {
+		install := h.installer.Install
+		if component.IsServerBase() {
+			install = h.installServerBase
+		}
+		if err := install(ctx, component.InstallPlan, ictx); err != nil {
 			slog.Error("installer failed", "component", component.ID, "source", sourceID, "target_os", targetOS, "error", err)
 			if cmd.Reporter != nil {
 				cmd.Reporter(sourceID, ar.Artifact.Size, ar.Artifact.Size, "Install failed")

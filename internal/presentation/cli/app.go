@@ -16,7 +16,6 @@ import (
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/command/download"
-	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/command/stock"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/listcomponents"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/resolve"
 )
@@ -35,7 +34,6 @@ type deps struct {
 	// needed flag values off the executing command. Subcommands registered
 	// only when this provider is present.
 	application func(cmd *cobra.Command) (*app.Application, error)
-	stock       func(*cobra.Command, stock.Command) (stock.Result, error)
 }
 
 // RootOption customizes the root command wiring.
@@ -50,11 +48,6 @@ func WithManifests(l port.ManifestLoader) RootOption {
 // need the full graph (catalog, resolver, downloader).
 func WithApplication(f func(cmd *cobra.Command) (*app.Application, error)) RootOption {
 	return func(d *deps) { d.application = f }
-}
-
-// WithStockInstaller injects the stock-server command handler.
-func WithStockInstaller(run func(*cobra.Command, stock.Command) (stock.Result, error)) RootOption {
-	return func(d *deps) { d.stock = run }
 }
 
 func NewRootCommand(run func(cmd *cobra.Command, args []string) int, opts ...RootOption) *cobra.Command {
@@ -81,6 +74,7 @@ Environment:
 		Example: `  go-rehlds-downloader --all
   go-rehlds-downloader --all --os linux
   go-rehlds-downloader --all --game cstrike --os linux
+  go-rehlds-downloader --component hlds,rehlds --game cstrike --os linux --output ./server
   go-rehlds-downloader --component rehlds,reapi --output ./server
   go-rehlds-downloader --component rehlds@3.8.1.0,reapi
   go-rehlds-downloader --list`,
@@ -98,7 +92,7 @@ Environment:
 	}
 
 	flags := cmd.Flags()
-	flags.BoolP("all", "a", false, "download all components")
+	flags.BoolP("all", "a", false, "download all add-on components")
 	flags.StringP("component", "c", "", `comma-separated component ids; "id@version" pins an explicit version (e.g. rehlds,reapi@3.8.1.0)`)
 	flags.StringP("os", "O", "", `target OS: linux, win32 ("windows" also accepted); empty = every OS`)
 	flags.StringP("game", "g", "", "target game (e.g. cstrike, valve); restricts components to those compatible with the game")
@@ -148,9 +142,6 @@ Environment:
 	}
 	if d.application != nil {
 		cmd.AddCommand(newProvisionCommands(d)...)
-	}
-	if d.stock != nil {
-		cmd.AddCommand(newStockCommand(d.stock))
 	}
 
 	return cmd
@@ -293,6 +284,10 @@ func Run(ctx context.Context, application *app.Application, cmd *cobra.Command) 
 
 	if err != nil {
 		slog.Error("download run failed", "error", err)
+		fmt.Fprintf(errOut, "error: %v\n", err)
+		if len(results) == 0 {
+			return 1
+		}
 	}
 
 	for _, r := range results {
@@ -372,7 +367,13 @@ type selection struct {
 // silently overridden.
 func resolveComponents(application *app.Application, all bool, componentsFlag string, targetGame entity.Game) (selection, error) {
 	if all {
-		return selection{components: application.Catalog.Handle(listcomponents.Query{TargetGame: targetGame.ID})}, nil
+		var components []entity.Component
+		for _, c := range application.Catalog.Handle(listcomponents.Query{TargetGame: targetGame.ID}) {
+			if !c.IsServerBase() {
+				components = append(components, c)
+			}
+		}
+		return selection{components: components}, nil
 	}
 
 	if componentsFlag == "" {

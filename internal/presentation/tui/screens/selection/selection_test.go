@@ -84,29 +84,35 @@ func TestToggleMarks(t *testing.T) {
 	}
 }
 
-// TestSelectAllKeySelectsEverything verifies that the 'a' key marks every
-// component as selected and refreshes the table rows.
-func TestSelectAllKeySelectsEverything(t *testing.T) {
+// Bulk opt-in keeps clean base unselected; explicit selection is preserved.
+func TestSelectAllKeySelectsAddons(t *testing.T) {
 	m := newTestModel(t)
-
-	mm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")})
+	press := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")}
+	mm, cmd := m.Update(press)
 	if cmd != nil {
-		t.Errorf("Update(a) cmd = %v, want nil", cmd)
+		t.Fatalf("Update(a) cmd = %v, want nil", cmd)
 	}
 	updated := mm.(Model)
-	for i := range updated.components {
-		if !updated.selected[i] {
-			t.Errorf("component %d not selected after select all", i)
-		}
-	}
+	baseIndex := -1
 	rows := updated.table.Rows()
-	if len(rows) == 0 {
-		t.Fatal("table has no rows")
-	}
-	for i := range rows {
-		if rows[i][0] != checkedMark {
-			t.Errorf("rows[%d] marker = %q, want %q", i, rows[i][0], checkedMark)
+	for i, c := range updated.components {
+		want := !c.IsServerBase()
+		mark := checkedMark
+		if !want {
+			baseIndex = i
+			mark = uncheckedMark
 		}
+		if updated.selected[i] != want || rows[i][0] != mark {
+			t.Errorf("%s selected = %t marked %q; want %t, %q", c.ID, updated.selected[i], rows[i][0], want, mark)
+		}
+	}
+	if baseIndex < 0 {
+		t.Fatal("HLDS missing from normal catalog")
+	}
+	updated = updated.toggleAt(baseIndex)
+	mm, _ = updated.Update(press)
+	if !mm.(Model).selected[baseIndex] {
+		t.Fatal("bulk selection dropped explicitly selected HLDS")
 	}
 }
 

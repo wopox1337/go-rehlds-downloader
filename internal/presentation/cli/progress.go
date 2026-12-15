@@ -173,7 +173,7 @@ func printDownloadSummary(w io.Writer, results []download.Result, elapsed time.D
 	}
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, downloadSuccessStyle.Render(summary))
-	if outputPath != "" {
+	if installed > 0 && outputPath != "" {
 		fmt.Fprintf(w, "%s %s\n", downloadMetaStyle.Render("Files installed in"), filepath.Join(outputPath, "dist"))
 	}
 }

@@ -173,10 +173,12 @@ func (m Model) toggleAt(i int) Model {
 	return m.refreshSelectionRows()
 }
 
-// selectAll marks every component as selected.
+// selectAll selects add-ons, leaving the explicitly opt-in server base unchanged.
 func (m Model) selectAll() Model {
 	for i := range m.components {
-		m.selected[i] = true
+		if !m.components[i].IsServerBase() {
+			m.selected[i] = true
+		}
 	}
 	return m.refreshSelectionRows()
 }

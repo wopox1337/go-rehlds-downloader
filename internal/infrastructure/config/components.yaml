@@ -1,5 +1,14 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/wopox1337/go-rehlds-downloader/refs/heads/main/.vscode/components.schema.json
 version: "1.0"
+games:
+  - { id: cstrike, name: "Counter-Strike 1.6" }
+  - { id: valve, name: "Half-Life" }
+  - { id: dod, name: "Day of Defeat" }
+  - { id: tfc, name: "Team Fortress Classic" }
+  - { id: dmc, name: "Deathmatch Classic" }
+  - { id: ricochet, name: "Ricochet" }
+  - { id: gearbox, name: "Half-Life: Opposing Force" }
+  - { id: czero, name: "Counter-Strike: Condition Zero" }
 components:
   [
     {
@@ -763,5 +772,17 @@ components:
             to: "{{ .GameDir }}/addons/amxmodx/",
           },
         ],
+    },
+    {
+      id: "hlds",
+      name: "HLDS (clean server)",
+      kind: "server_base",
+      sources: [{ kind: "github", url: "https://github.com/hlds-run/goldsrc-builds", os: "linux" },
+                { kind: "github", url: "https://github.com/hlds-run/goldsrc-builds", os: "win32" }],
+      supported_os: ["linux", "win32"],
+      games: ["cstrike", "valve", "dod", "tfc", "dmc", "ricochet", "gearbox", "czero"],
+      versions: [{ version: "public", tag: "public", name: "Current Steam branch" },
+                 { version: "steam_legacy", tag: "steam_legacy", name: "Steam legacy branch" }],
+      install_plan: [{ op: "extract", from: "**", to: "./" }],
     },
   ]

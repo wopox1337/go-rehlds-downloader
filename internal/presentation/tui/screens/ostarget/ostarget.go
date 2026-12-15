@@ -26,13 +26,16 @@ const (
 type option struct {
 	label    string
 	targetOS entity.OS
+	game     entity.Game
 }
 
 // Model is the target OS selection screen: the user picks one OS to restrict
 // downloads to, or All to fetch every OS source without filtering.
 type Model struct {
-	options []option
-	cursor  int
+	games       bool
+	gameMessage string
+	options     []option
+	cursor      int
 
 	help     help.Model
 	showHelp bool
@@ -51,6 +54,15 @@ func New() Model {
 		},
 		help: help.New(),
 	}
+}
+
+// NewGames reuses the target chooser for a selected clean server base.
+func NewGames(games []entity.Game, message string) Model {
+	m := Model{games: true, gameMessage: message, help: help.New()}
+	for _, game := range games {
+		m.options = append(m.options, option{label: game.DisplayName(), game: game})
+	}
+	return m
 }
 
 func (m Model) Init() tea.Cmd { return nil }
@@ -73,6 +85,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, shared.Keys.Quit):
 			return m, shared.Quit()
 		case key.Matches(msg, shared.Keys.Back):
+			if m.games {
+				return m, func() tea.Msg { return shared.ServerGameCancelledMsg{} }
+			}
 			return m, func() tea.Msg {
 				return shared.BackToWelcomeMsg{}
 			}
@@ -98,12 +113,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) View() string {
 	var b strings.Builder
 
-	b.WriteString(shared.TitleStyle.Render("  Choose the target OS"))
-	b.WriteString("\n")
-	b.WriteString(shared.MutedStyle.Render("Pick one OS to download only its archives, or All to fetch every OS."))
+	if m.games {
+		b.WriteString(shared.TitleStyle.Render("  Choose the game for HLDS"))
+		b.WriteString("\n")
+		b.WriteString(shared.MutedStyle.Render(m.gameMessage))
+	} else {
+		b.WriteString(shared.TitleStyle.Render("  Choose the target OS"))
+		b.WriteString("\n")
+		b.WriteString(shared.MutedStyle.Render("Pick one OS to download only its archives, or All to fetch every OS."))
+	}
 	b.WriteString("\n\n")
 
-	for i, o := range m.options {
+	first, last := m.visibleOptions()
+	for i := first; i < last; i++ {
+		o := m.options[i]
 		mark := uncheckedMark
 		if i == m.cursor {
 			mark = checkedMark
@@ -128,6 +151,13 @@ func (m Model) View() string {
 // toggleAt emits the OSConfirmedMsg for the highlighted option so the router
 // can remember the target OS and move on to component selection.
 func (m Model) toggleAt(i int) (tea.Model, tea.Cmd) {
+	if i < 0 || i >= len(m.options) {
+		return m, nil
+	}
+	if m.games {
+		game := m.options[i].game
+		return m, func() tea.Msg { return shared.ServerGameConfirmedMsg{Game: game} }
+	}
 	os := m.options[i].targetOS
 	slog.Info("target OS selected", "os", string(os))
 	return m, func() tea.Msg {
@@ -140,12 +170,22 @@ func (m Model) TargetOS() entity.OS {
 	return m.options[m.cursor].targetOS
 }
 
+func (m Model) visibleOptions() (first, last int) {
+	limit := len(m.options)
+	if m.games && m.content.Height > 0 {
+		limit = min(limit, max(1, m.content.Height-optionRowOffset-5))
+	}
+	first = max(0, m.cursor-limit+1)
+	return first, min(len(m.options), first+limit)
+}
+
 // optionAt maps a viewport-relative Y coordinate to the option under the
 // pointer, or -1 when the pointer is not over the option list. Each option
 // renders as a single line.
 func (m Model) optionAt(y int) int {
-	row := y - optionRowOffset
-	if row < 0 || row >= len(m.options) {
+	first, last := m.visibleOptions()
+	row := y - optionRowOffset + first
+	if row < first || row >= last {
 		return -1
 	}
 	return row
@@ -185,6 +225,9 @@ func (m Model) toggleHelp() Model {
 }
 
 func (m Model) statusBarView() string {
+	if len(m.options) == 0 {
+		return ""
+	}
 	return shared.StatusBarStyle.Render(fmt.Sprintf(
 		" Target: %s",
 		m.options[m.cursor].label,

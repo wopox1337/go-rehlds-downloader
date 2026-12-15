@@ -98,13 +98,14 @@ The TUI is the biggest layer; follow these rules when touching it.
 
 ## Stock GoldSrc installs
 
-The opt-in CLI `stock` command selects one game, OS and Steam branch from the
-published `hlds-run/goldsrc-builds` release assets; it never contributes to
-`--all` or changes the component catalog. The stock command uses the existing
-tagged release, SHA-256 transfer and install adapters. The stock handler rejects
-an existing target `dist/`, installs into a private staging directory and only
-promotes it after verifying the launcher and game files. Keep this initial
-installation separate from any subsequent, explicitly selected addons.
+The optional `hlds` catalog component installs a clean game-server tree
+before any selected add-ons. The CLI and TUI share the normal plan/download
+path; require one target game and OS when selecting this component. Use the
+explicit `public` release by default and the existing version picker or
+`hlds@steam_legacy` for the older branch. Do not select the base automatically
+with bulk selection. Resolve an exact release asset with SHA-256, reject
+existing `dist/`, stage and verify the base before promotion, and do not
+apply add-ons when the requested base fails.
 
 ## Local diagnostics
 

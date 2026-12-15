@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 	"log/slog"
 	"time"
 
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
+	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/port"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/usecase/query/getrelease"
 	"golang.org/x/sync/errgroup"
 )
@@ -31,7 +31,7 @@ func NewHandler(getRelease *getrelease.Handler, resolver *entity.Resolver) *Hand
 
 // Handle builds the plan from the query. Two inputs are supported:
 //
-//   - Query.Components (legacy): the plan preserves the query order and no
+//   - Query.Components (legacy): add-ons preserve the query order and no
 //     version is resolved.
 //   - Query.Requirements: the dependency resolver selects the concrete
 //     versions and the transitive component set first; the plan then follows
@@ -42,7 +42,8 @@ func NewHandler(getRelease *getrelease.Handler, resolver *entity.Resolver) *Hand
 //
 // Release resolution for every source runs concurrently (network I/O), but the
 // produced plan preserves deterministic ordering; failures are recorded per
-// source/component instead of aborting the whole run.
+// source/component instead of aborting the whole run. A selected server base
+// precedes any add-ons and requires exactly one game and platform.
 func (h *Handler) Handle(ctx context.Context, q Query) (entity.DownloadPlan, error) {
 	if len(q.Requirements) > 0 {
 		return h.handleRequirements(ctx, q)
@@ -104,6 +105,21 @@ func (h *Handler) handleRequirements(ctx context.Context, q Query) (entity.Downl
 // (network I/O) and assembles the plan in the given — already deterministic —
 // component order.
 func (h *Handler) buildPlan(ctx context.Context, q Query, items []planComponent) (entity.DownloadPlan, error) {
+	// The clean server owns the initial tree. Move it ahead of add-ons
+	// without disturbing the add-ons' dependency ordering.
+	for i, item := range items {
+		if !item.component.IsServerBase() {
+			continue
+		}
+		if q.TargetGame.ID == "" || (q.TargetOS != entity.OSLinux && q.TargetOS != entity.OSWin32) {
+			return entity.DownloadPlan{}, fmt.Errorf("component %s requires one target game and one OS (use --game and --os)", item.component.ID)
+		}
+		if i != 0 && items[0].component.IsServerBase() {
+			return entity.DownloadPlan{}, errors.New("select only one clean server base")
+		}
+		copy(items[1:i+1], items[:i])
+		items[0] = item
+	}
 	plan := entity.DownloadPlan{Components: make([]entity.ComponentPlan, len(items))}
 	target := entity.Target{Game: q.TargetGame, Platform: q.TargetOS}
 	gameNames := entity.GameNames([]entity.Game{q.TargetGame})
@@ -132,7 +148,7 @@ func (h *Handler) buildPlan(ctx context.Context, q Query, items []planComponent)
 
 			lookup := h.runReleaseLookup()
 			for _, src := range sources {
-				artifact, err := h.resolveArtifact(gctx, cp.Component, src, q.TargetOS, items[idx].version, lookup)
+				artifact, err := h.resolveArtifact(gctx, cp.Component, src, q.TargetOS, q.TargetGame, items[idx].version, lookup)
 				if err != nil {
 					slog.Error("artifact resolution failed", "component", cp.Component.ID, "source", entity.SourceKeyFor(cp.Component.ID, src), "error", err)
 					cp.Failures = append(cp.Failures, entity.SourceFailure{Source: src, Err: err})
@@ -154,7 +170,7 @@ func (h *Handler) buildPlan(ctx context.Context, q Query, items []planComponent)
 // resolveArtifact resolves the release of one source and selects the concrete
 // asset to download, returning it as an Artifact. When version is non-empty,
 // the specific release tagged with that version is fetched instead of the latest.
-func (h *Handler) resolveArtifact(ctx context.Context, component entity.Component, src entity.ComponentSource, targetOS entity.OS, version string, lookup releaseLookup) (result entity.Artifact, resultErr error) {
+func (h *Handler) resolveArtifact(ctx context.Context, component entity.Component, src entity.ComponentSource, targetOS entity.OS, game entity.Game, version string, lookup releaseLookup) (result entity.Artifact, resultErr error) {
 	ctx, endSpan := port.BeginSpan(ctx, "op_release_source", true)
 	defer func() { endSpan(resultErr) }()
 	sourceID := entity.SourceKeyFor(component.ID, src)
@@ -168,6 +184,9 @@ func (h *Handler) resolveArtifact(ctx context.Context, component entity.Componen
 	}
 	slog.Debug("release resolved", "component", component.ID, "source", sourceID, "tag", release.TagName, "assets", len(release.Assets))
 
+	if component.IsServerBase() {
+		return resolveServerBase(component, src, targetOS, game, version, release)
+	}
 	pattern, err := src.RenderAssetPattern(targetOS)
 	if err != nil {
 		port.Observe(ctx, "asset_pattern_error", 0, 1, 1)

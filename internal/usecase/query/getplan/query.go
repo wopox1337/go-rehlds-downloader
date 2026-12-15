@@ -25,4 +25,6 @@ type Query struct {
 	Requirements []entity.VersionRequirement
 	TargetOS     entity.OS
 	TargetGame   entity.Game
+	// ModularBase resolves the ordered GoldSrc layers instead of a legacy aggregate archive.
+	ModularBase bool
 }

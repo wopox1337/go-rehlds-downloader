@@ -104,6 +104,8 @@ type Component struct {
 	SupportedOS    []OS              `json:"supported_os,omitempty" yaml:"supported_os,omitempty"`
 	SupportedGames []string          `json:"supported_games,omitempty" yaml:"supported_games,omitempty"`
 	InstallPlan    InstallPlan       `json:"install_plan,omitempty" yaml:"install_plan,omitempty"`
+	// Dependencies apply to every version, including unversioned direct archives.
+	Dependencies []ComponentDependency `json:"dependencies,omitempty" yaml:"dependencies,omitempty"`
 	// Versions are the version-specific metadata this component declares, in
 	// declaration order. A nil Versions keeps the legacy latest-only behavior:
 	// the component resolves its latest release and carries no version
@@ -115,6 +117,17 @@ type Component struct {
 	// composition; a non-empty CatalogID means ID carries the qualified
 	// "catalogID:componentID" form.
 	CatalogID string `json:"catalog_id,omitempty" yaml:"catalog_id,omitempty"`
+}
+
+// DependenciesFor returns component-wide and version-specific requirements
+// in declaration order. It also works for latest-only sources (no version).
+func (c Component) DependenciesFor(version string) []ComponentDependency {
+	for _, v := range c.Versions {
+		if v.Version == version && len(v.Dependencies) != 0 {
+			return append(append([]ComponentDependency(nil), c.Dependencies...), v.Dependencies...)
+		}
+	}
+	return c.Dependencies
 }
 
 // QualifiedID returns the catalog-qualified component ID ("catalogID:componentID")
@@ -142,6 +155,23 @@ func (c Component) ActiveSources(targetOS OS) []ComponentSource {
 	for _, s := range c.Sources {
 		if s.OS == "" || targetOS == "" || s.OS == targetOS {
 			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// ActiveSourcesForTarget excludes the built-in Counter-Strike AMX Mod X
+// extension when building another game's server. Base AMX Mod X still applies
+// where the catalog supports it. An unspecified game keeps the original set.
+func (c Component) ActiveSourcesForTarget(target Target) []ComponentSource {
+	sources := c.ActiveSources(target.Platform)
+	if c.ID != "amxmodx" || !target.HasGame() || target.Game.ID == "cstrike" {
+		return sources
+	}
+	out := sources[:0]
+	for _, src := range sources {
+		if src.Variant != "cstrike" {
+			out = append(out, src)
 		}
 	}
 	return out

@@ -149,6 +149,10 @@
           "type": "array",
           "items": { "$ref": "#/$defs/installOp" }
         },
+        "dependencies": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/dependency" }
+        },
         "versions": {
           "type": "array",
           "items": { "$ref": "#/$defs/version" }
@@ -219,7 +223,7 @@
       "properties": {
         "op": {
           "type": "string",
-          "enum": ["extract", "create_dir", "copy", "move", "delete", "patch"]
+          "enum": ["extract", "create_dir", "copy", "move", "delete", "make_executable", "patch"]
         },
         "os": { "$ref": "#/$defs/os" },
         "from": { "type": "string", "minLength": 1 },
@@ -257,7 +261,7 @@
         },
         {
           "if": {
-            "properties": { "op": { "const": "create_dir" } },
+            "properties": { "op": { "enum": ["create_dir", "make_executable"] } },
             "required": ["op"]
           },
           "then": { "required": ["path"] }

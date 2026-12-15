@@ -103,7 +103,8 @@ func New(opts Options) (*Application, error) {
 		slog.Error("failed to build component resolver", "error", err)
 		return nil, fmt.Errorf("init resolver: %w", err)
 	}
-	getPlanHandler := getplan.NewHandler(getReleaseHandler, versionResolver)
+	// Modular tags are moving channels; never compare a current manifest to cached old asset metadata.
+	getPlanHandler := getplan.NewHandler(getReleaseHandler, versionResolver, githubclient.NewServerBaseCatalog(resolver))
 	resolveHandler := resolve.NewHandler(versionResolver)
 	installerAdapter := installer.NewAdapter()
 	downloadHandler := download.NewHandler(getPlanHandler, storage, installerAdapter)

@@ -28,6 +28,10 @@ type Model struct {
 	selected            map[int]bool
 	versionRequirements map[string]string // componentID → pinned version, empty = latest
 
+	disabledReasons map[int]string
+	allowEmpty      bool
+	targetLabel     string
+
 	table    table.Model
 	help     help.Model
 	showHelp bool
@@ -53,6 +57,12 @@ func New(components []entity.Component, selected map[int]bool, versionRequiremen
 		help:                help.New(),
 	}
 	return m
+}
+
+// WithTarget enables compatibility UI for a server selected in the wizard.
+func (m Model) WithTarget(label string, reasons map[int]string, allowEmpty bool) Model {
+	m.targetLabel, m.disabledReasons, m.allowEmpty = label, reasons, allowEmpty
+	return m.refreshSelectionRows()
 }
 
 func (m Model) Init() tea.Cmd { return nil }
@@ -94,7 +104,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, shared.Keys.Help):
 			return m.toggleHelp(), nil
 		case key.Matches(msg, shared.Keys.Start):
-			if m.selectedCount() > 0 {
+			if m.selectedCount() > 0 || m.allowEmpty {
 				slog.Info("selection confirmed", "selected", m.selectedCount())
 				return m, func() tea.Msg {
 					return shared.SelectionConfirmedMsg{
@@ -120,6 +130,12 @@ func (m Model) View() string {
 	var b strings.Builder
 
 	b.WriteString(m.table.View())
+	if m.targetLabel != "" {
+		b.WriteString("\n" + shared.MutedStyle.Render(m.targetLabel))
+	}
+	if reason := m.disabledReasons[m.table.Cursor()]; reason != "" {
+		b.WriteString("\n" + shared.MutedStyle.Render(reason))
+	}
 	b.WriteString("\n")
 	if hint := m.scrollHint(); hint != "" {
 		b.WriteString(hint)
@@ -169,6 +185,9 @@ func selectionRows(components []entity.Component, selected map[int]bool, version
 }
 
 func (m Model) toggleAt(i int) Model {
+	if i < 0 || i >= len(m.components) || m.disabledReasons[i] != "" {
+		return m
+	}
 	m.selected[i] = !m.selected[i]
 	return m.refreshSelectionRows()
 }
@@ -176,7 +195,7 @@ func (m Model) toggleAt(i int) Model {
 // selectAll selects add-ons, leaving the explicitly opt-in server base unchanged.
 func (m Model) selectAll() Model {
 	for i := range m.components {
-		if !m.components[i].IsServerBase() {
+		if !m.components[i].IsServerBase() && m.disabledReasons[i] == "" {
 			m.selected[i] = true
 		}
 	}
@@ -199,7 +218,7 @@ func (m Model) openVersionScreen() (Model, tea.Cmd) {
 		return m, nil
 	}
 	c := m.components[cursor]
-	if len(c.Versions) == 0 {
+	if len(c.Versions) == 0 || m.disabledReasons[cursor] != "" {
 		return m, nil
 	}
 	slog.Debug("opening version screen", "component", c.ID)
@@ -227,7 +246,13 @@ func (m Model) SelectedRequirement(id string) string {
 // refreshSelectionRows rebuilds the table rows so the selection markers stay
 // in sync with the current selection state.
 func (m Model) refreshSelectionRows() Model {
-	m.table.SetRows(selectionRows(m.components, m.selected, m.versionRequirements))
+	rows := selectionRows(m.components, m.selected, m.versionRequirements)
+	for i := range rows {
+		if m.disabledReasons[i] != "" {
+			rows[i][0] = "×"
+		}
+	}
+	m.table.SetRows(rows)
 	return m
 }
 
@@ -275,6 +300,9 @@ func (m Model) selectionVisibleRows() int {
 		1 + // blank
 		lipgloss.Height(m.helpView()) +
 		1 // scroll hint line
+	if m.targetLabel != "" {
+		below += 2
+	} // target and compatible/disabled reason
 	h := m.content.Height - below
 	if h < 3 {
 		h = 3

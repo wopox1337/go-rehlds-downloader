@@ -306,6 +306,9 @@ func (r *Resolver) Resolve(req ResolutionRequest) (Resolution, error) {
 	if err := s.resolveOptionals(); err != nil {
 		return Resolution{}, err
 	}
+	if err := ValidateEngineCombination(s.selected); err != nil {
+		return Resolution{}, err
+	}
 	return s.result()
 }
 
@@ -325,11 +328,11 @@ type resolverState struct {
 	optionals   map[string][]ComponentDependency // component id -> optional deps of its selected version
 
 	// Resolution explanation tracking.
-	origin         map[string]ComponentOrigin         // component id -> how it entered the resolution
-	mergedCons     map[string]string                  // component id -> last merged constraint snapshot
-	rejected       map[string][]RejectedCandidate     // component id -> excluded candidates (post-winner)
-	reason         map[string]SelectionReason         // component id -> why this version was selected
-	contribSources map[string][]ConstraintSource      // component id -> unique constraint sources (deduplicated by from+constraint)
+	origin         map[string]ComponentOrigin     // component id -> how it entered the resolution
+	mergedCons     map[string]string              // component id -> last merged constraint snapshot
+	rejected       map[string][]RejectedCandidate // component id -> excluded candidates (post-winner)
+	reason         map[string]SelectionReason     // component id -> why this version was selected
+	contribSources map[string][]ConstraintSource  // component id -> unique constraint sources (deduplicated by from+constraint)
 }
 
 // init seeds the state with the direct requirements and validates them:
@@ -353,7 +356,7 @@ func (s *resolverState) init() error {
 		if s.present[req.ID] {
 			return fmt.Errorf("component %q is requested more than once", req.ID)
 		}
-		if err := 		s.addContribution(req.ID, "req:"+strconv.Itoa(i), req.Constraint, req.Source); err != nil {
+		if err := s.addContribution(req.ID, "req:"+strconv.Itoa(i), req.Constraint, req.Source); err != nil {
 			return err
 		}
 		if s.origin[req.ID] == OriginUnknown {
@@ -533,18 +536,7 @@ func (s *resolverState) selectVersion(id, sel string) error {
 	s.selected[id] = sel
 	delete(s.optionals, id)
 
-	c := s.r.components[id]
-	if sel == "" {
-		return nil // latest-only component declares no dependencies
-	}
-	var v ComponentVersion
-	for _, cand := range c.Versions {
-		if cand.Version == sel {
-			v = cand
-			break
-		}
-	}
-	for j, dep := range v.Dependencies {
+	for j, dep := range s.r.components[id].DependenciesFor(sel) {
 		key := "dep:" + id + ":" + sel + ":" + strconv.Itoa(j)
 		if dep.Optional {
 			s.optionals[id] = append(s.optionals[id], dep)
@@ -685,32 +677,19 @@ func (s *resolverState) result() (Resolution, error) {
 		if _, ok := s.pins[id]; ok {
 			rc.Pinned = true
 		}
-		if s.selected[id] != "" {
-			c := s.r.components[id]
-			var v ComponentVersion
-			for _, cand := range c.Versions {
-				if cand.Version == s.selected[id] {
-					v = cand
-					break
+		for j, dep := range s.r.components[id].DependenciesFor(s.selected[id]) {
+			version, ok := s.selected[dep.ID]
+			if !ok {
+				continue // dropped optional dependency
+			}
+			if dep.Optional {
+				if _, ok := s.contrib[dep.ID][s.optionalKey(id, j)]; !ok {
+					continue // optional dropped; target present via another path
 				}
 			}
-			for j, dep := range v.Dependencies {
-				version, ok := s.selected[dep.ID]
-				if !ok {
-					continue // dropped optional dependency
-				}
-				if dep.Optional {
-					if _, ok := s.contrib[dep.ID][s.optionalKey(id, j)]; !ok {
-						continue // optional dropped; target present via another path
-					}
-				}
-				rc.Dependencies = append(rc.Dependencies, ResolvedDependency{
-					ID:         dep.ID,
-					Version:    version,
-					Constraint: dep.Constraint,
-					Optional:   dep.Optional,
-				})
-			}
+			rc.Dependencies = append(rc.Dependencies, ResolvedDependency{
+				ID: dep.ID, Version: version, Constraint: dep.Constraint, Optional: dep.Optional,
+			})
 		}
 		res.Components[id] = rc
 
@@ -782,20 +761,8 @@ func (s *resolverState) installOrder() ([]string, error) {
 // resolvedDeps returns the dependency ids of id's selected version that are
 // part of the resolution, in declaration order.
 func (s *resolverState) resolvedDeps(id string) []string {
-	sel := s.selected[id]
-	if sel == "" {
-		return nil
-	}
-	c := s.r.components[id]
-	var v ComponentVersion
-	for _, cand := range c.Versions {
-		if cand.Version == sel {
-			v = cand
-			break
-		}
-	}
 	var out []string
-	for j, dep := range v.Dependencies {
+	for j, dep := range s.r.components[id].DependenciesFor(s.selected[id]) {
 		if dep.Optional {
 			if _, ok := s.contrib[dep.ID][s.optionalKey(id, j)]; !ok {
 				continue // optional dropped; target present via another path
@@ -852,16 +819,16 @@ func (s *resolverState) findCycle() []string {
 // resolverSnapshot is a deep copy of the mutable state used to roll back
 // failed optional-dependency attempts.
 type resolverSnapshot struct {
-	order       []string
-	present     map[string]bool
-	initialized map[string]bool
-	selected    map[string]string
-	contrib     map[string]map[string]string
-	optionals   map[string][]ComponentDependency
-	origin      map[string]ComponentOrigin
-	mergedCons  map[string]string
-	rejected    map[string][]RejectedCandidate
-	reason      map[string]SelectionReason
+	order          []string
+	present        map[string]bool
+	initialized    map[string]bool
+	selected       map[string]string
+	contrib        map[string]map[string]string
+	optionals      map[string][]ComponentDependency
+	origin         map[string]ComponentOrigin
+	mergedCons     map[string]string
+	rejected       map[string][]RejectedCandidate
+	reason         map[string]SelectionReason
 	contribSources map[string][]ConstraintSource
 }
 

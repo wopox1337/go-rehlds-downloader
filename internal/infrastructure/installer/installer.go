@@ -150,6 +150,12 @@ func executeOp(ctx context.Context, root *os.Root, op entity.InstallOp, ictx ent
 			return err
 		}
 		return extractArchive(ctx, root, ictx.ArchivePath, from, to, toDir)
+	case entity.OpMakeExecutable:
+		name, err := renderPath(op.Path, false)
+		if err != nil {
+			return err
+		}
+		return makeExecutable(root, name)
 	case entity.OpCreateDir, entity.OpDelete:
 		name, err := renderPath(op.Path, op.Kind == entity.OpCreateDir)
 		if err != nil {
@@ -182,6 +188,17 @@ func executeOp(ctx context.Context, root *os.Root, op entity.InstallOp, ictx ent
 	default:
 		return fmt.Errorf("unsupported install op %q", op.Kind)
 	}
+}
+
+func makeExecutable(root *os.Root, name string) error {
+	fi, err := root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !fi.Mode().IsRegular() {
+		return fmt.Errorf("make_executable target %q is not a regular file", name)
+	}
+	return root.Chmod(name, fi.Mode().Perm()|0o111)
 }
 
 func renderTemplate(expr string, bc entity.BuildContext) (string, error) {

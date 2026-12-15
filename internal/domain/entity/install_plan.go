@@ -20,6 +20,8 @@ const (
 	OpExtract InstallOpKind = "extract"
 	// OpCreateDir creates a directory under the target tree.
 	OpCreateDir InstallOpKind = "create_dir"
+	// OpMakeExecutable grants execute permission to a regular file beneath the target.
+	OpMakeExecutable InstallOpKind = "make_executable"
 	// OpCopy copies a file or directory within the target tree.
 	OpCopy InstallOpKind = "copy"
 	// OpMove moves a file or directory within the target tree.
@@ -46,8 +48,8 @@ const (
 // InstallOp is a single typed operation of an InstallPlan. Only the fields
 // relevant to the operation kind are used; the rest must stay empty.
 type InstallOp struct {
-	// Kind is the operation type: extract, create_dir, copy, move, delete or
-	// patch.
+	// Kind is the operation type: extract, create_dir, copy, move, delete,
+	// make_executable or patch.
 	Kind InstallOpKind `json:"op" yaml:"op"`
 	// OS restricts the operation to one target OS (linux/win32); empty means
 	// the operation runs for every target OS.
@@ -60,8 +62,8 @@ type InstallOp struct {
 	// marks a directory destination for extract.
 	To string `json:"to,omitempty" yaml:"to,omitempty"`
 
-	// Path is the directory to create (create_dir) or the file/directory to
-	// delete (delete).
+	// Path is the directory to create, the file/directory to delete, or the
+	// regular file to make executable.
 	Path string `json:"path,omitempty" yaml:"path,omitempty"`
 
 	// File is the config file patched by a patch operation.
@@ -137,9 +139,9 @@ func (op InstallOp) validate() error {
 		if err := validateTemplate(op.To); err != nil {
 			return err
 		}
-	case OpCreateDir:
+	case OpCreateDir, OpMakeExecutable:
 		if op.Path == "" {
-			return errors.New("create_dir requires path")
+			return fmt.Errorf("%s requires path", op.Kind)
 		}
 		if err := validateTemplate(op.Path); err != nil {
 			return err
@@ -184,7 +186,7 @@ func (op InstallOp) validate() error {
 			return err
 		}
 	default:
-		return fmt.Errorf("unknown install op %q (supported: extract, create_dir, copy, move, delete, patch)", op.Kind)
+		return fmt.Errorf("unknown install op %q (supported: extract, create_dir, copy, move, delete, make_executable, patch)", op.Kind)
 	}
 	if op.OS != "" && op.OS != OSLinux && op.OS != OSWin32 {
 		return fmt.Errorf("invalid target os %q (supported: linux, win32)", op.OS)

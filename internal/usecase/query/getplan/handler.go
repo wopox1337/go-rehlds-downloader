@@ -20,13 +20,18 @@ import (
 type Handler struct {
 	getRelease *getrelease.Handler
 	resolver   *entity.Resolver
+	serverBase port.ServerBaseCatalog
 }
 
 // NewHandler creates a BuildPlan query handler. resolver is optional: when it
 // is nil only the legacy component-list input (Query.Components) is available
 // and a query carrying Requirements fails.
-func NewHandler(getRelease *getrelease.Handler, resolver *entity.Resolver) *Handler {
-	return &Handler{getRelease: getRelease, resolver: resolver}
+func NewHandler(getRelease *getrelease.Handler, resolver *entity.Resolver, serverBase ...port.ServerBaseCatalog) *Handler {
+	h := &Handler{getRelease: getRelease, resolver: resolver}
+	if len(serverBase) > 0 {
+		h.serverBase = serverBase[0]
+	}
+	return h
 }
 
 // Handle builds the plan from the query. Two inputs are supported:
@@ -54,8 +59,9 @@ func (h *Handler) Handle(ctx context.Context, q Query) (entity.DownloadPlan, err
 // planComponent is one planned component together with the catalog version id
 // the resolver selected for it ("" when no version was resolved).
 type planComponent struct {
-	component entity.Component
-	version   string
+	component    entity.Component
+	version      string
+	dependencies []entity.ResolvedDependency
 }
 
 // handleComponents builds the plan for the legacy component-list input,
@@ -64,6 +70,19 @@ func (h *Handler) handleComponents(ctx context.Context, q Query) (entity.Downloa
 	if len(q.Components) == 0 {
 		slog.Warn("plan query received no components")
 		return entity.DownloadPlan{}, entity.ErrNoComponents
+	}
+	// Resolve dependencies even on the legacy input path when assembling a
+	// new base or when a directly selected component declares universal
+	// requirements. Never let an unpinned add-on bypass dependency checks.
+	if h.resolver != nil {
+		for _, c := range q.Components {
+			if c.IsServerBase() || len(c.Dependencies) > 0 {
+				for _, item := range q.Components {
+					q.Requirements = append(q.Requirements, entity.VersionRequirement{ID: item.ID})
+				}
+				return h.handleRequirements(ctx, q)
+			}
+		}
 	}
 	items := make([]planComponent, len(q.Components))
 	for i, comp := range q.Components {
@@ -95,7 +114,8 @@ func (h *Handler) handleRequirements(ctx context.Context, q Query) (entity.Downl
 		if !ok {
 			continue
 		}
-		items = append(items, planComponent{component: comp, version: resolution.Components[id].Version})
+		resolved := resolution.Components[id]
+		items = append(items, planComponent{component: comp, version: resolved.Version, dependencies: resolved.Dependencies})
 	}
 	slog.Info("resolved component set", "components", len(items), "requirements", len(q.Requirements))
 	return h.buildPlan(ctx, q, items)
@@ -105,6 +125,13 @@ func (h *Handler) handleRequirements(ctx context.Context, q Query) (entity.Downl
 // (network I/O) and assembles the plan in the given — already deterministic —
 // component order.
 func (h *Handler) buildPlan(ctx context.Context, q Query, items []planComponent) (entity.DownloadPlan, error) {
+	versions := make(map[string]string, len(items))
+	for _, item := range items {
+		versions[item.component.ID] = item.version
+	}
+	if err := entity.ValidateEngineCombination(versions); err != nil {
+		return entity.DownloadPlan{}, err
+	}
 	// The clean server owns the initial tree. Move it ahead of add-ons
 	// without disturbing the add-ons' dependency ordering.
 	for i, item := range items {
@@ -119,6 +146,9 @@ func (h *Handler) buildPlan(ctx context.Context, q Query, items []planComponent)
 		}
 		copy(items[1:i+1], items[:i])
 		items[0] = item
+	}
+	if q.ModularBase && items[0].component.IsServerBase() {
+		items = prioritizeModularOverlays(items)
 	}
 	plan := entity.DownloadPlan{Components: make([]entity.ComponentPlan, len(items))}
 	target := entity.Target{Game: q.TargetGame, Platform: q.TargetOS}
@@ -138,7 +168,23 @@ func (h *Handler) buildPlan(ctx context.Context, q Query, items []planComponent)
 				cp.Err = err
 				return nil
 			}
-			sources := cp.Component.ActiveSources(q.TargetOS)
+			if cp.Component.IsServerBase() && q.ModularBase {
+				if h.serverBase == nil {
+					cp.Err = errors.New("GoldSrc component catalog is not available")
+					return nil
+				}
+				branch := cp.Version
+				if branch == "" {
+					branch = "public"
+				}
+				cp.Version = branch
+				cp.Artifacts, cp.Err = h.serverBase.Layers(gctx, branch, target)
+				if cp.Err == nil && len(cp.Artifacts) == 0 {
+					cp.Err = errors.New("no GoldSrc layers available for this target")
+				}
+				return nil
+			}
+			sources := cp.Component.ActiveSourcesForTarget(target)
 			if len(sources) == 0 {
 				err := fmt.Errorf("%w: %s (%s)", entity.ErrNoActiveSources, cp.Component.ID, displayOS(q.TargetOS))
 				slog.Error("component has no active sources", "component", cp.Component.ID, "target_os", displayOS(q.TargetOS), "error", err)
@@ -165,6 +211,37 @@ func (h *Handler) buildPlan(ctx context.Context, q Query, items []planComponent)
 		return entity.DownloadPlan{}, err
 	}
 	return plan, nil
+}
+
+// prioritizeModularOverlays keeps the clean layers first, then replaces the
+// engine and GameDLL ahead of unrelated add-ons. A declared prerequisite
+// always wins over this presentation preference.
+func prioritizeModularOverlays(items []planComponent) []planComponent {
+	byID := make(map[string]planComponent, len(items))
+	for _, item := range items {
+		byID[item.component.ID] = item
+	}
+	order := make([]planComponent, 0, len(items))
+	seen := make(map[string]bool, len(items))
+	var add func(string)
+	add = func(id string) {
+		item, ok := byID[id]
+		if !ok || seen[id] {
+			return
+		}
+		seen[id] = true
+		for _, dep := range item.dependencies {
+			add(dep.ID)
+		}
+		order = append(order, item)
+	}
+	add(items[0].component.ID)
+	add("rehlds")
+	add("regamedll")
+	for _, item := range items {
+		add(item.component.ID)
+	}
+	return order
 }
 
 // resolveArtifact resolves the release of one source and selects the concrete

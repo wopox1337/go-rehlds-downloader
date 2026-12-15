@@ -27,12 +27,15 @@ type option struct {
 	label    string
 	targetOS entity.OS
 	game     entity.Game
+	engine   EngineOption
 }
 
 // Model is the target OS selection screen: the user picks one OS to restrict
 // downloads to, or All to fetch every OS source without filtering.
 type Model struct {
 	games       bool
+	wizard      bool
+	engines     bool
 	gameMessage string
 	options     []option
 	cursor      int
@@ -56,11 +59,47 @@ func New() Model {
 	}
 }
 
+// NewWizard prescribes a single-platform starting point for the common
+// install flow. The download-all option is still available explicitly.
+func NewWizard(preferred entity.OS) Model {
+	m := New()
+	m.wizard = true
+	if preferred == "" {
+		preferred = shared.EffectiveTargetOS()
+	}
+	m.options = []option{
+		{label: "Linux x86", targetOS: entity.OSLinux},
+		{label: "Windows x86", targetOS: entity.OSWin32},
+		{label: "All platforms — add-on archives only"},
+	}
+	for i, o := range m.options {
+		if o.targetOS == preferred {
+			m.cursor = i
+		}
+	}
+	return m
+}
+
 // NewGames reuses the target chooser for a selected clean server base.
 func NewGames(games []entity.Game, message string) Model {
 	m := Model{games: true, gameMessage: message, help: help.New()}
 	for _, game := range games {
 		m.options = append(m.options, option{label: game.DisplayName(), game: game})
+	}
+	return m
+}
+
+// EngineOption describes one engine choice or why it is unavailable.
+type EngineOption struct {
+	Label          string
+	Engine         entity.ServerEngine
+	DisabledReason string
+}
+
+func NewEngines(options []EngineOption, message string) Model {
+	m := Model{engines: true, gameMessage: message, help: help.New()}
+	for _, e := range options {
+		m.options = append(m.options, option{label: e.Label, engine: e})
 	}
 	return m
 }
@@ -85,6 +124,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, shared.Keys.Quit):
 			return m, shared.Quit()
 		case key.Matches(msg, shared.Keys.Back):
+			if m.engines {
+				return m, func() tea.Msg { return shared.ServerEngineCancelledMsg{} }
+			}
 			if m.games {
 				return m, func() tea.Msg { return shared.ServerGameCancelledMsg{} }
 			}
@@ -113,14 +155,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) View() string {
 	var b strings.Builder
 
-	if m.games {
-		b.WriteString(shared.TitleStyle.Render("  Choose the game for HLDS"))
+	if m.engines {
+		b.WriteString(shared.TitleStyle.Render("  Choose the server engine"))
+		b.WriteString("\n")
+		b.WriteString(shared.MutedStyle.Render(m.gameMessage))
+	} else if m.games {
+		b.WriteString(shared.TitleStyle.Render("  Choose the target game"))
 		b.WriteString("\n")
 		b.WriteString(shared.MutedStyle.Render(m.gameMessage))
 	} else {
 		b.WriteString(shared.TitleStyle.Render("  Choose the target OS"))
 		b.WriteString("\n")
-		b.WriteString(shared.MutedStyle.Render("Pick one OS to download only its archives, or All to fetch every OS."))
+		if m.wizard {
+			b.WriteString(shared.MutedStyle.Render("Choose the server OS, not the computer running this tool."))
+		} else {
+			b.WriteString(shared.MutedStyle.Render("Pick one OS to download only its archives, or All to fetch every OS."))
+		}
 	}
 	b.WriteString("\n\n")
 
@@ -132,6 +182,9 @@ func (m Model) View() string {
 			mark = checkedMark
 		}
 		line := fmt.Sprintf(" %s %s", mark, o.label)
+		if o.engine.DisabledReason != "" {
+			line += " — " + o.engine.DisabledReason
+		}
 		if i == m.cursor {
 			b.WriteString(shared.SelectedStyle.Render(line))
 		} else {
@@ -154,6 +207,13 @@ func (m Model) toggleAt(i int) (tea.Model, tea.Cmd) {
 	if i < 0 || i >= len(m.options) {
 		return m, nil
 	}
+	if m.engines {
+		opt := m.options[i].engine
+		if opt.DisabledReason != "" {
+			return m, nil
+		}
+		return m, func() tea.Msg { return shared.ServerEngineConfirmedMsg{Engine: opt.Engine} }
+	}
 	if m.games {
 		game := m.options[i].game
 		return m, func() tea.Msg { return shared.ServerGameConfirmedMsg{Game: game} }
@@ -172,7 +232,7 @@ func (m Model) TargetOS() entity.OS {
 
 func (m Model) visibleOptions() (first, last int) {
 	limit := len(m.options)
-	if m.games && m.content.Height > 0 {
+	if (m.games || m.engines) && m.content.Height > 0 {
 		limit = min(limit, max(1, m.content.Height-optionRowOffset-5))
 	}
 	first = max(0, m.cursor-limit+1)

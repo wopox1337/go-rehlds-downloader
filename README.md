@@ -120,27 +120,37 @@ The program has two modes in one binary:
 
 ### Start with a clean GoldSrc server (no SteamCMD)
 
-Choose **HLDS (clean server)** in the interactive component list or
-request `hlds` with the usual `--component` flag. Select one game and one OS.
-You can install it alone or together with compatible add-ons in one run.
+The interactive installer takes you through **OS → game → engine → add-ons →
+install plan**. Choose the current HLDS build, Steam Legacy, or ReHLDS on a
+Steam Legacy base. Add-ons that don't match the game or engine are disabled;
+highlight one to see why. For example, Day of Defeat keeps its own GameDLL and
+does not offer ReGameDLL_CS or its bundled bots. On a new Counter-Strike server,
+select ReHLDS to use ReGameDLL_CS; choosing its bots also selects ReGameDLL_CS.
+ReHLDS overlay support in this
+catalog is currently limited to Counter-Strike 1.6.
 
 ```sh
-go-rehlds-downloader --component hlds --game valve --os linux --output ./half-life
-go-rehlds-downloader --component hlds,rehlds --game cstrike --os linux --output ./server
-go-rehlds-downloader --component hlds@steam_legacy --game dod --os windows --output ./dod
+go-rehlds-downloader --engine hlds-public --game valve --os linux --output ./half-life
+go-rehlds-downloader --engine hlds-legacy --game dod --os windows --output ./dod
+go-rehlds-downloader install --engine rehlds --game cstrike --os linux --component regamedll_bots --output ./server
+go-rehlds-downloader plan --engine rehlds --game cstrike --os linux
 ```
 
 Games: `valve`, `cstrike`, `dod`, `tfc`, `dmc`, `ricochet`, `gearbox`, and
-`czero`. The current Steam branch (`public`) is the default; press `v` on HLDS
-in the TUI to pin `steam_legacy`. The [GoldSrc Builds catalog](https://hlds-run.github.io/goldsrc-builds/#server-catalog)
-lists the published x86 archives. A missing build is reported without falling
-back. The downloader checks the release SHA-256, extracts the base into a
-temporary directory, validates the launcher and game files, then moves the tree
-to `<output>/dist/` before applying any selected add-ons. If the base fails,
-add-ons are not installed. Use a fresh output directory when selecting HLDS;
-to add components to an existing server, omit `hlds`. Bulk selection (`--all`
-and the TUI's `a` shortcut) does not automatically add the clean base.
-Installing files does not start a multiplayer server.
+`czero`. The wizard and `--engine` compose independently packaged runtime,
+engine, base game data, and the selected game from
+[GoldSrc Builds](https://hlds-run.github.io/goldsrc-builds/). The installer
+checks the asset sizes and SHA-256 digests and stages the clean tree before
+installing any add-ons. It never silently substitutes a different Steam branch.
+Use a fresh output directory to assemble a new server. To select add-ons for
+an existing server, omit `--engine` or choose **Existing server · add-ons only**.
+Installing the files does not launch a server.
+
+Existing scripts can still use `--component hlds` to install the full public
+archive or `--component hlds@steam_legacy` for the full Steam Legacy archive.
+For a ReHLDS overlay on a full archive, use
+`--component hlds@steam_legacy,rehlds`: pairing ReHLDS with public HLDS is not
+supported. `--all` remains an add-ons-only download.
 
 ### TUI mode
 
@@ -159,22 +169,22 @@ not inside a pipe or an editor emulator without a TTY.
 |-----|--------|
 | `↑` / `↓` or `j` / `k` | Move through the component / OS list |
 | `SPACE` | Select / deselect a component, choose an OS |
-| `a` | Select all components (Select step) |
+| `a` | Select all compatible add-ons |
 | `d` | Deselect all components (Select step) |
 | `v` | Open the version picker for the highlighted component (Select step) |
-| `ENTER` | Confirm OS / selection, start download |
+| `ENTER` | Confirm the current step or start installation from the plan |
 | `ESC` / `BACKSPACE` | Go back |
 | `?` | Full key help |
 | `Q` / `Ctrl+C` | Quit |
-| Any key | Leave the final screen (step 5) |
+| Any key | Leave the final screen |
 
 Mouse works in terminals with mouse reporting (iTerm2, kitty, WezTerm,
 Alacritty, Windows Terminal, Cursor/VSCode): wheel scroll and click-to-select
 both work.
 
-The flow starts with an **OS selection** step: pick **All** (every OS, the
-default), **Linux** or **Win32**. All downloads every source of every OS;
-picking one OS restricts the run to that OS's archives.
+The flow starts with the **server OS**. Choose **Linux x86** or **Windows x86**
+to open the game and engine selectors. **All platforms** downloads add-on
+archives without choosing or replacing a server base.
 
 On the **Select** step, pressing `v` on a highlighted component opens the
 **version picker** (available for components with declared `versions:`):
@@ -370,10 +380,14 @@ Fields:
 - `install_plan` — the declarative steps that assemble the archive into the
   output directory's `dist/` subfolder and patch config files after install.
   Each step is an operation with `op` (`extract`, `create_dir`, `copy`,
-  `move`, `delete`, `patch`) and an optional `os` filter; `extract` needs
+  `move`, `delete`, `make_executable`, `patch`) and an optional `os` filter.
+  `make_executable` needs a regular-file `path` inside the installation root;
+  `extract` needs
   `from` (glob inside the archive) and `to`, `patch` needs `file` plus
   `action` (`append_unique` / `replace_or_add`) and `value` (and `key` for
   `replace_or_add`). Paths support the `{{ .GameDir }}` template;
+- `dependencies` — applies to every version, including direct archives with no
+  version tags. Entries use the same schema as version-specific dependencies.
 - `versions` — optional version-specific metadata (dependencies, yanked
   state, notes); see [Component versions](#component-versions). A component
   without a `versions` block keeps the legacy latest-only behavior.

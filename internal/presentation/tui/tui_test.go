@@ -58,7 +58,7 @@ func TestContinueSwitchesToOSSelection(t *testing.T) {
 	}
 }
 
-func TestOSConfirmedSwitchesToSelection(t *testing.T) {
+func TestSingleOSConfirmedSwitchesToGame(t *testing.T) {
 	m := newTestModel(t)
 	m.targetOS = entity.OSLinux
 
@@ -66,14 +66,14 @@ func TestOSConfirmedSwitchesToSelection(t *testing.T) {
 	if cmd != nil {
 		t.Errorf("cmd = %v, want nil", cmd)
 	}
-	if mm.(model).cur != screenSelect {
-		t.Errorf("cur = %v, want screenSelect", mm.(model).cur)
+	if mm.(model).cur != screenGame {
+		t.Errorf("cur = %v, want screenGame", mm.(model).cur)
 	}
 	if mm.(model).targetOS != entity.OSWin32 {
 		t.Errorf("targetOS = %q, want win32", mm.(model).targetOS)
 	}
-	if _, ok := mm.(model).screen.(selection.Model); !ok {
-		t.Errorf("screen = %T, want selection.Model", mm.(model).screen)
+	if _, ok := mm.(model).screen.(ostarget.Model); !ok {
+		t.Errorf("screen = %T, want ostarget.Model", mm.(model).screen)
 	}
 }
 
@@ -138,7 +138,7 @@ func TestBackToOSPreservesSelectionAndVersionRequirements(t *testing.T) {
 
 	// Re-confirming the OS must hand the preserved selection back to the
 	// selection screen instead of resetting it.
-	mm, _ = upd.Update(shared.OSConfirmedMsg{TargetOS: entity.OSLinux})
+	mm, _ = upd.Update(shared.OSConfirmedMsg{})
 	sm := mm.(model).screen.(selection.Model)
 	if !sm.Selected(0) || !sm.Selected(2) {
 		t.Errorf("selection after OS re-confirm = %v, want preserved", sm)
@@ -312,9 +312,11 @@ func TestTabsHighlightActiveScreen(t *testing.T) {
 	}{
 		{screenWelcome, "Intro"},
 		{screenOS, "OS"},
-		{screenSelect, "Select"},
-		{screenConfirm, "Confirm"},
-		{screenDownload, "Download"},
+		{screenGame, "Game"},
+		{screenEngine, "Engine"},
+		{screenSelect, "Add-ons"},
+		{screenConfirm, "Plan"},
+		{screenDownload, "Install"},
 		{screenDone, "Done"},
 	} {
 		m.cur = tc.cur
@@ -786,5 +788,45 @@ func TestServerBaseGameSelectionFiltersAddons(t *testing.T) {
 	}
 	if got := compatibleServerGames(games, components, map[int]bool{0: true}, ""); len(got) != 0 {
 		t.Fatal("multi-OS install would mix base files")
+	}
+}
+
+func TestWizardDayOfDefeatUsesStockEngine(t *testing.T) {
+	m := newTestModel(t)
+	mm, _ := m.Update(shared.OSConfirmedMsg{TargetOS: entity.OSLinux})
+	m = mm.(model)
+	mm, _ = m.Update(shared.ServerGameConfirmedMsg{Game: entity.Game{ID: "dod", Name: "Day of Defeat"}})
+	m = mm.(model)
+	if m.cur != screenEngine || !strings.Contains(m.screen.View(), "not available for this game") {
+		t.Fatalf("Expected disabled ReHLDS option: %s", m.screen.View())
+	}
+	mm, _ = m.Update(shared.ServerEngineConfirmedMsg{Engine: entity.EngineLegacy})
+	m = mm.(model)
+	for i, c := range m.components {
+		if c.ID == "regamedll_bots" || c.ID == "regamedll" {
+			sel := m.screen.(selection.Model)
+			sm, _ := sel.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+			if sm.(selection.Model).Selected(i) {
+				t.Fatalf("%s wrongly selected", c.ID)
+			}
+		}
+	}
+	mm, _ = m.Update(shared.BackToOSMsg{})
+	if mm.(model).cur != screenEngine {
+		t.Fatal("Esc from add-ons should return to engine")
+	}
+}
+
+func TestWizardCounterStrikeEngineChoice(t *testing.T) {
+	m := newTestModel(t)
+	mm, _ := m.Update(shared.OSConfirmedMsg{TargetOS: entity.OSWin32})
+	m = mm.(model)
+	mm, _ = m.Update(shared.ServerGameConfirmedMsg{Game: entity.Game{ID: "cstrike", Name: "Counter-Strike 1.6"}})
+	m = mm.(model)
+	mm, _ = m.Update(shared.ServerEngineConfirmedMsg{Engine: entity.EngineReHLDS})
+	m = mm.(model)
+	reqs := m.engineRequirements()
+	if len(reqs) != 2 || reqs[0].Version != "steam_legacy" || reqs[1].ID != "rehlds" {
+		t.Fatalf("%+v", reqs)
 	}
 }

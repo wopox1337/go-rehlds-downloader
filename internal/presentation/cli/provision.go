@@ -35,8 +35,9 @@ func newProvisionCommands(d *deps) []*cobra.Command {
 func addSelectionFlags(flags *pflag.FlagSet) {
 	flags.String("manifest", "", "declarative environment manifest (YAML) describing the desired state")
 	flags.StringP("component", "c", "", `comma-separated component ids; "id@version" pins an explicit version`)
-	flags.BoolP("all", "a", false, "select all catalog components")
+	flags.BoolP("all", "a", false, "select all add-on components")
 	flags.StringP("os", "O", "", `target OS: linux, win32; empty = every OS (overrides --manifest when set explicitly)`)
+	flags.String("engine", "", engineHelp)
 	flags.StringP("game", "g", "", `target game id (overrides --manifest when set explicitly)`)
 }
 
@@ -46,6 +47,7 @@ type provisionSelection struct {
 	requirements []entity.VersionRequirement
 	targetOS     entity.OS
 	targetGame   entity.Game
+	modularBase  bool
 }
 
 // buildProvisionSelection derives the command's selection from either
@@ -56,8 +58,12 @@ func buildProvisionSelection(ctx context.Context, application *app.Application, 
 	manifestPath, _ := cmd.Flags().GetString("manifest")
 	componentsFlag, _ := cmd.Flags().GetString("component")
 	all, _ := cmd.Flags().GetBool("all")
+	engine, _ := cmd.Flags().GetString("engine")
 
 	var sel provisionSelection
+	if engine != "" && all {
+		return sel, usagef("--engine and --all are mutually exclusive; select add-ons explicitly with --component")
+	}
 
 	switch {
 	case manifestPath != "":
@@ -79,7 +85,7 @@ func buildProvisionSelection(ctx context.Context, application *app.Application, 
 		sel.requirements = desire.Requirements
 		sel.targetOS = desire.TargetOS
 		sel.targetGame = desire.TargetGame
-	case componentsFlag != "" || all:
+	case componentsFlag != "" || all || engine != "":
 		var reqs []componentRequirement
 		if componentsFlag != "" {
 			// Explicit ids win over --all, mirroring the root flow.
@@ -88,12 +94,14 @@ func buildProvisionSelection(ctx context.Context, application *app.Application, 
 				return sel, usagef("%v", err)
 			}
 			reqs = parsed
-		} else {
+		} else if all {
 			for _, c := range application.Catalog.Handle(listcomponents.Query{}) {
-				reqs = append(reqs, componentRequirement{id: c.ID})
+				if !c.IsServerBase() {
+					reqs = append(reqs, componentRequirement{id: c.ID})
+				}
 			}
 		}
-		if len(reqs) == 0 {
+		if len(reqs) == 0 && engine == "" {
 			return sel, usagef("no components selected")
 		}
 		sel.requirements = make([]entity.VersionRequirement, 0, len(reqs))
@@ -132,6 +140,14 @@ func buildProvisionSelection(ctx context.Context, application *app.Application, 
 			return sel, usagef("%v", err)
 		}
 		sel.targetGame = game
+	}
+	if engine != "" {
+		reqs, err := withEngine(ctx, application, engine, target(sel.targetOS, sel.targetGame), sel.requirements)
+		if err != nil {
+			return sel, err
+		}
+		sel.requirements = reqs
+		sel.modularBase = true
 	}
 	return sel, nil
 }
@@ -181,7 +197,7 @@ func newProvisionApp(d *deps, cmd *cobra.Command) (*app.Application, int, error)
 // --- resolve ---------------------------------------------------------------
 
 type resolveJSONResult struct {
-	Target     targetJSON         `json:"target"`
+	Target     targetJSON          `json:"target"`
 	Components []resolvedEntryJSON `json:"components"`
 }
 
@@ -279,17 +295,17 @@ func printResolution(w io.Writer, sel provisionSelection, resolution entity.Reso
 // --- plan ------------------------------------------------------------------
 
 type planJSONResult struct {
-	Target     targetJSON    `json:"target"`
+	Target     targetJSON          `json:"target"`
 	Components []componentPlanJSON `json:"components"`
 }
 
 type componentPlanJSON struct {
-	ID        string        `json:"id"`
-	Name      string        `json:"name,omitempty"`
-	Version   string        `json:"version,omitempty"`
+	ID        string         `json:"id"`
+	Name      string         `json:"name,omitempty"`
+	Version   string         `json:"version,omitempty"`
 	Artifacts []artifactJSON `json:"artifacts,omitempty"`
-	Failures  []string      `json:"failures,omitempty"`
-	Error     string        `json:"error,omitempty"`
+	Failures  []string       `json:"failures,omitempty"`
+	Error     string         `json:"error,omitempty"`
 }
 
 type artifactJSON struct {
@@ -332,6 +348,7 @@ never writes files, so it is safe for CI previews before a real install.`,
 				Requirements: sel.requirements,
 				TargetOS:     sel.targetOS,
 				TargetGame:   sel.targetGame,
+				ModularBase:  sel.modularBase,
 			})
 			if err != nil {
 				slogError(cmd, "planning failed", err)
@@ -467,19 +484,25 @@ selection and apply each component's install steps serially in resolution order
 			}
 			preserveArchives, _ := cmd.Flags().GetBool("preserve-archives")
 
-			progress := newProgressRenderer(errOut, selected, sel.targetOS)
-			fmt.Fprintf(errOut, "%s %d %s · %s\n", downloadTitleStyle.Render("Preparing"), progress.total, plural("archive", progress.total), displayDownloadTarget(target(sel.targetOS, sel.targetGame)))
-
 			start := time.Now()
-			results, err := application.Download.Handle(ctx, download.Command{
+			request := download.Command{
 				TargetOS:         sel.targetOS,
 				TargetGame:       sel.targetGame,
-				Reporter:         progress.Report,
+				ModularBase:      sel.modularBase,
 				PreserveArchives: preserveArchives,
 				OutputDir:        outputDir,
 				Requirements:     sel.requirements,
-			})
-			progress.Finish()
+			}
+			var results []download.Result
+			if request.ModularBase {
+				results, err = installEngine(ctx, application, request, errOut)
+			} else {
+				progress := newProgressRenderer(errOut, selected, sel.targetOS)
+				fmt.Fprintf(errOut, "%s %d %s · %s\n", downloadTitleStyle.Render("Preparing"), progress.total, plural("archive", progress.total), displayDownloadTarget(target(sel.targetOS, sel.targetGame)))
+				request.Reporter = progress.Report
+				results, err = application.Download.Handle(ctx, request)
+				progress.Finish()
+			}
 			elapsed := time.Since(start)
 
 			if err != nil {

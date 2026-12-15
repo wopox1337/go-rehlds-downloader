@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -209,5 +210,28 @@ func TestExecute_UnsupportedArchive(t *testing.T) {
 	ictx := entity.InstallContext{Build: bc, ArchivePath: archive}
 	if err := Execute(context.Background(), plan, ictx); err == nil {
 		t.Fatal("expected unsupported archive error")
+	}
+}
+
+func TestMakeExecutableRepairsLinuxLauncher(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no POSIX execute permission")
+	}
+	target := t.TempDir()
+	path := filepath.Join(target, "hlds_linux")
+	if err := os.WriteFile(path, []byte("launcher"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plan := entity.InstallPlan{{Kind: entity.OpMakeExecutable, OS: entity.OSLinux, Path: "hlds_linux"}}
+	ictx := entity.InstallContext{Build: entity.BuildContext{TargetDir: target, TargetOS: entity.OSLinux}}
+	if err := Execute(context.Background(), plan, ictx); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("launcher permission not repaired: %v, %v", info, err)
+	}
+	plan[0].Path = "."
+	if err := Execute(context.Background(), plan, ictx); err == nil {
+		t.Fatal("allowed a directory to be chmodded")
 	}
 }

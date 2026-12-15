@@ -464,3 +464,21 @@ func TestBuildSeriesSharesOneReleaseAcrossAllMatchingSources(t *testing.T) {
 		}
 	}
 }
+
+func TestModularOverlayPriorityRespectsDependencies(t *testing.T) {
+	item := func(id string, deps ...string) planComponent {
+		p := planComponent{component: entity.Component{ID: id}}
+		for _, dep := range deps {
+			p.dependencies = append(p.dependencies, entity.ResolvedDependency{ID: dep})
+		}
+		return p
+	}
+	items := []planComponent{item("hlds"), item("amxmodx"), item("reapi"), item("regamedll", "reapi"), item("regamedll_bots", "regamedll"), item("rehlds")}
+	out := prioritizeModularOverlays(items)
+	want := []string{"hlds", "rehlds", "reapi", "regamedll", "amxmodx", "regamedll_bots"}
+	for i, p := range out {
+		if p.component.ID != want[i] {
+			t.Fatalf("position %d = %q, want %q", i, p.component.ID, want[i])
+		}
+	}
+}

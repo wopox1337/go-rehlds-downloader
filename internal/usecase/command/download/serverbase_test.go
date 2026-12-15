@@ -80,3 +80,72 @@ func TestServerBaseInstallsBeforeAddonsOrStops(t *testing.T) {
 		})
 	}
 }
+
+type modularInstaller struct {
+	t      *testing.T
+	stages []string
+	bad    bool
+}
+
+func (m *modularInstaller) Install(_ context.Context, _ entity.InstallPlan, ictx entity.InstallContext) error {
+	layer := filepath.Base(ictx.ArchivePath)
+	dir := ictx.Build.TargetDir
+	m.stages = append(m.stages, layer)
+	if !strings.HasPrefix(filepath.Base(filepath.Dir(dir)), ".goldsrc-") {
+		m.t.Fatalf("layer %q installed outside staging directory (%s)", layer, dir)
+	}
+	for i, prior := range m.stages[:len(m.stages)-1] {
+		if _, err := os.Stat(filepath.Join(dir, prior+".marker")); err != nil {
+			m.t.Fatalf("prior layer %d %q not staged before %q: %v", i, prior, layer, err)
+		}
+	}
+	if m.bad && layer == "dod" {
+		return errors.New("bad layer")
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "dod"), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, layer+".marker"), []byte("layer"), 0o644); err != nil {
+		return err
+	}
+	switch layer {
+	case "engine":
+		return os.WriteFile(filepath.Join(dir, "hlds_linux"), []byte("launcher"), 0o755)
+	case "dod":
+		return os.WriteFile(filepath.Join(dir, "dod", "liblist.gam"), []byte("metadata"), 0o644)
+	}
+	return nil
+}
+
+func TestInstallAllLayersAtomicallyInManifestOrder(t *testing.T) {
+	for _, name := range []string{"success", "rollback"} {
+		t.Run(name, func(t *testing.T) {
+			out := t.TempDir()
+			in := &modularInstaller{t: t, bad: name == "rollback"}
+			h := NewHandler(nil, nil, in)
+			result := Result{Component: entity.Component{ID: "hlds"}}
+			for _, id := range []string{"runtime", "engine", "base", "dod"} {
+				result.Archives = append(result.Archives, ArchiveResult{SavedPath: filepath.Join(out, id), Artifact: entity.Artifact{Name: id}})
+			}
+			err := h.installServerBase(context.Background(), &result, Command{TargetOS: entity.OSLinux, TargetGame: entity.Game{ID: "dod"}, OutputDir: out})
+			if strings.Join(in.stages, ",") != "runtime,engine,base,dod" {
+				t.Fatalf("stages=%v", in.stages)
+			}
+			if in.bad {
+				if err == nil || !strings.Contains(err.Error(), "bad layer") || result.Archives[3].Err == nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if _, err := os.Stat(filepath.Join(out, "dist")); !os.IsNotExist(err) {
+					t.Fatalf("partially published: %v", err)
+				}
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := os.Stat(filepath.Join(out, "dist", "dod", "liblist.gam")); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}

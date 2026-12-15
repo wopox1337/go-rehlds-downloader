@@ -43,13 +43,19 @@ func NewHandler(getPlan *getplan.Handler, storage port.FileStorage, installer po
 // yields useful per-component status.
 func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 	phaseStarted := time.Now()
-	plan, err := h.getPlan.Handle(ctx, getplan.Query{Components: cmd.Components, Requirements: cmd.Requirements, TargetOS: cmd.TargetOS, TargetGame: cmd.TargetGame})
+	plan, err := h.getPlan.Handle(ctx, getplan.Query{Components: cmd.Components, Requirements: cmd.Requirements, TargetOS: cmd.TargetOS, TargetGame: cmd.TargetGame, ModularBase: cmd.ModularBase})
 	if err != nil {
 		port.Observe(ctx, "resolve_artifacts", time.Since(phaseStarted), 1, 1)
 		slog.Warn("download plan build failed", "error", err)
 		return nil, err
 	}
 
+	return h.HandlePlan(ctx, cmd, plan)
+}
+
+// HandlePlan installs the exact plan returned by Plan.Handle and confirmed by the user.
+func (h *Handler) HandlePlan(ctx context.Context, cmd Command, plan entity.DownloadPlan) ([]Result, error) {
+	phaseStarted := time.Now()
 	results := planToResults(plan)
 	if len(results) > 0 && results[0].Component.IsServerBase() {
 		if results[0].Err != nil {
@@ -122,22 +128,44 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 	// components were passed. Downloads only write to per-source archive
 	// files, but installs mutate the shared dist/ tree, so running this phase
 	// concurrently is not idempotent.
+	byID := make(map[string]*Result, len(results))
 	for i := range results {
+		byID[results[i].Component.ID] = &results[i]
+	}
+	for i := range results {
+		if skipFailedDependencies(ctx, &results[i], plan.Components[i].Version, byID, cmd.Reporter) {
+			continue
+		}
+		if results[i].Component.IsServerBase() {
+			if err := h.installServerBase(ctx, &results[i], cmd); err != nil {
+				results[i].Err = err
+				for j := range results[i].Archives {
+					ar := &results[i].Archives[j]
+					if ar.Err == nil {
+						ar.Err = fmt.Errorf("HLDS base was not installed: %w", err)
+					}
+					if cmd.Reporter != nil {
+						cmd.Reporter(entity.SourceKeyFor(results[i].Component.ID, ar.Source), ar.Artifact.Size, ar.Artifact.Size, "Install failed")
+					}
+				}
+				return skipServerAddons(results), err
+			}
+			installAttempted += len(results[i].Archives)
+		}
 		for j := range results[i].Archives {
 			ar := &results[i].Archives[j]
 			if ar.Err != nil {
 				continue
 			}
-			installAttempted++
 			sourceID := entity.SourceKeyFor(results[i].Component.ID, ar.Source)
-			if err := h.postInstall(ctx, results[i].Component, ar, sourceID, cmd); err != nil {
-				installFailed++
-				ar.Err = err
-				results[i].Err = err
-				if results[i].Component.IsServerBase() {
-					return skipServerAddons(results), err // do not install any add-on without its requested base
+			if !results[i].Component.IsServerBase() {
+				installAttempted++
+				if err := h.postInstall(ctx, results[i].Component, ar, sourceID, cmd); err != nil {
+					installFailed++
+					ar.Err = err
+					results[i].Err = err
+					continue
 				}
-				continue
 			}
 			if !cmd.PreserveArchives {
 				if err := os.Remove(ar.SavedPath); err != nil && !os.IsNotExist(err) {
@@ -154,6 +182,31 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) ([]Result, error) {
 	port.Observe(ctx, "install_artifacts", time.Since(phaseStarted), installAttempted, installFailed)
 	slog.Info("download run finished", "completed", len(results))
 	return results, nil
+}
+
+// skipFailedDependencies keeps a downloaded add-on from patching the tree
+// after one of its planned required components fails to install.
+func skipFailedDependencies(ctx context.Context, result *Result, version string, byID map[string]*Result, report port.ProgressReporter) bool {
+	for _, dep := range result.Component.DependenciesFor(version) {
+		required := byID[dep.ID]
+		if dep.Optional || required == nil || required.Err == nil {
+			continue
+		}
+		err := fmt.Errorf("not installed because required component %s failed: %w", dep.ID, required.Err)
+		result.Err = err
+		for i := range result.Archives {
+			archive := &result.Archives[i]
+			if archive.Err == nil {
+				archive.Err = err
+			}
+			if report != nil {
+				report(archive.Artifact.SourceID(result.Component.ID), archive.Artifact.Size, archive.Artifact.Size, "Install failed")
+			}
+		}
+		port.Observe(ctx, "install_dependency_error", 0, 1, 1)
+		return true
+	}
+	return false
 }
 
 // skipServerAddons makes a failed base visible in summaries rather than
@@ -274,11 +327,7 @@ func (h *Handler) postInstall(ctx context.Context, component entity.Component, a
 			cmd.Reporter(sourceID, ar.Artifact.Size, ar.Artifact.Size, "Installing...")
 		}
 		ictx := entity.InstallContext{Build: bc, ArchivePath: ar.SavedPath}
-		install := h.installer.Install
-		if component.IsServerBase() {
-			install = h.installServerBase
-		}
-		if err := install(ctx, component.InstallPlan, ictx); err != nil {
+		if err := h.installer.Install(ctx, component.InstallPlan, ictx); err != nil {
 			slog.Error("installer failed", "component", component.ID, "source", sourceID, "target_os", targetOS, "error", err)
 			if cmd.Reporter != nil {
 				cmd.Reporter(sourceID, ar.Artifact.Size, ar.Artifact.Size, "Install failed")

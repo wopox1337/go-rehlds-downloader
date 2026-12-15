@@ -536,18 +536,7 @@ func (s *resolverState) selectVersion(id, sel string) error {
 	s.selected[id] = sel
 	delete(s.optionals, id)
 
-	c := s.r.components[id]
-	if sel == "" {
-		return nil // latest-only component declares no dependencies
-	}
-	var v ComponentVersion
-	for _, cand := range c.Versions {
-		if cand.Version == sel {
-			v = cand
-			break
-		}
-	}
-	for j, dep := range v.Dependencies {
+	for j, dep := range s.r.components[id].DependenciesFor(sel) {
 		key := "dep:" + id + ":" + sel + ":" + strconv.Itoa(j)
 		if dep.Optional {
 			s.optionals[id] = append(s.optionals[id], dep)
@@ -688,32 +677,19 @@ func (s *resolverState) result() (Resolution, error) {
 		if _, ok := s.pins[id]; ok {
 			rc.Pinned = true
 		}
-		if s.selected[id] != "" {
-			c := s.r.components[id]
-			var v ComponentVersion
-			for _, cand := range c.Versions {
-				if cand.Version == s.selected[id] {
-					v = cand
-					break
+		for j, dep := range s.r.components[id].DependenciesFor(s.selected[id]) {
+			version, ok := s.selected[dep.ID]
+			if !ok {
+				continue // dropped optional dependency
+			}
+			if dep.Optional {
+				if _, ok := s.contrib[dep.ID][s.optionalKey(id, j)]; !ok {
+					continue // optional dropped; target present via another path
 				}
 			}
-			for j, dep := range v.Dependencies {
-				version, ok := s.selected[dep.ID]
-				if !ok {
-					continue // dropped optional dependency
-				}
-				if dep.Optional {
-					if _, ok := s.contrib[dep.ID][s.optionalKey(id, j)]; !ok {
-						continue // optional dropped; target present via another path
-					}
-				}
-				rc.Dependencies = append(rc.Dependencies, ResolvedDependency{
-					ID:         dep.ID,
-					Version:    version,
-					Constraint: dep.Constraint,
-					Optional:   dep.Optional,
-				})
-			}
+			rc.Dependencies = append(rc.Dependencies, ResolvedDependency{
+				ID: dep.ID, Version: version, Constraint: dep.Constraint, Optional: dep.Optional,
+			})
 		}
 		res.Components[id] = rc
 
@@ -785,20 +761,8 @@ func (s *resolverState) installOrder() ([]string, error) {
 // resolvedDeps returns the dependency ids of id's selected version that are
 // part of the resolution, in declaration order.
 func (s *resolverState) resolvedDeps(id string) []string {
-	sel := s.selected[id]
-	if sel == "" {
-		return nil
-	}
-	c := s.r.components[id]
-	var v ComponentVersion
-	for _, cand := range c.Versions {
-		if cand.Version == sel {
-			v = cand
-			break
-		}
-	}
 	var out []string
-	for j, dep := range v.Dependencies {
+	for j, dep := range s.r.components[id].DependenciesFor(s.selected[id]) {
 		if dep.Optional {
 			if _, ok := s.contrib[dep.ID][s.optionalKey(id, j)]; !ok {
 				continue // optional dropped; target present via another path

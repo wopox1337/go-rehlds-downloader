@@ -674,3 +674,19 @@ func TestHandler_Handle_RequirementsResolutionFailureAbortsRun(t *testing.T) {
 		t.Fatal("expected a resolution error for a yanked pin")
 	}
 }
+
+func TestFailedGameDLLDoesNotInstallItsBots(t *testing.T) {
+	root := t.TempDir()
+	ins := &fakeInstaller{}
+	h := NewHandler(nil, &fakeStorage{savedPath: filepath.Join(root, "bots.zip")}, ins)
+	dll := entity.Component{ID: "regamedll"}
+	bots := entity.Component{ID: "regamedll_bots", Dependencies: []entity.ComponentDependency{{ID: dll.ID}}}
+	plan := entity.DownloadPlan{Components: []entity.ComponentPlan{
+		{Component: dll, Err: errors.New("GameDLL failed")},
+		{Component: bots, Artifacts: []entity.Artifact{{Name: "bots.zip"}}},
+	}}
+	results, err := h.HandlePlan(context.Background(), Command{OutputDir: root}, plan)
+	if err != nil || ins.called || results[1].Err == nil || results[1].Archives[0].Err == nil {
+		t.Fatalf("failed GameDLL should block bot installation: %v, %#v, installed=%v", err, results, ins.called)
+	}
+}

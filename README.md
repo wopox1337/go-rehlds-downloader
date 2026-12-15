@@ -124,7 +124,9 @@ The interactive installer takes you through **OS → game → engine → add-ons
 install plan**. Choose the current HLDS build, Steam Legacy, or ReHLDS on a
 Steam Legacy base. Add-ons that don't match the game or engine are disabled;
 highlight one to see why. For example, Day of Defeat keeps its own GameDLL and
-does not offer ReGameDLL_CS or its bundled bots. ReHLDS overlay support in this
+does not offer ReGameDLL_CS or its bundled bots. On a new Counter-Strike server,
+select ReHLDS to use ReGameDLL_CS; choosing its bots also selects ReGameDLL_CS.
+ReHLDS overlay support in this
 catalog is currently limited to Counter-Strike 1.6.
 
 ```sh
@@ -378,10 +380,14 @@ Fields:
 - `install_plan` — the declarative steps that assemble the archive into the
   output directory's `dist/` subfolder and patch config files after install.
   Each step is an operation with `op` (`extract`, `create_dir`, `copy`,
-  `move`, `delete`, `patch`) and an optional `os` filter; `extract` needs
+  `move`, `delete`, `make_executable`, `patch`) and an optional `os` filter.
+  `make_executable` needs a regular-file `path` inside the installation root;
+  `extract` needs
   `from` (glob inside the archive) and `to`, `patch` needs `file` plus
   `action` (`append_unique` / `replace_or_add`) and `value` (and `key` for
   `replace_or_add`). Paths support the `{{ .GameDir }}` template;
+- `dependencies` — applies to every version, including direct archives with no
+  version tags. Entries use the same schema as version-specific dependencies.
 - `versions` — optional version-specific metadata (dependencies, yanked
   state, notes); see [Component versions](#component-versions). A component
   without a `versions` block keeps the legacy latest-only behavior.

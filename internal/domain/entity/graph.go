@@ -48,16 +48,13 @@ func NewDependencyGraph(components []Component) (*DependencyGraph, error) {
 
 	for _, c := range components {
 		from := c.QualifiedID()
+		deps := append([]ComponentDependency(nil), c.Dependencies...)
 		for _, v := range c.Versions {
-			for _, dep := range v.Dependencies {
-				if g.hasEdge(from, dep) {
-					continue
-				}
-				g.edges[from] = append(g.edges[from], ComponentDependency{
-					ID:         dep.ID,
-					Constraint: dep.Constraint,
-					Optional:   dep.Optional,
-				})
+			deps = append(deps, v.Dependencies...)
+		}
+		for _, dep := range deps {
+			if !g.hasEdge(from, dep) {
+				g.edges[from] = append(g.edges[from], dep)
 			}
 		}
 	}

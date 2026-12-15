@@ -34,8 +34,12 @@ func (e ServerEngine) EngineRequirements(target Target) ([]VersionRequirement, e
 // don't know the installed engine and retain their existing behavior.
 func ValidateEngineCombination(versions map[string]string) error {
 	branch, hasBase := versions["hlds"]
-	if _, hasReHLDS := versions["rehlds"]; hasBase && hasReHLDS && branch != "steam_legacy" {
+	_, hasReHLDS := versions["rehlds"]
+	if hasBase && hasReHLDS && branch != "steam_legacy" {
 		return fmt.Errorf("%w: ReHLDS needs the Steam Legacy base; select --engine rehlds or pin hlds@steam_legacy", ErrIncompatibleTarget)
+	}
+	if _, hasReGameDLL := versions["regamedll"]; hasBase && hasReGameDLL && !hasReHLDS {
+		return fmt.Errorf("%w: a new server with ReGameDLL_CS requires the ReHLDS engine in this installer; select --engine rehlds", ErrIncompatibleTarget)
 	}
 	return nil
 }

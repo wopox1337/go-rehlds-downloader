@@ -70,12 +70,12 @@ func (h *Handler) handleComponents(ctx context.Context, q Query) (entity.Downloa
 		slog.Warn("plan query received no components")
 		return entity.DownloadPlan{}, entity.ErrNoComponents
 	}
-	// An explicit clean base, even in the old aggregate CLI route, must
-	// resolve add-on dependencies. Otherwise unpinned legacy input could
-	// bypass engine compatibility through a transitive ReHLDS dependency.
+	// Resolve dependencies even on the legacy input path when assembling a
+	// new base or when a directly selected component declares universal
+	// requirements. Never let an unpinned add-on bypass dependency checks.
 	if h.resolver != nil {
 		for _, c := range q.Components {
-			if c.IsServerBase() {
+			if c.IsServerBase() || len(c.Dependencies) > 0 {
 				for _, item := range q.Components {
 					q.Requirements = append(q.Requirements, entity.VersionRequirement{ID: item.ID})
 				}

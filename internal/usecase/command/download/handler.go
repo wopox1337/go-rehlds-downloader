@@ -128,7 +128,14 @@ func (h *Handler) HandlePlan(ctx context.Context, cmd Command, plan entity.Downl
 	// components were passed. Downloads only write to per-source archive
 	// files, but installs mutate the shared dist/ tree, so running this phase
 	// concurrently is not idempotent.
+	byID := make(map[string]*Result, len(results))
 	for i := range results {
+		byID[results[i].Component.ID] = &results[i]
+	}
+	for i := range results {
+		if skipFailedDependencies(ctx, &results[i], plan.Components[i].Version, byID, cmd.Reporter) {
+			continue
+		}
 		if results[i].Component.IsServerBase() {
 			if err := h.installServerBase(ctx, &results[i], cmd); err != nil {
 				results[i].Err = err
@@ -175,6 +182,31 @@ func (h *Handler) HandlePlan(ctx context.Context, cmd Command, plan entity.Downl
 	port.Observe(ctx, "install_artifacts", time.Since(phaseStarted), installAttempted, installFailed)
 	slog.Info("download run finished", "completed", len(results))
 	return results, nil
+}
+
+// skipFailedDependencies keeps a downloaded add-on from patching the tree
+// after one of its planned required components fails to install.
+func skipFailedDependencies(ctx context.Context, result *Result, version string, byID map[string]*Result, report port.ProgressReporter) bool {
+	for _, dep := range result.Component.DependenciesFor(version) {
+		required := byID[dep.ID]
+		if dep.Optional || required == nil || required.Err == nil {
+			continue
+		}
+		err := fmt.Errorf("not installed because required component %s failed: %w", dep.ID, required.Err)
+		result.Err = err
+		for i := range result.Archives {
+			archive := &result.Archives[i]
+			if archive.Err == nil {
+				archive.Err = err
+			}
+			if report != nil {
+				report(archive.Artifact.SourceID(result.Component.ID), archive.Artifact.Size, archive.Artifact.Size, "Install failed")
+			}
+		}
+		port.Observe(ctx, "install_dependency_error", 0, 1, 1)
+		return true
+	}
+	return false
 }
 
 // skipServerAddons makes a failed base visible in summaries rather than

@@ -152,6 +152,7 @@ components:
       install_plan:
         [
           { op: "extract", os: "linux", from: "bin/linux32/*", to: "./" },
+          { op: "make_executable", os: "linux", path: "hlds_linux" },
           { op: "extract", os: "win32", from: "bin/win32/*", to: "./" },
         ],
     },
@@ -385,6 +386,7 @@ components:
     {
       id: "regamedll_bots",
       name: "ReGameDLL Bots",
+      dependencies: [{ id: "regamedll" }],
       sources:
         [
           {

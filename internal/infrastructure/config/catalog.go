@@ -76,6 +76,7 @@ type componentEntry struct {
 	SupportedOS    []string           `json:"supported_os,omitempty" yaml:"supported_os,omitempty"`
 	SupportedGames []string           `json:"supported_games,omitempty" yaml:"supported_games,omitempty"`
 	InstallPlan    entity.InstallPlan `json:"install_plan,omitempty" yaml:"install_plan,omitempty"`
+	Dependencies   []dependencyEntry  `json:"dependencies,omitempty" yaml:"dependencies,omitempty"`
 	Versions       []versionEntry     `json:"versions,omitempty" yaml:"versions,omitempty"`
 }
 
@@ -281,6 +282,15 @@ func parseCatalog(contents []byte, source string, kind entity.CatalogSourceKind)
 			return entity.Catalog{}, fmt.Errorf("%w: component %q: invalid install_plan: %v", entity.ErrInvalidCatalog, entry.ID, err)
 		}
 		c.InstallPlan = entry.InstallPlan
+
+		seenDeps := make(map[string]bool, len(entry.Dependencies))
+		for _, d := range entry.Dependencies {
+			if strings.TrimSpace(d.ID) == "" || seenDeps[d.ID] {
+				return entity.Catalog{}, fmt.Errorf("%w: component %q: empty or duplicate dependency %q", entity.ErrInvalidCatalog, entry.ID, d.ID)
+			}
+			seenDeps[d.ID] = true
+			c.Dependencies = append(c.Dependencies, entity.ComponentDependency{ID: d.ID, Constraint: d.Constraint, Optional: d.Optional})
+		}
 
 		// map versionEntry -> entity.ComponentVersion; nil means the component
 		// keeps the legacy latest-only behavior, an explicit (even empty) list

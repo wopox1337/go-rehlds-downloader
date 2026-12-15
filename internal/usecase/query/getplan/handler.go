@@ -59,8 +59,9 @@ func (h *Handler) Handle(ctx context.Context, q Query) (entity.DownloadPlan, err
 // planComponent is one planned component together with the catalog version id
 // the resolver selected for it ("" when no version was resolved).
 type planComponent struct {
-	component entity.Component
-	version   string
+	component    entity.Component
+	version      string
+	dependencies []entity.ResolvedDependency
 }
 
 // handleComponents builds the plan for the legacy component-list input,
@@ -113,7 +114,8 @@ func (h *Handler) handleRequirements(ctx context.Context, q Query) (entity.Downl
 		if !ok {
 			continue
 		}
-		items = append(items, planComponent{component: comp, version: resolution.Components[id].Version})
+		resolved := resolution.Components[id]
+		items = append(items, planComponent{component: comp, version: resolved.Version, dependencies: resolved.Dependencies})
 	}
 	slog.Info("resolved component set", "components", len(items), "requirements", len(q.Requirements))
 	return h.buildPlan(ctx, q, items)
@@ -144,6 +146,9 @@ func (h *Handler) buildPlan(ctx context.Context, q Query, items []planComponent)
 		}
 		copy(items[1:i+1], items[:i])
 		items[0] = item
+	}
+	if q.ModularBase && items[0].component.IsServerBase() {
+		items = prioritizeModularOverlays(items)
 	}
 	plan := entity.DownloadPlan{Components: make([]entity.ComponentPlan, len(items))}
 	target := entity.Target{Game: q.TargetGame, Platform: q.TargetOS}
@@ -206,6 +211,37 @@ func (h *Handler) buildPlan(ctx context.Context, q Query, items []planComponent)
 		return entity.DownloadPlan{}, err
 	}
 	return plan, nil
+}
+
+// prioritizeModularOverlays keeps the clean layers first, then replaces the
+// engine and GameDLL ahead of unrelated add-ons. A declared prerequisite
+// always wins over this presentation preference.
+func prioritizeModularOverlays(items []planComponent) []planComponent {
+	byID := make(map[string]planComponent, len(items))
+	for _, item := range items {
+		byID[item.component.ID] = item
+	}
+	order := make([]planComponent, 0, len(items))
+	seen := make(map[string]bool, len(items))
+	var add func(string)
+	add = func(id string) {
+		item, ok := byID[id]
+		if !ok || seen[id] {
+			return
+		}
+		seen[id] = true
+		for _, dep := range item.dependencies {
+			add(dep.ID)
+		}
+		order = append(order, item)
+	}
+	add(items[0].component.ID)
+	add("rehlds")
+	add("regamedll")
+	for _, item := range items {
+		add(item.component.ID)
+	}
+	return order
 }
 
 // resolveArtifact resolves the release of one source and selects the concrete

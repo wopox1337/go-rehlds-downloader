@@ -34,6 +34,7 @@ type option struct {
 // downloads to, or All to fetch every OS source without filtering.
 type Model struct {
 	games       bool
+	wizard      bool
 	engines     bool
 	gameMessage string
 	options     []option
@@ -56,6 +57,27 @@ func New() Model {
 		},
 		help: help.New(),
 	}
+}
+
+// NewWizard prescribes a single-platform starting point for the common
+// install flow. The download-all option is still available explicitly.
+func NewWizard(preferred entity.OS) Model {
+	m := New()
+	m.wizard = true
+	if preferred == "" {
+		preferred = shared.EffectiveTargetOS()
+	}
+	m.options = []option{
+		{label: "Linux x86", targetOS: entity.OSLinux},
+		{label: "Windows x86", targetOS: entity.OSWin32},
+		{label: "All platforms — add-on archives only"},
+	}
+	for i, o := range m.options {
+		if o.targetOS == preferred {
+			m.cursor = i
+		}
+	}
+	return m
 }
 
 // NewGames reuses the target chooser for a selected clean server base.
@@ -144,7 +166,11 @@ func (m Model) View() string {
 	} else {
 		b.WriteString(shared.TitleStyle.Render("  Choose the target OS"))
 		b.WriteString("\n")
-		b.WriteString(shared.MutedStyle.Render("Pick one OS to download only its archives, or All to fetch every OS."))
+		if m.wizard {
+			b.WriteString(shared.MutedStyle.Render("Choose the server OS, not the computer running this tool."))
+		} else {
+			b.WriteString(shared.MutedStyle.Render("Pick one OS to download only its archives, or All to fetch every OS."))
+		}
 	}
 	b.WriteString("\n\n")
 

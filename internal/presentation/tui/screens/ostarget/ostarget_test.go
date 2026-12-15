@@ -171,3 +171,16 @@ func TestMouseWheelMovesCursor(t *testing.T) {
 		t.Errorf("after wheel up TargetOS = %q, want empty (all)", m.TargetOS())
 	}
 }
+
+func TestWizardDefaultIsASinglePlatform(t *testing.T) {
+	m := NewWizard("")
+	if m.TargetOS() != shared.EffectiveTargetOS() || m.TargetOS() == "" {
+		t.Fatal(m.TargetOS())
+	}
+	if got := NewWizard(entity.OSWin32).TargetOS(); got != entity.OSWin32 {
+		t.Fatal(got)
+	}
+	if got := NewWizard(entity.OSLinux).TargetOS(); got != entity.OSLinux {
+		t.Fatal(got)
+	}
+}

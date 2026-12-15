@@ -180,9 +180,9 @@ Mouse works in terminals with mouse reporting (iTerm2, kitty, WezTerm,
 Alacritty, Windows Terminal, Cursor/VSCode): wheel scroll and click-to-select
 both work.
 
-The flow starts with an **OS selection** step: pick **All** (every OS, the
-default), **Linux** or **Win32**. All downloads every source of every OS;
-picking one OS opens the game and engine selectors. Choose **Linux** or **Win32** to assemble a new server.
+The flow starts with the **server OS**. Choose **Linux x86** or **Windows x86**
+to open the game and engine selectors. **All platforms** downloads add-on
+archives without choosing or replacing a server base.
 
 On the **Select** step, pressing `v` on a highlighted component opens the
 **version picker** (available for components with declared `versions:`):

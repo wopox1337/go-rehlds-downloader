@@ -48,6 +48,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.owner == m.owner {
 			m.result = &msg
 		}
+	case tea.MouseMsg:
+		if msg.Type == tea.MouseWheelUp {
+			m.offset = max(0, m.offset-1)
+		}
+		if msg.Type == tea.MouseWheelDown {
+			m.offset = min(max(0, len(m.rows())-max(1, m.height)), m.offset+1)
+		}
 	case tea.KeyMsg:
 		switch {
 		case key.Matches(msg, shared.Keys.Quit):

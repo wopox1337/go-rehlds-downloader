@@ -300,6 +300,9 @@ func (m Model) selectionVisibleRows() int {
 		1 + // blank
 		lipgloss.Height(m.helpView()) +
 		1 // scroll hint line
+	if m.targetLabel != "" {
+		below += 2
+	} // target and compatible/disabled reason
 	h := m.content.Height - below
 	if h < 3 {
 		h = 3

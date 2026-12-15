@@ -136,7 +136,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case shared.ContinueMsg:
-		return m.switchTo(screenOS, ostarget.New()), nil
+		return m.switchTo(screenOS, ostarget.NewWizard(m.targetOS)), nil
 
 	case shared.OSConfirmedMsg:
 		m.targetOS = msg.TargetOS
@@ -148,7 +148,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.versionRequirements = make(map[string]string)
 			return m.gameScreen(), nil
 		}
-		return m.switchTo(screenSelect, selection.New(m.components, m.selected, m.versionRequirements)), nil
+		return m.legacySelection(m.components, m.selected), nil
 
 	case shared.BackMsg:
 		if m.wizard {
@@ -157,7 +157,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.VersionRequirements != nil {
 			m.versionRequirements = msg.VersionRequirements
 		}
-		return m.switchTo(screenSelect, selection.New(msg.Components, msg.Selected, m.versionRequirements)), nil
+		return m.legacySelection(msg.Components, msg.Selected), nil
 
 	case shared.BackToOSMsg:
 		if m.wizard {
@@ -168,7 +168,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.versionRequirements = msg.VersionRequirements
 		}
 		slog.Debug("going back to target OS")
-		return m.switchTo(screenOS, ostarget.New()), nil
+		return m.switchTo(screenOS, ostarget.NewWizard(m.targetOS)), nil
 
 	case shared.BackToWelcomeMsg:
 		m.targetOS = ""
@@ -213,9 +213,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case shared.ServerGameCancelledMsg:
 		if m.wizard {
-			return m.switchTo(screenOS, ostarget.New()), nil
+			return m.switchTo(screenOS, ostarget.NewWizard(m.targetOS)), nil
 		}
-		return m.switchTo(screenSelect, selection.New(m.components, m.selected, m.versionRequirements)), nil
+		return m.legacySelection(m.components, m.selected), nil
 
 	case shared.ServerGameConfirmedMsg:
 		m.targetGame = msg.Game
@@ -261,8 +261,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.wizard {
 			return m.addonScreen(), nil
 		}
-		sel := selection.New(m.components, m.selected, m.versionRequirements)
-		return m.switchTo(screenSelect, sel), nil
+		return m.legacySelection(m.components, m.selected), nil
 
 	case download.FinishedMsg:
 		if msg.Err != nil {
@@ -301,6 +300,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.screen = nm
 		return m, cmd
 	}
+}
+
+func (m model) legacySelection(components []entity.Component, selected map[int]bool) model {
+	reasons := make(map[int]string)
+	for i, c := range components {
+		if c.IsServerBase() {
+			reasons[i] = "A clean server needs one OS. Press Esc to choose it."
+			delete(selected, i)
+		}
+	}
+	sel := selection.New(components, selected, m.versionRequirements).WithTarget("Download add-on archives for all platforms", reasons, false)
+	return m.switchTo(screenSelect, sel)
 }
 
 func (m model) gameScreen() model {
@@ -369,7 +380,16 @@ func (m model) addonScreen() model {
 			delete(m.selected, i)
 		}
 	}
-	sel := selection.New(m.components, m.selected, m.versionRequirements).WithTarget(m.targetGame.DisplayName()+" · "+string(m.targetOS), reasons, m.engine != "")
+	choice := "Existing server"
+	switch m.engine {
+	case entity.EnginePublic:
+		choice = "HLDS public"
+	case entity.EngineLegacy:
+		choice = "HLDS Steam Legacy"
+	case entity.EngineReHLDS:
+		choice = "ReHLDS on Steam Legacy"
+	}
+	sel := selection.New(m.components, m.selected, m.versionRequirements).WithTarget(m.targetGame.DisplayName()+" · "+string(m.targetOS)+" · "+choice, reasons, m.engine != "")
 	return m.switchTo(screenSelect, sel)
 }
 

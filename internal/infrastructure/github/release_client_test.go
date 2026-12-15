@@ -13,7 +13,7 @@ import (
 
 func TestRateLimitError(t *testing.T) {
 	t.Run("hit rate limit", func(t *testing.T) {
-		resp := &http.Response{Header: http.Header{}}
+		resp := &http.Response{StatusCode: 403, Header: http.Header{}}
 		resp.Header.Set("X-RateLimit-Remaining", "0")
 		resp.Header.Set("X-RateLimit-Reset", "1000000000")
 

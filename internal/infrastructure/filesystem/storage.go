@@ -154,7 +154,13 @@ func (s *Storage) downloadToFile(
 		default:
 			port.Observe(ctx, "transfer_network_error", time.Since(startRequest), 1, 1)
 		}
-		return fmt.Errorf("download %s: %w", asset.Name, err)
+		if ctx.Err() == nil && (errors.Is(err, context.DeadlineExceeded) || errors.As(err, &networkErr) && networkErr.Timeout()) {
+			return fmt.Errorf("%w: %s; retry later", entity.ErrAssetTransient, asset.Name)
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("could not connect to release asset %s; retry or check network access", asset.Name)
 	}
 	defer resp.Body.Close()
 
@@ -167,7 +173,14 @@ func (s *Storage) downloadToFile(
 			phase = "transfer_http_5xx_error"
 		}
 		port.Observe(ctx, phase, time.Since(startRequest), 1, 1)
-		return fmt.Errorf("download %s: HTTP %s", asset.Name, resp.Status)
+		switch {
+		case resp.StatusCode == http.StatusNotFound:
+			return fmt.Errorf("release asset %s is missing (HTTP 404); use --refresh to check whether the release changed", asset.Name)
+		case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode >= 500:
+			return fmt.Errorf("%w: %s (HTTP %d); retry later", entity.ErrAssetTransient, asset.Name, resp.StatusCode)
+		default:
+			return fmt.Errorf("download release asset %s: HTTP %s", asset.Name, resp.Status)
+		}
 	}
 
 	_, endBody := port.BeginSpan(ctx, "op_transfer_body", false)
@@ -225,7 +238,13 @@ func (s *Storage) downloadToFile(
 			if ctx.Err() == nil {
 				port.Observe(ctx, "transfer_read_error", time.Since(startRequest), 1, 1)
 			}
-			return fmt.Errorf("read response body: %w", readErr)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if errors.Is(readErr, io.ErrUnexpectedEOF) {
+				return fmt.Errorf("%w: %s (connection ended early); retry later", entity.ErrAssetTransient, asset.Name)
+			}
+			return fmt.Errorf("could not read release asset %s; retry or check network access", asset.Name)
 		}
 	}
 

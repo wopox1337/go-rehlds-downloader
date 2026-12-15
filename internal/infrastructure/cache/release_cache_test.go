@@ -238,3 +238,14 @@ func TestGetLatestReleaseConcurrent(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestOfficialAMXXDoesNotReturnStaleMetadataWithoutVerifiedArchives(t *testing.T) {
+	now := time.Now()
+	c := NewReleaseCacheAt(&fakeRepo{err: entity.ErrGitHubRateLimited}, "", time.Hour, false)
+	src := entity.ComponentSource{URL: "https://github.com/alliedmodders/amxmodx", Kind: "github", BuildSeries: "1.10.0"}
+	comp := entity.Component{ID: "amxmodx", Sources: []entity.ComponentSource{src}}
+	c.entries[cacheKey(comp, src)] = cacheEntry{FetchedAt: now.Add(-2 * time.Hour), TagName: "1.10.0.5491"}
+	if got, err := c.GetLatestRelease(context.Background(), comp, src); !errors.Is(err, entity.ErrGitHubRateLimited) || got.TagName != "" {
+		t.Fatalf("unverified old metadata was used: %v %v", got, err)
+	}
+}

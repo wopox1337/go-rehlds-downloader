@@ -97,6 +97,9 @@ func (c *ReleaseCache) GetLatestRelease(ctx context.Context, component entity.Co
 
 	release, err := c.inner.GetLatestRelease(ctx, component, source)
 	if err != nil {
+		if entity.OfficialAMXXSource(component, source) {
+			return entity.Release{}, fmt.Errorf("AMX Mod X metadata: %w", err)
+		}
 		if stale, ok := c.stale(key); ok {
 			slog.Warn("using stale cached release after api error", "component", component.ID, "error", err)
 			_, staleHit := port.BeginSpan(ctx, "op_release_cache_stale", false)

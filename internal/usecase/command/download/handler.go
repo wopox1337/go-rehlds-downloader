@@ -16,14 +16,22 @@ import (
 
 // Handler orchestrates component downloads against an explicit plan.
 type Handler struct {
-	getPlan   *getplan.Handler
-	storage   port.FileStorage
-	installer port.Installer
+	getPlan      *getplan.Handler
+	storage      port.FileStorage
+	installer    port.Installer
+	amxxCache    port.VerifiedAMXXCache
+	forceRefresh bool
 }
 
 // NewHandler creates a DownloadComponents command handler.
 func NewHandler(getPlan *getplan.Handler, storage port.FileStorage, installer port.Installer) *Handler {
 	return &Handler{getPlan: getPlan, storage: storage, installer: installer}
+}
+
+// WithVerifiedAMXXCache equips this handler with a local verified release cache.
+func (h *Handler) WithVerifiedAMXXCache(cache port.VerifiedAMXXCache, forceRefresh bool) *Handler {
+	h.amxxCache, h.forceRefresh = cache, forceRefresh
+	return h
 }
 
 // Handle downloads all selected components and returns per-component results.
@@ -65,6 +73,20 @@ func (h *Handler) HandlePlan(ctx context.Context, cmd Command, plan entity.Downl
 			return nil, err
 		}
 	}
+	// Stale metadata never causes asset network traffic. Verify and stage
+	// the entire local cohort before any downloads can touch the output.
+	for i := range results {
+		r := &results[i]
+		if !isOfficialAMXXPlan(plan.Components[i]) || !hasLocalOnly(r) {
+			continue
+		}
+		cleanup, err := h.restoreAMXX(ctx, r, cmd)
+		if err != nil {
+			failAMXX(r, fmt.Errorf("%w; no complete verified AMX Mod X bundle for %s: %w", r.Archives[0].Artifact.FallbackCause, r.Archives[0].Artifact.Version, err))
+			continue
+		}
+		defer cleanup()
+	}
 	planned, unresolved := 0, 0
 	for _, r := range results {
 		if len(r.Archives) == 0 && r.Err != nil {
@@ -85,9 +107,21 @@ func (h *Handler) HandlePlan(ctx context.Context, cmd Command, plan entity.Downl
 	// derived context when Wait returns, so the install phase below must keep
 	// using the original ctx.
 	g, gctx := errgroup.WithContext(ctx)
+	cleanups := make(chan func(), len(results))
+	defer func() {
+		close(cleanups)
+		for cleanup := range cleanups {
+			cleanup()
+		}
+	}()
 	for i := range results {
 		idx := i
 		g.Go(func() error {
+			r := &results[idx]
+			official := isOfficialAMXXPlan(plan.Components[idx])
+			if official && (r.Err != nil || hasLocalOnly(r)) {
+				return nil
+			}
 			for j := range results[idx].Archives {
 				ar := &results[idx].Archives[j]
 				if ar.Err != nil {
@@ -97,6 +131,24 @@ func (h *Handler) HandlePlan(ctx context.Context, cmd Command, plan entity.Downl
 					slog.Error("download failed", "component", results[idx].Component.ID, "source", ar.Source.Label(), "asset", ar.Artifact.Name, "error", err)
 					ar.Err = err
 					results[idx].Err = err
+				}
+			}
+			if official {
+				if r.Err != nil {
+					failure := r.Err
+					if transientOnly(r) && !h.forceRefresh {
+						cleanup, err := h.restoreAMXX(ctx, r, cmd)
+						if err == nil {
+							cleanups <- cleanup
+							return nil
+						}
+						failure = fmt.Errorf("%w; no complete verified exact-tag AMX Mod X bundle: %w", failure, err)
+					}
+					failAMXX(r, failure)
+				} else if h.amxxCache != nil {
+					if err := h.amxxCache.Remember(ctx, r.artifacts(), r.archivePaths()); err != nil {
+						slog.Debug("could not save verified AMX Mod X bundle", "error", err)
+					}
 				}
 			}
 			slog.Info("component download complete", "component", results[idx].Component.ID, "archives", len(results[idx].Archives), "err", results[idx].Err)

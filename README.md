@@ -880,13 +880,30 @@ export GITHUB_TOKEN=ghp_...
 
 Resolved releases are cached in `.releases-cache.json` (next to the binary,
 falling back to the OS user cache dir). While the cache is fresh (default `1h`),
-repeat runs make **zero** GitHub API calls. On API/network errors an expired
-entry is served as a fallback, so the tool stays usable under rate limits.
+repeat runs make **zero** GitHub API calls. Generic components can reuse
+expired release metadata after an API/network failure. Official AMX Mod X
+requires a complete locally verified archive set for fallback (see below).
 
 ```sh
 ./bin/go-rehlds-downloader --all --cache-ttl 30m   # shorter freshness
 ./bin/go-rehlds-downloader --all --refresh         # ignore the cache
 ```
+
+### AMX Mod X when GitHub is unavailable
+
+Official AlliedModders AMX Mod X archives are checked against upstream SHA-256
+when available. After a successful download, the downloader keeps a verified
+copy of the complete set for that platform and game selection in the OS user
+cache (`rehlds-downloader/official-amxx-v1`), even when it removes the output
+archives. A cached set expires after seven days. Equivalent selections reuse
+one slot; an all-platform selection requires both platforms in the same tag.
+
+If GitHub's API throttles or is temporarily unavailable, the plan can use the
+last fully verified local set for that selection. The downloader rechecks
+every member before installing and reports the tag and cache reuse. If a
+release asset is temporarily unavailable, only a complete cache for the
+already-planned **exact tag** can replace it. Missing assets, checksum failures,
+permissions and `--refresh` do not silently fall back.
 
 ## Logging
 

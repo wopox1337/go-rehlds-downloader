@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/charmbracelet/bubbles/key"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/domain/entity"
 	"github.com/wopox1337/golang-rehlds-downloader/internal/presentation/tui/shared"
 	downloadcmd "github.com/wopox1337/golang-rehlds-downloader/internal/usecase/command/download"
@@ -172,8 +172,12 @@ func (m Model) resultsRows() [][]string {
 					ar.Err.Error(),
 				})
 			default:
+				status := "[OK]"
+				if ar.Reused {
+					status = "[CACHE]"
+				}
 				rows = append(rows, []string{
-					shared.OkStyle.Render("[OK]"),
+					shared.OkStyle.Render(status),
 					label,
 					release,
 					filepath.Base(ar.SavedPath),

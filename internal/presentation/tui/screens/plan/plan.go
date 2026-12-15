@@ -103,7 +103,11 @@ func (m Model) rows() []string {
 			rows = append(rows, "  "+fail.Err.Error())
 		}
 		for _, a := range c.Artifacts {
-			rows = append(rows, fmt.Sprintf("  %s  (%.1f MiB)", a.Name, float64(a.Size)/(1024*1024)))
+			suffix := ""
+			if a.LocalOnly {
+				suffix = " (verified local cache required)"
+			}
+			rows = append(rows, fmt.Sprintf("  %s  (%.1f MiB)%s", a.Name, float64(a.Size)/(1024*1024), suffix))
 		}
 	}
 	return rows

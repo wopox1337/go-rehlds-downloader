@@ -18,9 +18,11 @@ import (
 // consume. Resolution is the only network-touching step and is kept apart from
 // filesystem mutation so the plan can also feed dry-run and preview flows.
 type Handler struct {
-	getRelease *getrelease.Handler
-	resolver   *entity.Resolver
-	serverBase port.ServerBaseCatalog
+	getRelease   *getrelease.Handler
+	resolver     *entity.Resolver
+	serverBase   port.ServerBaseCatalog
+	amxxCache    port.VerifiedAMXXCache
+	forceRefresh bool
 }
 
 // NewHandler creates a BuildPlan query handler. resolver is optional: when it
@@ -31,6 +33,12 @@ func NewHandler(getRelease *getrelease.Handler, resolver *entity.Resolver, serve
 	if len(serverBase) > 0 {
 		h.serverBase = serverBase[0]
 	}
+	return h
+}
+
+// WithVerifiedAMXXCache configures fallback only for official build-series resolution.
+func (h *Handler) WithVerifiedAMXXCache(cache port.VerifiedAMXXCache, forceRefresh bool) *Handler {
+	h.amxxCache, h.forceRefresh = cache, forceRefresh
 	return h
 }
 
@@ -193,6 +201,9 @@ func (h *Handler) buildPlan(ctx context.Context, q Query, items []planComponent)
 			}
 
 			lookup := h.runReleaseLookup()
+			if h.planCachedAMXX(gctx, cp, sources, lookup) {
+				return nil
+			}
 			for _, src := range sources {
 				artifact, err := h.resolveArtifact(gctx, cp.Component, src, q.TargetOS, q.TargetGame, items[idx].version, lookup)
 				if err != nil {
@@ -290,7 +301,7 @@ func (h *Handler) resolveArtifact(ctx context.Context, component entity.Componen
 		"tag", release.TagName,
 		"asset", asset.Name,
 	)
-	return entity.Artifact{
+	a := entity.Artifact{
 		Source:  src,
 		Name:    asset.Name,
 		URL:     asset.BrowserDownloadURL,
@@ -298,7 +309,42 @@ func (h *Handler) resolveArtifact(ctx context.Context, component entity.Componen
 		Digest:  digest,
 		Version: release.TagName,
 		OS:      artifactOS,
-	}, nil
+	}
+	if entity.OfficialAMXXSource(component, src) && !entity.VerifyAMXXArtifact(a, false) {
+		err := fmt.Errorf("invalid official AMX Mod X asset metadata for %s (%s)", component.ID, release.TagName)
+		return entity.Artifact{}, err
+	}
+	return a, nil
+}
+
+// planCachedAMXX may only substitute the last whole, verified bundle prior
+// to previewing a plan. Archive-only failure cannot switch a previewed tag.
+func (h *Handler) planCachedAMXX(ctx context.Context, cp *entity.ComponentPlan, sources []entity.ComponentSource, lookup releaseLookup) bool {
+	if cp.Version != "" || len(sources) == 0 || h.forceRefresh {
+		return false
+	}
+	for _, s := range sources {
+		if !entity.OfficialAMXXSource(cp.Component, s) {
+			return false
+		}
+	}
+	_, cause := lookup(ctx, getrelease.Query{Component: cp.Component, Source: sources[0]})
+	if ctx.Err() != nil || (!errors.Is(cause, entity.ErrGitHubRateLimited) && !errors.Is(cause, entity.ErrGitHubTransient)) {
+		return false
+	}
+	if h.amxxCache != nil {
+		artifacts, err := h.amxxCache.Latest(ctx, sources)
+		if err == nil && len(artifacts) > 0 {
+			for i := range artifacts {
+				artifacts[i].LocalOnly = true
+				artifacts[i].FallbackCause = cause
+			}
+			cp.Version, cp.Artifacts = artifacts[0].Version, artifacts
+			return true
+		}
+	}
+	cp.Err = fmt.Errorf("%w; no complete verified local AMX Mod X bundle for this selection", cause)
+	return true
 }
 
 type releaseLookup func(context.Context, getrelease.Query) (entity.Release, error)

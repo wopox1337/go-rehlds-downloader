@@ -157,6 +157,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.VersionRequirements != nil {
 			m.versionRequirements = msg.VersionRequirements
 		}
+		if msg.Components == nil {
+			return m.legacySelection(m.components, m.selected), nil
+		}
 		return m.legacySelection(msg.Components, msg.Selected), nil
 
 	case shared.BackToOSMsg:
@@ -207,6 +210,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				hint = "No game supports this combination. Press Esc to revise the component selection."
 			}
 			return m.switchTo(screenSelect, ostarget.NewGames(games, hint)), nil
+		}
+		for i, c := range msg.Components {
+			if !msg.Selected[i] || c.ID != "amxmodx" || c.CatalogID != "" {
+				continue
+			}
+			var reqs []entity.VersionRequirement
+			for i, c := range msg.Components {
+				if msg.Selected[i] {
+					reqs = append(reqs, entity.VersionRequirement{ID: c.ID, Version: m.versionRequirements[c.ID]})
+				}
+			}
+			view := planview.New(m.deps.ctx, m.deps.application.Plan, getplan.Query{Requirements: reqs, TargetOS: m.targetOS})
+			return m.switchTo(screenConfirm, view), view.Init()
 		}
 		c := confirm.New(m.deps.ctx, m.deps.application.GetRelease, msg.Components, msg.Selected, m.targetOS, m.versionRequirements)
 		return m.switchTo(screenConfirm, c), c.Init()

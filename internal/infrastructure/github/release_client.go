@@ -3,8 +3,11 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -178,20 +181,36 @@ func (c *Client) setHeaders(req *http.Request) {
 	}
 }
 
-// rateLimitError returns an actionable error when the response carries a
-// primary API rate limit (HTTP 403 with X-RateLimit-Remaining: 0), otherwise
-// nil.
+// rateLimitError distinguishes API throttling from a permission failure.
 func rateLimitError(resp *http.Response) error {
-	if resp.Header.Get("X-RateLimit-Remaining") != "0" {
+	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
 		return nil
 	}
-
-	msg := "GitHub API rate limit exceeded (60 req/h unauthenticated)"
-	if resetAt, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil && resetAt > 0 {
-		msg += fmt.Sprintf("; resets at %s", time.Unix(resetAt, 0).Local().Format(time.RFC1123))
+	retryAfter, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+	limited := resp.StatusCode == http.StatusTooManyRequests || resp.Header.Get("X-RateLimit-Remaining") == "0" || retryAfter > 0
+	if !limited && resp.Body != nil {
+		var body struct{ Message string }
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 8<<10)).Decode(&body)
+		limited = strings.Contains(strings.ToLower(body.Message), "secondary rate limit")
 	}
-	msg += ": set GITHUB_TOKEN for a higher limit or retry later"
-	return fmt.Errorf("%s", msg)
+	if !limited {
+		return nil
+	}
+	hint := ""
+	if retryAfter > 0 {
+		hint = fmt.Sprintf("; retry after %d seconds", retryAfter)
+	} else if resetAt, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil && resetAt > 0 {
+		hint = fmt.Sprintf("; resets at %s", time.Unix(resetAt, 0).UTC().Format(time.RFC1123))
+	}
+	return fmt.Errorf("%w: rate limit exceeded (HTTP %d)%s; retry later or optionally configure GITHUB_TOKEN", entity.ErrGitHubRateLimited, resp.StatusCode, hint)
+}
+
+func transientGitHubAPI(err error) error {
+	var network net.Error
+	if errors.As(err, &network) && network.Timeout() || errors.Is(err, io.ErrUnexpectedEOF) {
+		return fmt.Errorf("%w: %w", entity.ErrGitHubTransient, err)
+	}
+	return err
 }
 
 // RepoFromURL extracts the owner/repo pair from a GitHub repository URL.

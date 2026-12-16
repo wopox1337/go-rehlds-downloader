@@ -1,9 +1,11 @@
 # Go ReHLDS Downloader
 
-[![CI](https://img.shields.io/github/actions/workflow/status/wopox1337/golang-rehlds-downloader/ci.yml?label=CI&logo=github)](https://github.com/wopox1337/go-rehlds-downloader/actions/workflows/ci.yml)
-[![Go version](https://img.shields.io/github/go-mod/go-version/wopox1337/go-rehlds-downloader)](https://go.dev/)
-[![Release](https://img.shields.io/github/v/release/wopox1337/go-rehlds-downloader)](https://github.com/wopox1337/go-rehlds-downloader/releases)
-[![Made with Go](https://img.shields.io/badge/made%20with-Go-00ADD8?logo=go&logoColor=white)](https://go.dev/)
+[![CI](https://img.shields.io/github/actions/workflow/status/wopox1337/go-rehlds-downloader/ci.yml?branch=main&label=CI&logo=github)](https://github.com/wopox1337/go-rehlds-downloader/actions/workflows/ci.yml?query=branch%3Amain)
+[![Go version](https://img.shields.io/github/go-mod/go-version/wopox1337/go-rehlds-downloader?logo=go)](https://go.dev/)
+[![Release](https://img.shields.io/github/v/release/wopox1337/go-rehlds-downloader)](https://github.com/wopox1337/go-rehlds-downloader/releases/latest)
+[![Release downloads](https://img.shields.io/github/downloads/wopox1337/go-rehlds-downloader/total)](https://github.com/wopox1337/go-rehlds-downloader/releases)
+[![License](https://img.shields.io/github/license/wopox1337/go-rehlds-downloader)](./LICENSE)
+[![Visitors](https://visitor-badge.laobi.icu/badge?page_id=wopox1337.golang-rehlds-downloader)](https://github.com/wopox1337/go-rehlds-downloader)
 
 A terminal tool that downloads the latest **ReHLDS** ecosystem components for
 you — no hunting through GitHub Releases pages by hand.

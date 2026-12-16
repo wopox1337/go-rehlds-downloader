@@ -830,3 +830,59 @@ func TestWizardCounterStrikeEngineChoice(t *testing.T) {
 		t.Fatalf("%+v", reqs)
 	}
 }
+
+func TestMouseTargetsOnlyVisibleContent(t *testing.T) {
+	m := newTestModel(t)
+	mm, _ := m.Update(tea.WindowSizeMsg{Width: 200, Height: 40})
+	m = mm.(model)
+	m.screen = ostarget.NewWizard("")
+	m.screen, _ = m.forwardViewport()
+
+	// Use the rendered row rather than copying the child screen's offsets.
+	rows := strings.Split(m.View(), "\n")
+	y := -1
+	for i, row := range rows {
+		if strings.Contains(row, "Windows") {
+			y = i
+			break
+		}
+	}
+	if y < 0 {
+		t.Fatalf("Windows option missing from view: %q", m.View())
+	}
+	c := m.layout.Content
+	for _, tt := range []struct {
+		name string
+		x, y int
+		want bool
+	}{
+		{"left margin", c.X - 1, y, false},
+		{"right margin", c.X + c.Width, y, false},
+		{"header", c.X, c.Y - 1, false},
+		{"below content", c.X, c.Y + c.Height, false},
+		{"rendered option row", c.X + 2, y, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, cmd := m.Update(tea.MouseMsg{
+				X: tt.x, Y: tt.y, Type: tea.MouseLeft, Action: tea.MouseActionPress,
+			})
+			if (cmd != nil) != tt.want {
+				t.Fatalf("click forwarded = %t, want %t", cmd != nil, tt.want)
+			}
+			if tt.want {
+				selected, ok := cmd().(shared.OSConfirmedMsg)
+				if !ok || selected.TargetOS != entity.OSWin32 {
+					t.Fatalf("click produced %#v, want Windows target", selected)
+				}
+			}
+		})
+	}
+
+	tiny, _ := m.Update(tea.WindowSizeMsg{Width: 60, Height: 15})
+	_, cmd := tiny.Update(tea.MouseMsg{
+		X: c.X + 2, Y: y, Type: tea.MouseLeft, Action: tea.MouseActionPress,
+	})
+	if cmd != nil {
+		t.Fatal("click leaked through the terminal-too-small warning")
+	}
+}

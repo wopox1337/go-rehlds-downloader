@@ -181,8 +181,8 @@ not inside a pipe or an editor emulator without a TTY.
 | Any key | Leave the final screen |
 
 Mouse works in terminals with mouse reporting (iTerm2, kitty, WezTerm,
-Alacritty, Windows Terminal, Cursor/VSCode): wheel scroll and click-to-select
-both work.
+Alacritty, Windows Terminal, Cursor/VSCode): scroll or click inside the visible
+screen content. The surrounding frame and resize warning do not accept clicks.
 
 The flow starts with the **server OS**. Choose **Linux x86** or **Windows x86**
 to open the game and engine selectors. **All platforms** downloads add-on

@@ -304,12 +304,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 
 	default:
-		// Mouse events are translated to viewport-relative coordinates so
-		// screens never interpret the outer frame/header geometry when
-		// hit-testing their own widgets.
-		if me, ok := msg.(tea.MouseMsg); ok && m.layout.Body.Width > 0 {
-			me.X -= m.layout.Body.X
-			me.Y -= m.layout.Body.Y
+		// Only the visible screen body owns pointer input. Translate from the
+		// actual content origin, not from the wider terminal body: the framed
+		// content is centered on wide terminals.
+		if me, ok := msg.(tea.MouseMsg); ok {
+			if m.terminalTooSmall {
+				return m, nil
+			}
+			content := m.layout.Content
+			me.X -= content.X
+			me.Y -= content.Y
+			if me.X < 0 || me.X >= content.Width || me.Y < 0 || me.Y >= content.Height {
+				return m, nil
+			}
 			msg = me
 		}
 		nm, cmd := m.screen.Update(msg)
@@ -578,7 +585,7 @@ func (m model) tabsView() string {
 			style = shared.TabActiveStyle
 		}
 		// The tab cells carry their own horizontal padding via the tab
-		// styles, so the label itself stays compact to keep all six steps
+		// styles, so the label itself stays compact to keep all step labels
 		// within the minimum supported width (minTerminalWidth).
 		label := s.label
 		if m.layout.Content.Width >= 100 {

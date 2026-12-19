@@ -199,9 +199,8 @@ wheel.
 
 Progress bars for every component are shown while downloading. Components with
 multiple sources (like AMX Mod X) expand into one row per source, each with its
-own progress bar; multi-OS runs show one row per OS-variant. The download
-folder is the runtime output directory (`./rehlds_output/` by default) and
-cannot be changed inside the TUI (use the CLI `--output` flag).
+own progress bar; multi-OS runs show one row per OS-variant. The TUI stages downloads in the executable directory and extracts installed
+files into a sibling `dist/` directory.
 
 ### CLI mode
 
@@ -295,7 +294,8 @@ install and patch steps remain in the binary-named log file.
 ## Where files are saved
 
 - Archives are saved **flat** (no subfolders) into the runtime output
-  directory (default `./rehlds_output/`) while installation is in progress,
+  directory (the executable directory in TUI mode, `./rehlds_output/` by
+  default in CLI mode) while installation is in progress,
   then removed by default.
 - Use `--preserve-archives` to keep downloaded archives for reuse.
 - Final extracted files are assembled under a `dist/` subdirectory inside that

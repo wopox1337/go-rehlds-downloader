@@ -24,6 +24,7 @@ import (
 
 // Options configures application wiring.
 type Options struct {
+	OutputDir            string
 	CacheTTL             time.Duration
 	ForceRefresh         bool
 	RateLimitBytesPerSec int64
@@ -42,11 +43,15 @@ type Options struct {
 // dist/ subdirectory. It is application configuration, not component metadata:
 // the CLI --output flag / appservice.InstallRequest.OutputPath override it.
 func (a *Application) DefaultOutPath() string {
-	return download.DefaultOutputDir
+	if a.outputDir == "" {
+		return download.DefaultOutputDir
+	}
+	return a.outputDir
 }
 
 // Application wires infrastructure adapters with use case handlers.
 type Application struct {
+	outputDir  string
 	Catalog    *listcomponents.Handler
 	GetRelease *getrelease.Handler
 	Plan       *getplan.Handler
@@ -110,12 +115,8 @@ func New(opts Options) (*Application, error) {
 	installerAdapter := installer.NewAdapter()
 	downloadHandler := download.NewHandler(getPlanHandler, storage, installerAdapter).WithVerifiedAMXXCache(amxxCache, opts.ForceRefresh)
 
-	slog.Info("application initialized",
-		"components", len(components),
-		"default_output", download.DefaultOutputDir,
-	)
-
-	return &Application{
+	application := &Application{
+		outputDir:  opts.OutputDir,
 		Catalog:    listcomponents.NewHandler(catalog),
 		GetRelease: getReleaseHandler,
 		Plan:       getPlanHandler,
@@ -123,5 +124,7 @@ func New(opts Options) (*Application, error) {
 		Download:   downloadHandler,
 		Desire:     desire.NewHandler(catalog),
 		Manifests:  config.NewManifestLoader(),
-	}, nil
+	}
+	slog.Info("application initialized", "components", len(components), "default_output", application.DefaultOutPath())
+	return application, nil
 }

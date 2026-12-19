@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -85,6 +86,15 @@ func run() (code int) {
 // runTUI starts the interactive interface. It is only reached when the binary
 // is launched without arguments.
 func runTUI(ctx context.Context) int {
+	executable, err := os.Executable()
+	if err == nil {
+		executable, err = filepath.EvalSymlinks(executable)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "failed to locate executable: %v\n", err)
+		return 1
+	}
+
 	if _, err := logging.Setup(resolveLogLevel(""), logging.DefaultPath()); err != nil {
 		fmt.Fprintf(os.Stderr, "failed to init logger: %v\n", err)
 		return 1
@@ -92,6 +102,7 @@ func runTUI(ctx context.Context) int {
 	slog.Info("downloader started", "mode", "tui")
 
 	application, err := app.New(app.Options{
+		OutputDir:            filepath.Dir(executable),
 		CacheTTL:             resolveCacheTTL(0),
 		RateLimitBytesPerSec: resolveRateLimit(""),
 	})

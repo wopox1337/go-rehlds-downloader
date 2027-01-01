@@ -58,7 +58,7 @@ jobs:
         uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
-          version: v2.20.6
+          version: v2.20.7
           args: release --clean --skip=publish -f .github/.goreleaser.yaml ${{ github.ref_type != 'tag' && inputs.release_version == '' && '--snapshot' || '' }}
 
       - name: Read and verify package metadata
@@ -128,7 +128,7 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: release-candidate
           path: release-candidate
@@ -193,7 +193,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: release-candidate
           path: release-candidate
